@@ -128,7 +128,7 @@ export class Banners {
 
   /** boxes' designs. */
   designs(): Promise<Designs> {
-    this.designList ??= run(this.kit.boxes, ["-f", this.kit.boxesConfig, "-q", "(all)"], "").then((listing) => ({
+    this.designList ??= run(this.kit.boxes, [...this.boxesArgs(), "-q", "(all)"], "").then((listing) => ({
       names: rowsOf(listing)
         .map((line) => line.replace(/ \(alias\)$/, "").trim())
         .filter((name) => name !== ""),
@@ -157,7 +157,7 @@ export class Banners {
     }
     const profile = await this.profile(font);
     const drawn = liveRows(await this.drawRaw(font, spec.text, width), profile);
-    const rows = spec.box === undefined ? drawn : rowsOf(await run(this.kit.boxes, ["-f", this.kit.boxesConfig, "-d", spec.box], `${drawn.join("\n")}\n`)).map(trimEnd);
+    const rows = spec.box === undefined ? drawn : rowsOf(await run(this.kit.boxes, [...this.boxesArgs(), "-d", spec.box], `${drawn.join("\n")}\n`)).map(trimEnd);
     return { rows, columns: Math.max(0, ...rows.map(columnsOf)), font, label: spec.size ?? spec.font ?? "small" };
   }
 
@@ -190,12 +190,21 @@ export class Banners {
     }
   }
 
+  /**
+   * boxes' own arguments: its designs, and the text's encoding named. Without it boxes takes the
+   * locale's, and where there is none (a service, a build's sandbox) it writes every byte of a
+   * font's block characters as `?`; figlet and toilet copy the fonts' bytes whatever the locale.
+   */
+  private boxesArgs(): string[] {
+    return ["-f", this.kit.boxesConfig, "-n", "UTF-8"];
+  }
+
   /** A frame's lines around `rows` rows: how many, and its characters. */
   private frame(box: string, rows: number): Promise<Shape> {
     const key = `${box}\n${rows}`;
     let frame = this.frames.get(key);
     if (frame === undefined) {
-      frame = run(this.kit.boxes, ["-f", this.kit.boxesConfig, "-d", box], `${Array<string>(rows).fill("x").join("\n")}\n`).then((output) => {
+      frame = run(this.kit.boxes, [...this.boxesArgs(), "-d", box], `${Array<string>(rows).fill("x").join("\n")}\n`).then((output) => {
         const lines = rowsOf(output);
         return { rows: lines.length, chars: new Set([...lines.join("")].filter((char) => char !== " ")) };
       });

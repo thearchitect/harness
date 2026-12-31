@@ -43,6 +43,29 @@ describe("drawing banners", { skip: "problem" in bundle ? bundle.problem : false
     assert.ok(wrapped.rows.length >= 12, "more than one band");
   });
 
+  test("without a locale (a service, a build's sandbox) a banner draws the same, its frame too", async () => {
+    const framed = { text: "Hi", box: "stone" };
+    const withLocale = await new Banners(banners.kit).draw(framed, 10_000);
+    const names = ["LANG", "LC_ALL", "LC_CTYPE"] as const;
+    const saved = names.map((name) => [name, process.env[name]] as const);
+    for (const name of names) {
+      delete process.env[name];
+    }
+    try {
+      const without = await new Banners(banners.kit).draw(framed, 10_000);
+      assert.deepEqual(without.rows, withLocale.rows);
+      assert.ok(!without.rows.join("").includes("?"), "no byte of a block written as ?");
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }
+  });
+
   test("what is not known: the allowed list; a size and a font together", async () => {
     await assert.rejects(banners.draw({ text: "x", font: "kompaktblk" }, 80), /no font kompaktblk: one of compact, ansiregular, bloody/);
     await assert.rejects(banners.draw({ text: "x", size: "huge" }, 80), /no size huge: one of small, big/);
