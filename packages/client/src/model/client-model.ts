@@ -524,7 +524,13 @@ export class ClientModel {
     for (const key of [...this.agents.keys()]) {
       if (key.startsWith(`${node}/`)) {
         this.known.delete(key);
-        this.full.delete(key);
+      } else {
+        // another hub's agent
+      }
+    }
+    for (const key of [...this.full.keys()]) {
+      if (key.startsWith(`${node}/`)) {
+        this.dropFollowed(key, "hub_lost");
       } else {
         // another hub's agent
       }
@@ -567,7 +573,13 @@ export class ClientModel {
         for (const key of [...this.agents.keys()]) {
           if (key.startsWith(`${node}/`) && !present.has(key)) {
             this.known.delete(key);
-            this.full.delete(key);
+          } else {
+            // still there, or another hub's
+          }
+        }
+        for (const key of [...this.full.keys()]) {
+          if (key.startsWith(`${node}/`) && !present.has(key)) {
+            this.dropFollowed(key, "agent_gone");
           } else {
             // still there, or another hub's
           }
@@ -587,7 +599,7 @@ export class ClientModel {
       case "agent_exited":
         this.exited.get(node)?.add(event.agent);
         this.known.delete(agentKey(node, event.agent));
-        this.full.delete(agentKey(node, event.agent));
+        this.dropFollowed(agentKey(node, event.agent), "agent_exited");
         break;
       case "terminal_output":
         this.terminals.get(`${node}\u0000${event.session}`)?.output(event.data, event.seq);
@@ -732,9 +744,9 @@ export class ClientModel {
         const source = this.sources.get(storedKey(node, file));
         this.stored.delete(storedKey(node, file));
         this.sources.delete(storedKey(node, file));
-        this.sources.set(key, source ?? this.sourceFor(node, model));
+        this.sources.set(key, source ?? this.sourceFor(node, model, file));
       } else {
-        this.sources.set(key, this.sourceFor(node, model));
+        this.sources.set(key, this.sourceFor(node, model, file));
       }
       // following before the attach: its records from now on wait in its replica for the snapshot
       model.reload();
@@ -754,9 +766,7 @@ export class ClientModel {
             throw new Error(`hub ${node} attached ${agentId} without a snapshot`);
           }
         } catch (error) {
-          this.full.delete(key);
-          this.sources.get(key)?.stop();
-          this.sources.delete(key);
+          this.dropFollowed(key, "follow_failed");
           throw error;
         }
         model.onChange(() => this.changed());
@@ -784,11 +794,14 @@ export class ClientModel {
   /** Stops following an agent in full: it drops to its summary; following it again takes a fresh snapshot. */
   async unfollow(node: string, agentId: string): Promise<void> {
     const key = agentKey(node, agentId);
-    const model = this.full.get(key);
     const source = this.sources.get(key);
     this.full.delete(key);
     this.sources.delete(key);
-    this.windowsShown = this.windowsShown.filter((candidate) => candidate !== model);
+    if (source !== undefined) {
+      this.letGo(source, "unfollowed");
+    } else {
+      // not followed in full
+    }
     this.recent = this.recent.filter((candidate) => candidate !== key);
     // the summary asked for before the source stops: its last drawing may make the window follow the
     // agent again, and that follow's attach comes after this one (the hub ends at the full stream),
@@ -816,7 +829,7 @@ export class ClientModel {
       } catch (error) {
         // without its snapshot the model cannot go on: followed anew, with a fresh one
         this.log.warn("resync_failed", { hub: node, agent: agentId, ...errorFields(error) });
-        this.full.delete(key);
+        this.dropFollowed(key, "resync_failed");
         await this.follow(node, agentId).catch(() => undefined);
       }
     } else {
@@ -835,8 +848,47 @@ export class ClientModel {
     return [...this.sources.values()].find((source) => source.model === model);
   }
 
-  /** The models whose sources hold a window, the last shown first (at most WINDOWS_KEPT). */
-  private windowsShown: AgentModel[] = [];
+  /**
+   * The sources that hold a window, one per session, the last shown first (at most WINDOWS_KEPT):
+   * only live ones — a source stopped or let go leaves it at once.
+   */
+  private windowsShown: TranscriptSource[] = [];
+
+  /** The sources whose window was told ready since it was held (once per hold). */
+  private readonly readyTold = new WeakSet<TranscriptSource>();
+
+  /**
+   * A followed agent's model that ends (its agent exited or gone, its hub lost, its follow or resync
+   * failed): no longer followed, its source stopped and its window let go — the session's tab gets a
+   * stored model of its own (Workbench.followStored), never one beside another.
+   */
+  private dropFollowed(key: AgentKey, reason: string): void {
+    const source = this.sources.get(key);
+    this.full.delete(key);
+    this.sources.delete(key);
+    if (source !== undefined) {
+      this.letGo(source, reason);
+      source.stop();
+    } else {
+      // followed at summary level only
+    }
+  }
+
+  /** A source out of those holding a window (the caller releases or stops it), said when it held one. */
+  private letGo(source: TranscriptSource, reason: string): void {
+    this.windowsShown = this.windowsShown.filter((candidate) => candidate !== source);
+    if (source.holding) {
+      this.readyTold.delete(source);
+      this.windowLog("window_released", source, reason, source.file);
+    } else {
+      // it held none
+    }
+  }
+
+  /** A session's window held, ready or let go, and why: in the log at debug (which one went is told by it). */
+  private windowLog(event: "window_held" | "window_ready" | "window_released", source: TranscriptSource, reason: string | undefined, file: string | undefined): void {
+    this.log.debug(event, { hub: source.hub, file, ...(reason !== undefined ? { reason } : {}) });
+  }
 
   /**
    * Whether views draw this client's models (a Workbench says so): then a model holds a window where
@@ -894,11 +946,17 @@ export class ClientModel {
     if (source === undefined) {
       return; // no source: nothing of a session to show
     } else {
-      this.windowsShown = [model, ...this.windowsShown.filter((candidate) => candidate !== model && this.sourceOf(candidate) !== undefined)];
-      for (const old of this.windowsShown.slice(WINDOWS_KEPT)) {
-        this.sourceOf(old)?.release();
+      const shown = [source, ...this.windowsShown.filter((candidate) => candidate !== source)];
+      for (const old of shown.slice(WINDOWS_KEPT)) {
+        this.letGo(old, "past_kept");
+        old.release();
       }
-      this.windowsShown = this.windowsShown.slice(0, WINDOWS_KEPT);
+      this.windowsShown = shown.slice(0, WINDOWS_KEPT);
+      if (!source.holding) {
+        this.windowLog("window_held", source, "shown", source.file);
+      } else {
+        // held already: it moves
+      }
       source.want(sight);
     }
   }
@@ -908,23 +966,31 @@ export class ClientModel {
    * leaf once the model is an agent's (a stored session's: to its file's last entry, its state and
    * view folded from it until an agent serves it).
    */
-  private sourceFor(node: string, model: AgentModel, stored?: { sessionId: string; cwd: string }): TranscriptSource {
+  private sourceFor(node: string, model: AgentModel, file: string | undefined, stored?: { sessionId: string; cwd: string }): TranscriptSource {
     const source = new TranscriptSource(model, this.sync, {
       hub: node,
       leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
       ...(stored !== undefined ? { stored } : {}),
     });
-    // its drawing done: what the window waits on changed (drawing)
+    // its drawing done: what the window waits on changed (drawing); a window held ready the first time, said
     source.onSettled(() => {
+      if (source.holding && model.windowReady && !this.readyTold.has(source)) {
+        this.readyTold.add(source);
+        this.windowLog("window_ready", source, undefined, source.file ?? file);
+      } else {
+        // not held, not ready yet, or said already
+      }
       for (const listener of this.settledListeners) {
         listener();
       }
     });
     if (!this.viewed) {
+      this.windowLog("window_held", source, "no_views", file);
       source.want({ from: 0, to: 0, following: true });
     } else if (this.windowsShown.length < WINDOWS_KEPT) {
       // at its end until its view tells where it looks (wantWindow), the least recent of those held
-      this.windowsShown.push(model);
+      this.windowsShown.push(source);
+      this.windowLog("window_held", source, "kept", file);
       source.want({ from: Number.MAX_SAFE_INTEGER, to: Number.MAX_SAFE_INTEGER, following: true });
     } else {
       // as many held as are kept: its view's sight brings it one
@@ -995,7 +1061,7 @@ export class ClientModel {
     } else {
       const listed = this.listed.get(key);
       const model = new AgentModel("");
-      const source = this.sourceFor(node, model, session);
+      const source = this.sourceFor(node, model, file, session);
       this.sources.set(key, source);
       this.stored.set(key, model);
       model.onChange(() => this.changed());

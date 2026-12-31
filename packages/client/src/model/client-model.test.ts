@@ -17,6 +17,8 @@ import type { SessionListItem, WorkspaceTab } from "#protocol/hub.ts";
 import { PAGES } from "../store/planner.ts";
 import { tabsOf } from "../workbench/screen.ts";
 import { Workbench } from "../workbench/workbench.ts";
+import { Logger, type LogRecord } from "#protocol/log.ts";
+import type { AgentModel } from "./agent-model.ts";
 
 type Sent = { k: string; id?: string; op?: string; args?: unknown; agent?: string; rec?: { type: string; id?: string } };
 
@@ -415,6 +417,108 @@ describe("a window's start", () => {
     assert.equal(first?.limit.entries, PAGES[0].entries, "P0's page");
     assert.equal(first?.to, COUNT + 1, "to its end");
     workbench.stop();
+    client.dispose();
+  });
+});
+
+describe("the windows a window holds", () => {
+  /** A client views draw (as a Workbench's), its log at debug kept; the fake hub answers no read. */
+  async function viewed() {
+    const { hub, client } = await connected();
+    const records: LogRecord[] = [];
+    client.log = new Logger("tui", (record) => records.push(record), { level: () => "debug" });
+    client.attend(() => ({ tabs: [], shown: undefined, needs: [], recent: [], prefetch: "off" }), () => 0);
+    const stored = (name: string): AgentModel => client.openStored("h", `/s/${name}.jsonl`, { sessionId: `s-${name}`, cwd: "/p" });
+    const released = (reason: string): string[] => records.flatMap((record) => (record.event === "window_released" && record.reason === reason ? [String(record.file)] : []));
+    return { hub, client, records, stored, released };
+  }
+
+  const attach = (frame: Sent): boolean => frame.k === "req" && frame.op === "agent_attach";
+  const atEnd = { from: Number.MAX_SAFE_INTEGER, to: Number.MAX_SAFE_INTEGER, following: true };
+
+  /** Agent a1 on `/s/1.jsonl`, followed: its snapshot names its journal. */
+  async function followOne(hub: ReturnType<typeof fakeHub>, client: ClientModel): Promise<AgentModel> {
+    client.noteAgent("h", { id: "a1", sessionId: "s-1", sessionFile: "/s/1.jsonl", cwd: "/p", startedAt: 0, summary });
+    const following = client.follow("h", "a1");
+    const asked = await hub.sent(attach);
+    hub.chunk({ k: "res", id: asked.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: { ...snapshot(), journal: { file: "/s/1.jsonl", generation: "g", count: 1 } } } });
+    return following;
+  }
+
+  test("a stored tab's agent adopts its model: one model, one window, nothing let go", async () => {
+    const { hub, client, records, stored } = await viewed();
+    const model = stored("1");
+    const source = client.sourceOf(model);
+    const followed = await followOne(hub, client);
+    assert.equal(followed, model, "the agent's model is the stored one");
+    assert.equal(client.storedModel("h", "/s/1.jsonl"), undefined, "no stored model beside it");
+    assert.equal(client.sourceOf(model), source, "its source goes on");
+    assert.equal(source?.holding, true, "its window held");
+    assert.deepEqual(
+      records.filter((record) => record.event === "window_held" || record.event === "window_released").map((record) => `${String(record.event)} ${String(record.reason)} ${String(record.file)}`),
+      ["window_held kept /s/1.jsonl"],
+    );
+    client.dispose();
+  });
+
+  test("an agent that exits lets its window go: the session's stored model takes its place, the other three keep theirs", async () => {
+    const { hub, client, stored, released } = await viewed();
+    const first = stored("1");
+    const others = ["2", "3", "4"].map(stored);
+    const old = client.sourceOf(first);
+    await followOne(hub, client);
+    hub.chunk({ k: "evt", event: { ev: "agent_exited", agent: "a1", code: 0, seq: 1 } });
+    assert.equal(old?.holding, false, "the exited agent's model holds no window");
+    assert.equal(client.sourceOf(first), undefined, "nor any source");
+    assert.deepEqual(released("agent_exited"), ["/s/1.jsonl"]);
+
+    // the tab without its agent: a stored model of its own (Workbench.followStored), shown
+    const again = stored("1");
+    assert.notEqual(again, first);
+    client.wantWindow(again, atEnd);
+    assert.equal(client.sourceOf(again)?.holding, true, "the session's new model holds its window");
+    for (const model of others) {
+      assert.equal(client.sourceOf(model)?.holding, true, "the other three keep theirs");
+    }
+    assert.deepEqual(released("past_kept"), [], "nothing past the kept");
+    client.dispose();
+  });
+
+  test("a resync that fails: the session is followed anew, the old model holds no window", async () => {
+    const { hub, client, released } = await viewed();
+    const old = await followOne(hub, client);
+    const oldSource = client.sourceOf(old);
+    assert.equal(oldSource?.holding, true);
+    // record 11 never came: a snapshot asked again, and refused
+    hub.chunk({ k: "hap", agent: "a1", rec: { type: "queue_update", seq: 12 } as HapRecord });
+    const asked = await hub.sent((frame) => frame.k === "hap" && frame.rec?.type === "harness_snapshot");
+    hub.chunk({ k: "hap", agent: "a1", rec: { type: "harness_response", id: asked.rec?.id ?? "", ok: false, error: { code: "agent_failed", message: "refused by the test" } } as HapRecord });
+    const anew = await hub.sent(attach);
+    assert.equal(oldSource?.holding, false, "the old model's window let go");
+    assert.deepEqual(released("resync_failed"), ["/s/1.jsonl"]);
+    hub.chunk({ k: "res", id: anew.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: { ...snapshot(), journal: { file: "/s/1.jsonl", generation: "g", count: 1 } } } });
+    await until(() => client.followed("h", "a1"), "followed anew");
+    const model = client.full.get("h/a1");
+    assert.ok(model !== undefined && model !== old, "a new model");
+    assert.equal(client.sourceOf(model)?.holding, true, "its window held");
+    client.dispose();
+  });
+
+  test("five sessions shown in turn: the four last keep their windows; a late sight of the tab left does not let the shown one go", async () => {
+    const { client, stored, released } = await viewed();
+    const models = ["1", "2", "3", "4", "5"].map(stored);
+    assert.equal(client.sourceOf(models[4] as AgentModel)?.holding, false, "the fifth holds none until it is shown");
+    for (const model of models) {
+      client.wantWindow(model, atEnd);
+    }
+    assert.deepEqual(released("past_kept"), ["/s/1.jsonl"], "the least recent let go");
+    // the frame of the tab left tells its sight after the switch
+    client.wantWindow(models[3] as AgentModel, atEnd);
+    assert.deepEqual(
+      models.map((model) => client.sourceOf(model)?.holding),
+      [false, true, true, true, true],
+      "the shown one and the three before it keep theirs",
+    );
     client.dispose();
   });
 });

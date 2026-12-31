@@ -328,7 +328,10 @@ The graph is checked by `tests/boundaries.test.ts`: allowed imports per package,
   is shown (`TranscriptSource`), the TUI's view the drawn blocks of that window alone — a block
   that leaves it is let go and keeps its height alone, a kitty image is held while a block draws
   it, a diagram's drawing lives in its block. What the store does not hold yet is drawn as
-  `loading...`, never as an empty transcript. The store's, the diagrams' and the images' threads
+  `loading...`, never as an empty transcript. The window keeps the windows of the sessions last
+  shown (`WINDOWS_KEPT`), one per session: a stored tab's model is its agent's once it starts, and a
+  followed agent's model that ends lets its window go; the client's log says each window held,
+  ready and let go, and why (`window_held`, `window_ready`, `window_released`, at debug). The store's, the diagrams' and the images' threads
   (`tui-store-worker`, `tui-diagram-worker`, `tui-image-worker`) are the window's process too: the memory budget
   (`tests/smoke/memory-budget.test.ts`) holds the three heaps together, on a stand of tabs of long
   outputs, images and diagrams.

@@ -3,7 +3,8 @@
 // tab's end, and four tabs. Proven by the order of the window's and its hub's log records and by
 // the frames the window draws, never by time:
 // - clean (an empty store): between the window's request for the shown tab's end and its answer, at
-//   most one answer of the background comes; once the other tabs' ends are stored, a switch shows
+//   most one answer of the background comes; once the other tabs' ends are stored and drawn in the
+//   windows held for them (their `window_ready`), a switch shows
 //   the tab's end in the next frame (no `loading...`); `loading...` only for a tab whose end is not
 //   stored (the store reads what is shown alone, `ui.prefetch` off); never an empty transcript of a
 //   session that has entries — every frame of the shown tab is `loading...` or its rows;
@@ -134,6 +135,12 @@ function endStored(records: readonly LogRecord[], file: string, count: number): 
   return true;
 }
 
+/** Whether the window holds a journal's window ready: of its records of that window (held, ready, let go), the last says ready. */
+function windowReady(records: readonly LogRecord[], file: string): boolean {
+  const last = records.filter((record) => (record.event === "window_held" || record.event === "window_ready" || record.event === "window_released") && record.file === file).at(-1);
+  return last?.event === "window_ready";
+}
+
 /** How many sessions the window's reading made whole so far (its stretches' `reading_settled`). */
 function madeWhole(records: readonly LogRecord[]): number {
   return records.filter((record) => record.event === "reading_settled").reduce((sum, record) => sum + (typeof record.sessions === "number" ? record.sessions : 0), 0);
@@ -237,12 +244,13 @@ describe("a start on a large home", { skip }, () => {
       assert.ok(between.length <= 1, `between the request for the shown tab's end and its answer, ${between.length} answers of other journals: ${JSON.stringify(between.map((record) => reads.get(String(record.req))))}`);
     }
 
-    // the other tabs' ends stored, the background still read: each switch shows the tab's end in its next frame
+    // the other tabs' ends stored and drawn in their windows, the background still read: each switch
+    // shows the tab's end in its next frame
     const others = stand.tabs.filter((tab) => tab !== shown);
     await until(() => {
       const records = windowLog(stand, tui);
-      return others.every((tab) => endStored(records, tab.session.path, tab.session.entries));
-    }, "the other tabs' ends stored");
+      return others.every((tab) => endStored(records, tab.session.path, tab.session.entries) && windowReady(records, tab.session.path));
+    }, "the other tabs' ends stored, their windows ready");
     const order = [tabAt(stand, 2), tabAt(stand, 3), tabAt(stand, 0)];
     let from = shown;
     for (const to of order) {

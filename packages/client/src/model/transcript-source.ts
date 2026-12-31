@@ -294,6 +294,11 @@ export class TranscriptSource {
     }
   }
 
+  /** Whether a window is held (ClientModel keeps a few). */
+  get holding(): boolean {
+    return this.held;
+  }
+
   /** The session's file (undefined: none named yet). */
   get file(): string | undefined {
     return this.own;
