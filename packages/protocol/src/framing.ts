@@ -6,29 +6,61 @@ export function encodeRecord(record: unknown): string {
   return `${JSON.stringify(record)}\n`;
 }
 
-/** Splits a byte or text stream into complete lines; keeps an unfinished tail between chunks. */
+/**
+ * Splits a byte or text stream into complete lines; keeps an unfinished tail between chunks.
+ * Only the new chunk is searched for LF, and the pieces of an unfinished line are joined once,
+ * when its LF arrives: the cost is linear in the bytes received, however long a record is.
+ */
 export class LineDecoder {
-  private tail = "";
+  /** The pieces of the unfinished line, in order; joined once when its LF arrives. */
+  private readonly pieces: string[] = [];
   private readonly decoder = new TextDecoder();
 
   /** Feeds a chunk and returns the complete lines it finished (without their terminators). */
   push(chunk: string | Uint8Array): string[] {
     const text = typeof chunk === "string" ? chunk : this.decoder.decode(chunk, { stream: true });
-    const parts = (this.tail + text).split("\n");
-    this.tail = parts.pop() ?? "";
-    return parts.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line)).filter((line) => line !== "");
+    const parts = text.split("\n");
+    const rest = parts.pop() ?? "";
+    const lines: string[] = [];
+
+    if (parts.length === 0) {
+      // No LF in this chunk: the line goes on.
+    } else {
+      this.pieces.push(parts[0] ?? "");
+      parts[0] = this.pieces.join("");
+      this.pieces.length = 0;
+      for (const part of parts) {
+        const line = withoutCR(part);
+        if (line === "") {
+          // An empty line separates nothing: dropped.
+        } else {
+          lines.push(line);
+        }
+      }
+    }
+
+    if (rest === "") {
+      // The chunk ended at a LF (or was empty): nothing to keep.
+    } else {
+      this.pieces.push(rest);
+    }
+    return lines;
   }
 
   /** The unfinished tail when the stream ends: a final record without a trailing LF. */
   end(): string[] {
-    const rest = this.tail + this.decoder.decode();
-    this.tail = "";
+    const rest = this.pieces.join("") + this.decoder.decode();
+    this.pieces.length = 0;
     if (rest.trim() === "") {
       return [];
     } else {
-      return [rest.endsWith("\r") ? rest.slice(0, -1) : rest];
+      return [withoutCR(rest)];
     }
   }
+}
+
+function withoutCR(line: string): string {
+  return line.endsWith("\r") ? line.slice(0, -1) : line;
 }
 
 /** Parses one line into a record; malformed JSON or a non-object is a protocol error. */
