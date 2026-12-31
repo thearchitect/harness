@@ -7,8 +7,8 @@ import { PERMISSION_SERVICES } from "#protocol/permissions.ts";
 /** What a value completes to: files, directories, fixed words, or a list read at the moment of completing. */
 export type ValueKind = { kind: "file" } | { kind: "dir" } | { kind: "words"; words: string[] } | { kind: "dynamic"; list: DynamicList } | { kind: "none" };
 
-/** The lists read while completing (complete.ts): this client's remote hubs, this machine's devices, its hub's direct list. */
-export type DynamicList = "remotes" | "devices" | "direct";
+/** The lists read while completing (complete.ts): this client's remote hubs, this machine's devices, its hub's direct list, the banners' fonts and frames. */
+export type DynamicList = "remotes" | "devices" | "direct" | "fonts" | "boxes";
 
 export type Flag = { name: string; short?: string; value?: ValueKind; help: string };
 
@@ -158,6 +158,22 @@ export const COMMANDS: readonly Command[] = [
       { name: "scale", value: { kind: "none" }, help: "png: times the diagram's size (2 by default)" },
     ],
     args: [{ kind: "file" }],
+  },
+  {
+    path: ["banner"],
+    usage: "<text> [--size small|big | --font F] [--box D] [--comment P] [--width N] | --fonts | --boxes",
+    help: "a banner of text in large letters on stdout: figlet's fonts, boxes' frames",
+    flags: [
+      { name: "size", value: { kind: "words", words: ["small", "big"] }, help: "small (the default) or big" },
+      { name: "font", value: { kind: "dynamic", list: "fonts" }, help: "a font by its name (--fonts), not with --size" },
+      { name: "box", value: { kind: "dynamic", list: "boxes" }, help: "a frame of boxes (--boxes)" },
+      { name: "comment", value: { kind: "none" }, help: "a prefix before every line, frame included" },
+      { name: "width", value: { kind: "none" }, help: "wrap at this many columns (80 by default)" },
+      { name: "fonts", help: "the fonts: name, height, a sample" },
+      { name: "boxes", help: "the frames' designs" },
+    ],
+    args: [{ kind: "none" }],
+    rest: true,
   },
   {
     path: ["update"],

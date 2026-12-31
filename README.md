@@ -147,6 +147,13 @@ directory tree with file counts and the first line of each directory's `.dirinfo
 with `files: true` for the files of a subtree. It honors `.ignore`, `.gitignore` and the
 repository's `info/exclude` like fd and ripgrep.
 
+## Banners
+
+`banner` puts a banner (a text in a figlet font's large letters) into a file in place of the
+`@banner` marker the model writes, under a source line it draws the banner again or removes it
+by; the model never types or reads a banner. `harness banner` draws the same on stdout. Fonts,
+frames and licences: [docs/operations/banners.md](docs/operations/banners.md).
+
 ## Development
 
 ```bash

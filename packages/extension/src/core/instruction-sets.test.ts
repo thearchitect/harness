@@ -12,6 +12,7 @@ import { registerTaskTools } from "../tasks/tools.ts";
 import { BashCalls, registerBuiltins } from "../tools/builtins.ts";
 import { registerAskSecret } from "../tools/ask_secret.ts";
 import { registerDisplayFile } from "../tools/display_file.ts";
+import { registerBanner } from "../tools/banner.ts";
 import { registerLspTools } from "../tools/lsp/tool_lsp.ts";
 import { registerProjectTree } from "../tools/project_tree.ts";
 import { registerSendFile } from "../tools/send_file.ts";
@@ -50,6 +51,7 @@ function registered(): ToolDefinition[] {
   registerSendFile(pi);
   registerAskSecret(pi, {} as never);
   registerDisplayFile(pi);
+  registerBanner(pi, { problem: "a test" }, async () => ({ kind: "allowed" }));
   for (const tool of settingsTools({} as never)) {
     registerOwnTool(pi, tool);
   }

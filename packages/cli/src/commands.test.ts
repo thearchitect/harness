@@ -29,7 +29,7 @@ test("a command line's command: its longest words; the window when none", () => 
   assert.deepEqual(commandOf(["."]).command.path, []);
 });
 
-const lists: Lists = async (list) => ({ remotes: ["workstation", "remote"], devices: ["phone"], direct: ["db.example.com"] })[list];
+const lists: Lists = async (list) => ({ remotes: ["workstation", "remote"], devices: ["phone"], direct: ["db.example.com"], fonts: ["compact", "bloody"], boxes: ["stone"] })[list];
 const words = (line: string): string[] => ["harness", ...line.split(" ")];
 const at = async (line: string): Promise<string[]> => {
   const all = words(line);
@@ -57,6 +57,9 @@ test("completions: the lists read at the moment; flags, a flag's value; nothing 
   assert.ok((await at("doctor --")).includes("--project"));
   assert.equal((await complete(words("doctor --project "), 3, lists)).add, "dir");
   assert.equal((await complete(words("hub --config "), 3, lists)).add, "file");
+  assert.deepEqual(await at("banner --font "), ["compact", "bloody"]);
+  assert.deepEqual(await at("banner --box "), ["stone"]);
+  assert.deepEqual(await at("banner --size "), ["small", "big"]);
   const failing: Lists = async () => {
     throw new Error("no hub");
   };

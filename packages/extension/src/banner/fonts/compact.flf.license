@@ -1,0 +1,4 @@
+compact.flf: harness's own banner font (the size small).
+Source: generated from the bitmaps of packages/extension/src/banner/compact.ts by
+packages/testkit/src/fonts/write-compact-font.ts; drawn for harness.
+Licence: MIT, as harness (LICENSE at the root of its repository).

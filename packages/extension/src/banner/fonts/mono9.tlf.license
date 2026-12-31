@@ -1,0 +1,4 @@
+mono9.tlf: toilet's own font, "Monospace 9" in half blocks (caca2tlf).
+Source: the bundle's toilet, its share/figlet/mono9.tlf (https://github.com/cacalabs/toilet,
+fonts/mono9.tlf): read there, never copied.
+Licence: WTFPL 2, toilet's (LICENSE.toilet.txt beside it): Copyright (C) 2004 Sam Hocevar.

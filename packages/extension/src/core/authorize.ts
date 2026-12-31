@@ -1,4 +1,4 @@
-// The change review shared by write/edit, lsp_refactor and subagent file changes: one decision per
+// The change review shared by write/edit, lsp_refactor, banner and subagent file changes: one decision per
 // change. Madness lets everything through; otherwise the farthest path decides (gate.ts): scratch
 // space is free, PLAN refuses, BUILD asks the
 // operator through the `gate` interaction (Allow / Allow with comment / Reject with comment / Stop).
@@ -44,6 +44,8 @@ function gateKind(tool: string): GateKind {
     case "write":
       return "write";
     case "edit":
+    // a banner put in, drawn again or removed: an edit of its lines
+    case "banner":
       return "edit";
     case "lsp_refactor":
       return "refactor";

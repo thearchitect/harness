@@ -65,6 +65,10 @@
   fd,
   micro,
   cage,
+  # Banners (packages/extension/src/banner/): .flf fonts, .tlf fonts, frames; on no PATH.
+  figlet,
+  toilet,
+  boxes,
   bun,
   ffmpeg-headless,
   exiftool,
@@ -762,6 +766,9 @@ let
         pnpm = pnpm.version;
         cage = cage.version;
         telegram-mcp = telegramMcp.version;
+        figlet = figlet.version;
+        toilet = toilet.version;
+        boxes = boxes.version;
       }
       // lib.mapAttrs (_: tool: tool.version) installedTools
       // lib.optionalAttrs desktop { kitty = kitty.version; }
@@ -807,6 +814,12 @@ let
         telegram-mcp = "${telegramMcp}/bin/telegram-mcp";
         telegram-python = "${telegramMcp}/bin/python";
       }
+      # banners (banner/draw.ts): never on a PATH
+      // {
+        figlet = "${figlet}/bin/figlet";
+        toilet = "${toilet}/bin/toilet";
+        boxes = "${boxes}/bin/boxes";
+      }
       # the MCP server `desktop` runs it (deps.ts)
       // lib.optionalAttrs agentDesktopInstalled {
         agent-desktop = "${agentDesktop}/bin/agent-desktop";
@@ -838,6 +851,12 @@ let
           "Italic"
           "BoldItalic"
         ];
+      };
+      # Banners (banner/draw.ts): toilet's own fonts (harness's are in its sources: share/harness/fonts)
+      # and boxes' designs, the only ones it reads
+      banner = {
+        toiletFonts = "${toilet}/share/figlet";
+        boxesConfig = "${boxes}/share/boxes/boxes-config";
       };
       # the configuration's update (hub/updates.ts, cli/src/update/)
       update =
@@ -1172,6 +1191,8 @@ stdenvNoCC.mkDerivation {
     ln -s ${app} $out/share/harness/src
     ln -s ${app}/docs $out/share/harness/docs
     ln -s ${app}/pi $out/share/harness/pi
+    # the banners' fonts, each with its source and licence (toilet's own two: their attribution here)
+    ln -s ${app}/packages/extension/src/banner/fonts $out/share/harness/fonts
     ln -s ${lib.getExe pnpm} $out/bin/pnpm
     ln -s ${cage}/bin/cage $out/bin/cage
     ln -s ${lightpandaCli}/bin/lightpanda $out/bin/lightpanda

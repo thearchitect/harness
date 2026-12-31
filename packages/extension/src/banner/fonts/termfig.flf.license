@@ -1,0 +1,8 @@
+termfig.flf: a FIGlet conversion of Terminus Font (OFL-1.1); not Terminus Font. Made with flfgen
+(https://gitlab.com/unlessgames/flfgen) from Terminus Font by Dimitar Toshkov Zhekov
+(https://terminus-font.sourceforge.net/); named otherwise, as the licence reserves the font's name
+for the font itself.
+Source: the conversion as published by its maker, from the collection
+https://github.com/xero/figlet-fonts.
+Licence: SIL Open Font License 1.1 (termfig.OFL-1.1.txt beside it, Terminus Font 4.49.1's OFL.TXT):
+Copyright (C) 2020 Dimitar Toshkov Zhekov, with Reserved Font Name "Terminus Font".

@@ -432,6 +432,15 @@ tools:
       path: The file, relative to the cwd or absolute
       offset: "Text files: the first line to show, 1-based"
       limit: "Text files: how many lines to show"
+  banner:
+    description: "Draw a banner — a text in the large letters of a figlet font — into a file. Write its marker with an ordinary edit, on a line of its own where the banner goes: `<comment prefix>@banner <text> [size=small|big] [font=<name>] [box=<design>]` (`// @banner Planner`; in Markdown without a prefix). `banner { path }` puts in place of every marker of the file its banner, each line with the marker line's indent and comment prefix (in Markdown a ```text block), under its source line `<prefix>banner: <text> · size=… · box=…` (in Markdown `<!-- banner: … -->`). `banner { path, line, action }` takes the banner whose source line is `line`: `render` draws it again from the source line, `remove` takes it out with its source line; both first check that the lines below are its drawing. A banner is never retyped or edited by hand: change its text or frame by editing its source line, then `render`; change its size or font by `remove` and a new marker. The answer is a line per banner, never the banner. At most {{MAX_TEXT}} characters of printable ASCII, at most {{MAX_COLUMNS}} columns wide; small is 3 rows, big 6; other fonts and frames: `harness banner --fonts`, `--boxes`."
+    snippet: Draw a banner into a file in place of its @banner marker; draw one again or remove it
+    guidelines:
+      - Use a banner only for a large document's title or a major section of a long file, and only where the codebase or the operator already uses banners or asked for one; at most one per section.
+    parameters:
+      path: The file, relative to the cwd or absolute
+      line: "A banner's source line, 1-based (with action)"
+      action: "render: draw it again from its source line; remove: take it out with its source line"
   read:
     guidelines:
       - |-

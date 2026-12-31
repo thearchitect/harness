@@ -20,7 +20,11 @@ type BinId =
   | "cage"
   // Telegram's MCP server, and its environment's Python (Telethon) the login runs with: on no PATH
   | "telegram-mcp"
-  | "telegram-python";
+  | "telegram-python"
+  // banners (banner/draw.ts): figlet draws the .flf fonts, toilet the .tlf ones, boxes the frames; on no PATH
+  | "figlet"
+  | "toilet"
+  | "boxes";
 
 export type Manifest = {
   harness: string;
@@ -48,6 +52,8 @@ export type Manifest = {
   agentPath?: string;
   /** Files read at run time (tui/src/diagram-raster.ts): resvg's WebAssembly, the diagrams' fonts (Liberation Sans). */
   files?: { resvgWasm: string; diagramFonts: string[] };
+  /** Banners (banner/draw.ts): toilet's own fonts (its share/figlet) and boxes' designs; a bundle from before them has none. */
+  banner?: { toiletFonts: string; boxesConfig: string };
 };
 
 /** The manifest the bundle points at, or the reason it is unusable. */

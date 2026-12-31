@@ -65,6 +65,8 @@ import { registerAskUser } from "./tools/ask_user.ts";
 import { BashCalls, registerBuiltins, type BuiltinsDeps } from "./tools/builtins.ts";
 import { registerPackages } from "./packages/command.ts";
 import { registerDisplayFile } from "./tools/display_file.ts";
+import { registerBanner } from "./tools/banner.ts";
+import { bannerKitOf } from "./banner/draw.ts";
 import { registerAnswerLimit } from "./tools/answer-limit.ts";
 import { isLspTool, registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
@@ -1292,6 +1294,7 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   registerAskSecret(pi, host.interactions);
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);
+  registerBanner(pi, bannerKitOf(bundle), authorize);
   // after ask_secret's masking: the file an answer is kept in holds it masked
   registerAnswerLimit(pi);
 

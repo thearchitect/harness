@@ -1,0 +1,6 @@
+dosrebel.msdos.flf: "Rebel", by Valerie Mates after a font by Ron Bliss; UTF-8 conversion by
+Claudio Matsuoka (its own comments).
+Source: https://github.com/patorjk/figlet.js, fonts/Rebel.flf, with its header's signature
+`tlf2a` made `flf2a`, so that figlet reads it.
+Licence: MIT, figlet.js's (LICENSE.figlet.js.txt beside it): Copyright (C) 2014-present Patrick
+Gillespie and other contributors.

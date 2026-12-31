@@ -1,0 +1,5 @@
+miniwi.flf: a FIGlet font after the miniwi bitmap font by Josuah Demangeon.
+Source: https://github.com/patorjk/figlet.js, fonts/miniwi.flf, as it is there; the bitmap font:
+https://github.com/josuah/miniwi (formerly sshbio/miniwi).
+Licence: WTFPL 2, miniwi's (LICENSE.miniwi.txt beside it): Copyright (C) 2015-2016 Josuah
+Demangeon; figlet.js, which carries the file, is MIT (LICENSE.figlet.js.txt).

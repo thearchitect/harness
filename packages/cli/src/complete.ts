@@ -183,7 +183,7 @@ export function completionScript(shell: string): string {
   }
 }
 
-/** The lists as this machine has them: the client's remotes (its file), the running hub's devices. */
+/** The lists as this machine has them: the client's remotes (its file), the running hub's devices, the bundle's fonts and frames. */
 export function machineLists(home: string): Lists {
   return async (list) => {
     switch (list) {
@@ -208,6 +208,18 @@ export function machineLists(home: string): Lists {
           } finally {
             hub.close();
           }
+        }
+      }
+      case "fonts":
+      case "boxes": {
+        const { Banners, bannerKitOf } = await import("#extension/banner/draw.ts");
+        const { readManifest } = await import("#extension/manifest.ts");
+        const bundle = bannerKitOf(readManifest());
+        if ("problem" in bundle) {
+          return []; // outside the bundle: no fonts, no frames
+        } else {
+          const banners = new Banners(bundle.kit);
+          return list === "fonts" ? banners.fonts().map((font) => font.name) : (await banners.designs()).names;
         }
       }
       default:

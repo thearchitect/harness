@@ -36,6 +36,7 @@ commands), harness's documents say what holds here.
 | Fly.io | [operations/fly.md](operations/fly.md) |
 | Settings and files in `~/.harness` | [operations/settings.md](operations/settings.md) |
 | Mermaid diagrams: how clients draw them, `harness diagram` | [operations/diagrams.md](operations/diagrams.md) |
+| Banners: `harness banner`, its fonts and their licences, the model's `banner` tool | [operations/banners.md](operations/banners.md) |
 | The keys, by group; the help (ctrl+h); what harness receives from a terminal (`harness keys`) | [operations/keys.md](operations/keys.md) |
 | A key does not arrive, the terminal or multiplexer gets in the way: set up the operator's stack | [operations/environment.md](operations/environment.md) |
 | Where harness keeps what, versions, a broken file, `harness doctor` | [operations/data.md](operations/data.md) |

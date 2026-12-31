@@ -565,6 +565,12 @@ async function main(): Promise<void> {
       process.exitCode = await diagramCommand(rest, processIo());
       break;
     }
+    case "banner": {
+      // loaded for this command alone
+      const { bannerCommand } = await import("./banner.ts");
+      await bannerCommand(rest);
+      break;
+    }
     case "update":
       await updateCommand(harnessHome(), rest);
       break;
