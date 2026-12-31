@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AgentSummary, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import type { CommandTask, SubagentTask, Task, TaskState } from "#protocol/tasks.ts";
-import { cycledTab, glyphOf, placedOf, runningLabel, sessionRowsOf, stripOrder, taskGlyph, taskOwner, type Placed } from "./screen.ts";
+import { initialHarnessState, type HarnessState, type RunMode } from "#protocol/state.ts";
+import { cycledTab, glyphOf, itemsOf, placedOf, runningLabel, sessionRowsOf, stripOrder, taskGlyph, taskOwner, type Placed } from "./screen.ts";
 import { droppedRows, type SessionRow, type Tab, type TabRecord } from "./workbench.ts";
 
 describe("the run going on, over the field", () => {
@@ -99,6 +100,40 @@ describe("the session's tasks in the strip", () => {
     assert.equal(taskGlyph(subagent("review", 1, "running"), undefined), "●");
     assert.equal(taskGlyph(command("server", 1, "failed", undefined), undefined), "✗");
     assert.equal(taskGlyph(command("server", 1, "stopped", undefined), undefined), " ");
+  });
+});
+
+describe("the colors of the strip's items", () => {
+  const tab: Tab = { hub: "hub", sessionId: "main", cwd: "/", agent: undefined, glyph: " ", title: "main", mode: "plan", unavailable: undefined, index: 0, draft: false };
+
+  /** A subagent in `mode`, its end handled in the other mode (the starter's). */
+  function inMode(task: SubagentTask, mode: RunMode): SubagentTask {
+    return { ...task, resultMode: mode === "plan" ? "build" : "plan", facts: { ...task.facts, mode } };
+  }
+
+  /** Each item's id and its color (`-`: the text's). */
+  function colors(state: HarnessState | undefined): string[] {
+    return itemsOf(tab, state, undefined, 10).map((item) => `${item.id} ${item.mode ?? "-"}`);
+  }
+
+  test("a subagent in its own mode, not the mode its end is handled in; a command and a subagent's own task in the text's", () => {
+    const planning = inMode(subagent("t2", 2, "running"), "plan");
+    const reviewer: SubagentTask = { ...planning, facts: { ...planning.facts, tasks: [command("t1", 1, "running", 60)] } };
+    const state: HarnessState = { ...initialHarnessState(), mode: "build", tasks: [command("t1", 1, "running", 60), reviewer, inMode(subagent("t3", 3, "running"), "build")] };
+    assert.deepEqual(colors(state), ["session build", "t3 build", "t2 plan", "t2/t1 -", "t1 -"]);
+  });
+
+  test("a subagent given work in another mode changes its color; one that ended keeps its last mode's", () => {
+    const planning = inMode(subagent("t2", 2, "running"), "plan");
+    const building = inMode({ ...planning, startedAt: 3 }, "build");
+    assert.deepEqual(colors({ ...initialHarnessState(), tasks: [planning] }), ["session build", "t2 plan"]);
+    assert.deepEqual(colors({ ...initialHarnessState(), tasks: [building] }), ["session build", "t2 build"]);
+    assert.deepEqual(colors({ ...initialHarnessState(), tasks: [inMode(subagent("t2", 2, "done"), "plan")] }), ["session build", "t2 plan"]);
+  });
+
+  test("`agent` in the mode of the session's last run; before its state is known, the tab's", () => {
+    assert.deepEqual(colors({ ...initialHarnessState(), mode: "plan" }), ["session plan"]);
+    assert.deepEqual(colors(undefined), ["session plan"]);
   });
 });
 

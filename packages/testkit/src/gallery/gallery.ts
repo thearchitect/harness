@@ -69,7 +69,7 @@ export function exhibits(): Exhibit[] {
       width: 18,
       component: () => {
         const strip = new SideStrip(theme, () => 24, STRIP_INERT);
-        strip.content = { hubs: HUBS, hub: "laptop", tabs: TABS, sessions: SESSION_ROWS, active: 1, newSession: false, items: ITEMS, selected: "t2", mode: "build" };
+        strip.content = { hubs: HUBS, hub: "laptop", tabs: TABS, sessions: SESSION_ROWS, active: 1, newSession: false, items: ITEMS, selected: "t2" };
         return strip;
       },
     },
@@ -78,7 +78,7 @@ export function exhibits(): Exhibit[] {
       width: 18,
       component: () => {
         const strip = new SideStrip(theme, () => 12, STRIP_INERT);
-        strip.content = { hubs: [{ name: "default", label: "inprocess", glyph: "" }], hub: "default", tabs: [], sessions: [{ kind: "new" }], active: -1, newSession: true, items: [], selected: "session", mode: "plan" };
+        strip.content = { hubs: [{ name: "default", label: "inprocess", glyph: "" }], hub: "default", tabs: [], sessions: [{ kind: "new" }], active: -1, newSession: true, items: [], selected: "session" };
         return strip;
       },
     },

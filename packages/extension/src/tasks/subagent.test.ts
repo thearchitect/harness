@@ -80,7 +80,7 @@ function setup(clock?: ManualClock) {
   const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir, ...(clock !== undefined ? { clock } : {}) });
 
   /** A task begun: its prompt sent. */
-  const start = async (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork"> & Partial<Pick<SubagentStartOptions, "expectMs" | "timeoutMs">>) => {
+  const start = async (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork"> & Partial<Pick<SubagentStartOptions, "expectMs" | "timeoutMs" | "mode">>) => {
     const task = await subagents.start({ prompt: "the task", mode: "build", resultMode: "build", foreground: false, expectMs: 3_600_000, pi, ctx, ...options });
     await subagents.begin(task.id);
     return task;
@@ -166,16 +166,19 @@ test("a subagent's timeout stops its work: its end says it was stopped by its ti
   assert.match(events().at(-1) ?? "", /stopped by its timeout \(60 s\)/);
 });
 
-test("a later work of the same name continues its task (its id) and its session in its directory; another directory is refused with the fork named", async () => {
+test("a later work of the same name continues its task (its id) and its session in its directory, in the mode of its new work; another directory is refused with the fork named", async () => {
   const { root, launches, start, ends, book } = setup();
   const app = join(root, "app");
-  const first = await start({ name: "app", cwd: app });
+  const first = await start({ name: "app", cwd: app, mode: "plan" });
+  assert.equal(first.facts.mode, "plan");
   assert.deepEqual(launches[0]?.cwd, app, "a new name starts in the directory its task names");
   ends();
   assert.equal(book.get(first.id)?.state, "done");
 
-  const second = await start({ name: "app", cwd: app });
+  const second = await start({ name: "app", cwd: app, mode: "build" });
   assert.equal(second.id, first.id, "one task of a subagent");
+  const continued = book.get(first.id);
+  assert.equal(continued?.kind === "subagent" ? continued.facts.mode : undefined, "build", "its task in the mode of its new work, published");
   assert.equal(book.get(first.id)?.state, "running");
   assert.equal(book.list().length, 1);
   assert.equal(launches[1]?.sessionFile, join(root, "new", "app-1.jsonl"), "the same name: its own session");

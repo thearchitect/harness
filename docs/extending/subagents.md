@@ -20,8 +20,8 @@ as bash's is: [tools.md](tools.md#commands-are-recorded-whole)) or a
 **subagent**'s task. They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
 session's items: what lives long first — live subagents, then live background processes (commands
 started with `timeout_s: null`, glyph `≈`) — then the rest, the newest first within each; a
-command by its name (else its command), a subagent's task by `@name`, in the color of the mode its
-end is handled in; on the right while it runs, how long; after, a command's exit code (the glyph
+command by its name (else its command), in the text's color; a subagent's task by `@name`, in the
+color of its own mode (PLAN or BUILD, as a session's; its last once it ended); on the right while it runs, how long; after, a command's exit code (the glyph
 says the rest).
 
 ```ts

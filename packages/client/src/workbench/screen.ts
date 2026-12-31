@@ -362,8 +362,9 @@ function duration(ms: number): string {
 
 /** The items of a session: itself first, then its tasks of both kinds in one list (stripOrder). */
 export function itemsOf(tab: Tab, state: HarnessState | undefined, seen: number | undefined, now: number): Item[] {
-  // the strip's sessions block above names the session: its row is its own agent, `agent`, in its mode's color
-  const session: Item = { kind: "session", id: "session", label: "agent", detail: tab.mode.toUpperCase(), glyph: tab.glyph };
+  // the strip's sessions block above names the session: its row is its own agent, `agent`, in the color
+  // of its current or last run's mode
+  const session: Item = { kind: "session", id: "session", label: "agent", detail: tab.mode.toUpperCase(), glyph: tab.glyph, mode: state?.mode ?? tab.mode };
   // live subagents and background processes right under `agent`, then the rest; while one runs,
   // how long; after, a command's exit code (its glyph says the rest, a subagent's alone)
   const row = (task: Task, id: string, indent: string): Item => ({
@@ -372,8 +373,10 @@ export function itemsOf(tab: Tab, state: HarnessState | undefined, seen: number 
     label: `${indent}${taskLabel(task)}`,
     detail: task.endedAt === undefined ? duration(now - task.startedAt) : task.kind === "command" && task.facts.exitCode !== undefined ? String(task.facts.exitCode) : "",
     glyph: taskGlyph(task, seen),
-    // its text in the color of the mode its end is handled in (no word for it: the row is short)
-    mode: task.resultMode,
+    // a subagent is a session: its text in the color of its own mode, as a session's (the last one
+    // once it ended); a command is no session: the text's color (the mode its end is handled in is
+    // on its own screen)
+    ...(task.kind === "subagent" ? { mode: task.facts.mode } : {}),
   });
   // a subagent's own tasks right under it, indented, in the same order (`t7/t1`: its t1)
   const tasks: Item[] = stripOrder(state?.tasks ?? []).flatMap((task) => [

@@ -382,7 +382,7 @@ export type Tab = TabRecord & {
 
 export type ItemKind = "session" | "task" | "subagent";
 
-/** `mode`: the color of a task's text — its result mode (the mode its end is handled in). */
+/** `mode`: the color of a session's row — its mode (a subagent's own, `facts.mode`); none for a command. */
 export type Item = { kind: ItemKind; id: string; label: string; detail: string; glyph: Glyph; mode?: RunMode };
 
 /** A hub event (telemetry JSONL) as one line: time, event, its fields. */

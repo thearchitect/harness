@@ -166,7 +166,8 @@ const STATES: State[] = [
     leave: undefined,
   },
   // a command's screen: its heading stays (name, state, its facts, the command whole), its output
-  // under it; the list holds it and a subagent's task that ended before it, each its own way
+  // under it; the list holds it and a subagent's task that ended before it, each its own way. The
+  // build asked for in BUILD: `agent` in BUILD's color, @review in PLAN's (its own), the build in the text's
   {
     name: "task",
     async setup(tui, home) {
@@ -190,7 +191,7 @@ const STATES: State[] = [
         // the build's end, handled in the mode it was started in
         { text: "the build passed", on: "event" },
       ]);
-      await tui.type("run the build");
+      await tui.type("!run the build");
       await tui.submit();
       await tui.waitForText((text) => text.includes("the build passed") && agentsSettled(text));
     },

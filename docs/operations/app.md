@@ -112,7 +112,7 @@ The same in the TUI and the app:
   waits for you, `✓` ended well, `✗` failed, `≈` a background process lives, `⊘` unavailable,
   `◌` connecting); its color whether it needs you (`warning`, `error`, `success`: yes; `accent`:
   work goes on; `muted`: lives in the background; `dim`: unavailable); the name what it is (`@` a
-  subagent); the name's color a session's mode, or the mode a task's end is handled in. A `✓` or
+  subagent); the name's color a session's mode — a subagent's its own; a command's the text's. A `✓` or
   `✗` goes once seen.
 - A command chosen among the items shows its heading and output down to the window's bottom, with
   nothing of the chat under it: `↑`/`↓`, `pgup`/`pgdn` and `ctrl+home`/`end` scroll it, `esc` goes

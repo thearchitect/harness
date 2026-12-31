@@ -255,8 +255,9 @@ function Items({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
 }
 
 /**
- * The items block: `agent` (the session's own) first (its mode's color), fixed, then its tasks, commands and subagents
- * in one list that scrolls under it.
+ * The items block: `agent` (the session's own) first, fixed, then its tasks, commands and subagents
+ * in one list that scrolls under it; a session's row (`agent`, a subagent) in its mode's color, a
+ * command's in the text's.
  */
 export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[]; selected: string | undefined; onSelect: (id: string) => void; onMenu?: (item: Item, x: number, y: number) => void }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
@@ -264,7 +265,7 @@ export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[
   const row = (item: Item): ReactNode => (
     <ListRow
       key={item.id}
-      label={item.mode !== undefined ? `${item.label}, its result in ${item.mode.toUpperCase()}` : item.label}
+      label={item.kind === "subagent" && item.mode !== undefined ? `${item.label}, in ${item.mode.toUpperCase()}` : item.label}
       selected={item.id === selected}
       onPress={() => {
         onSelect(item.id);

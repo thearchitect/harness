@@ -3,7 +3,7 @@
 // thirds of the rest, `+ new` at the end of the first block, where a new session goes; their blocks
 // divided by a separator, a `─` row in the border's color that nothing selects) and the active session's items (a third: `agent`, the session's own, first, then
 // its tasks and subagents). One glyph, then the name; the active row on the selection background;
-// a session's mode in its name's color.
+// a session's mode in its name's color (a subagent's its own; a command's the text's).
 //
 // The keyboard never comes into it: its rows are reached by global keys (sessions, their moving, the
 // session's items, hubs: input/actions.ts). A click opens a row, the middle button closes a tab, the
@@ -21,7 +21,6 @@ import {
 } from "@earendil-works/pi-tui";
 import { cut } from "#extension/presentation/tui/cut.ts";
 import type { Item, HubRow, SessionRow, Tab } from "#client/workbench/workbench.ts";
-import type { RunMode } from "#protocol/state.ts";
 import { modeColor } from "#extension/presentation/modes.ts";
 
 function pad(line: string, width: number): string {
@@ -77,7 +76,6 @@ export type StripContent = {
   newSession: boolean;
   items: Item[];
   selected: string;
-  mode: RunMode;
 };
 
 type Block = "hubs" | "sessions" | "items";
@@ -85,7 +83,7 @@ type Block = "hubs" | "sessions" | "items";
 /** A block's window: its first row shown and the farthest one it may be, and what was marked then. */
 type Shown = { top: number; max: number; marked: string | undefined };
 
-const EMPTY: StripContent = { hubs: [], hub: undefined, tabs: [], sessions: [{ kind: "new" }], active: -1, newSession: false, items: [], selected: "session", mode: "plan" };
+const EMPTY: StripContent = { hubs: [], hub: undefined, tabs: [], sessions: [{ kind: "new" }], active: -1, newSession: false, items: [], selected: "session" };
 
 /** A row's identity, kept across refreshes (the pointer's and the wheel's). */
 function rowKey(row: StripRow): string {
@@ -186,7 +184,7 @@ export class SideStrip implements Component {
         return theme.fg("border", "─".repeat(width)); // never marked, never lit
       case "item": {
         const item = row.item;
-        const label = item.kind === "session" ? modeColor(this.content.mode, theme.getColorMode(), item.label) : item.mode !== undefined ? modeColor(item.mode, theme.getColorMode(), item.label) : item.label;
+        const label = item.mode !== undefined ? modeColor(item.mode, theme.getColorMode(), item.label) : item.label;
         const detail = item.kind !== "session" && item.detail !== "" ? ` ${theme.fg("dim", item.detail)}` : "";
         // the name cut or padded to its width: the detail (a task's exit code, its state) at the right edge
         const labelWidth = Math.max(4, width - 2 - visibleWidth(detail));

@@ -641,7 +641,6 @@ export class App {
       newSession: screen.newSession !== undefined,
       items: screen.items,
       selected: screen.selected,
-      mode: screen.agent?.state.mode ?? tab?.mode ?? "plan",
     };
     const footer = screen.zones.footer;
     this.bare = screen.zones.editor.kind === "none";

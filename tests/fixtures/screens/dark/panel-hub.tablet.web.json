@@ -66,7 +66,7 @@
   "+ add │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "project │ rgb(255, 139, 61) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
   "+ new │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "agent │ rgb(222, 224, 225) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
+  "agent │ rgb(255, 139, 61) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
   "PLAN │ rgb(126, 136, 142) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
   "command │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 700 │ normal │ none │ 1",
   "what │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 700 │ normal │ none │ 1",

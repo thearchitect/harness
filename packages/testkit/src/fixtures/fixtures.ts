@@ -139,13 +139,14 @@ export const HUBS: HubRow[] = [
 ];
 
 export const ITEMS: Item[] = [
-  { kind: "session", id: "session", label: "harness", detail: "BUILD", glyph: "●" },
-  { kind: "subagent", id: "t5", label: "@review", detail: "2m", glyph: "◆" },
+  { kind: "session", id: "session", label: "harness", detail: "BUILD", glyph: "●", mode: "build" },
+  // a subagent in PLAN under a session in BUILD: each in its own mode's color, commands in the text's
+  { kind: "subagent", id: "t5", label: "@review", detail: "2m", glyph: "◆", mode: "plan" },
   // its own task, under it
   { kind: "task", id: "t5/t1", label: "  tsc --watch", detail: "2m", glyph: "≈" },
   { kind: "task", id: "t6", label: "npm run dev", detail: "12m", glyph: "≈" },
   { kind: "task", id: "t4", label: "npm run build", detail: "1m", glyph: "●" },
-  { kind: "subagent", id: "t3", label: "@legal-xlsx", detail: "", glyph: "✓" },
+  { kind: "subagent", id: "t3", label: "@legal-xlsx", detail: "", glyph: "✓", mode: "build" },
   { kind: "task", id: "t2", label: "npm test", detail: "0", glyph: "✓" },
   { kind: "task", id: "t1", label: "cargo build --release", detail: "101", glyph: "✗" },
 ];
