@@ -140,12 +140,15 @@ sequences and control characters show nothing): drawn raw, a progress line's car
 would take the cursor out of its place on the screen. The logs keep the output as it was written,
 and scripts' `stdout`/`stderr` too: what the command showed, exactly as printed. Scripts get
 `exit_code` (the verdict's), `failed`, `logs`, `sizes` and `stdout`/`stderr` whole up to 1 MB each.
-Text is kept whole, with no ceiling; output that is not text never is (`tools/text-guard.ts`): a
-stream (stdout, stderr, a file's) in which a NUL or bytes that are not UTF-8 appear — a character
-left incomplete at its end included — turns binary for good, and from then on every log, the view,
-the answer and scripts' `stdout`/`stderr` get `[binary → <where>: N bytes]` (where: `stdout`,
-`stderr` or the file's path; N the bytes not kept) at the switch and with its total at the end,
-never the bytes. Bytes redirected into a file stay in that file; bytes printed are kept nowhere.
+Text is kept whole, with no ceiling; output that is not text never is (`tools/text-guard.ts`),
+decided line by line in each stream (stdout, stderr, a file's), never for the rest of the stream: a
+character split between two reads is joined; from a NUL or a byte that is not UTF-8 the rest of its
+line is binary when it holds a NUL or more than a quarter of the line's bytes are not UTF-8 (a
+character left incomplete at the stream's end counted among them), text otherwise, each such byte
+replaced with U+FFFD. Binary lines in a row are one run: it closes at the next text line, a quiet
+or the stream's end, and every log, the view, the answer and scripts' `stdout`/`stderr` get one
+`[binary → <where>: N bytes]` for it (where: `stdout`, `stderr` or the file's path; N the run's
+bytes), never the bytes. Bytes redirected into a file stay in that file; bytes printed are kept nowhere.
 The operator's row draws the result's details (`DETAIL_TYPES.bash`): the lines the model is shown
 and where the whole log is. These deviate from pi's bash, whose answer is the last 2000 lines or
 50 KB of one merged stream.

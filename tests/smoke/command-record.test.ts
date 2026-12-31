@@ -89,7 +89,7 @@ describe("commands are recorded whole", { skip }, () => {
       {
         toolCalls: [
           { name: "bash", args: { command: "seq 1 3 > out.txt; printf 'a\\0b' > bin; echo after", timeout: 600 } },
-          { name: "codemode", args: { code: "const r = await tools.bash({ command: \"printf 'ok\\\\n'; printf '\\\\0\\\\001'\", timeout: 600 }); text(r.stdout);" } },
+          { name: "codemode", args: { code: "const r = await tools.bash({ command: \"printf 'ok\\\\n'; printf '\\\\0\\\\001\\\\n'; echo after\", timeout: 600 }); text(r.stdout);" } },
           { name: "task_start", args: { command: { command: "echo hidden > hidden.log 2>&1; echo shown", name: "redirect", timeout_s: 60, expect_s: 30 } } },
         ],
       },
@@ -125,9 +125,9 @@ describe("commands are recorded whole", { skip }, () => {
     assert.match(full, STAMPED("after"));
     assert.deepEqual(readFileSync(`${stand.project}/bin`), Buffer.from("a\0b"));
 
-    // a script's bash: the text, then the mark
+    // a script's bash: the text, the run's one mark, the text after it
     const script = ends.find((end) => end.toolName === "codemode");
-    assert.match(script?.text ?? "", /\nOutput:\n\nok\n\[binary → stdout: 2 bytes\]\n\[binary → stdout: 2 bytes\]\n$/);
+    assert.match(script?.text ?? "", /\nOutput:\n\nok\n\[binary → stdout: 3 bytes\]\nafter\n$/);
 
     // the task: what it hid in a file is in its log; what it showed is its view
     const output = ends.find((end) => end.toolName === "task_output");

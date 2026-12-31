@@ -15,11 +15,7 @@ const READ_BYTES = 64 * 1024;
 
 /** Where a followed file's bytes go. */
 export type FileSink = {
-  /** Whether its bytes are wanted (a file turned binary is only counted). */
-  wants(path: string): boolean;
   bytes(path: string, chunk: Buffer): void;
-  /** Bytes not read, counted. */
-  skipped(path: string, bytes: number): void;
   /** Its end: what it held is all given. */
   ended(path: string): void;
 };
@@ -174,7 +170,7 @@ export class FileTaps {
     }
     const buffer = Buffer.alloc(Math.min(READ_BYTES, Math.max(1, size - file.offset)));
     let short = false;
-    while (file.offset < size && !short && this.sink.wants(path)) {
+    while (file.offset < size && !short) {
       const n = readSync(file.fd, buffer, 0, Math.min(buffer.length, size - file.offset), file.offset);
       if (n === 0) {
         short = true; // shorter than its size said: the rest at the next read
@@ -182,12 +178,6 @@ export class FileTaps {
         file.offset += n;
         this.sink.bytes(path, Buffer.from(buffer.subarray(0, n)));
       }
-    }
-    if (!short && file.offset < size) {
-      this.sink.skipped(path, size - file.offset); // binary: counted, never read
-      file.offset = size;
-    } else {
-      // read to its end, or to where it was written
     }
   }
 

@@ -236,38 +236,49 @@ test("a redirect into the command's own logs is not followed: the log never feed
   assert.equal(readFileSync(output.logs.combined, "utf8").split("\n").filter((line) => line.includes("once")).length, 1, "once, as the command wrote it");
 });
 
-test("binary output is never kept: stdout, stderr and a file's copy get the mark of where it went and how many bytes, at the switch and its total at the end", async () => {
-  const out = await run("printf 'text\\n'; printf '\\0\\001'");
+test("binary output is never kept: stdout, stderr and a file's copy get one mark of where its run went and how many bytes; the text after it is kept", async () => {
+  const out = await run("printf 'text\\n'; printf '\\0\\001\\n'; echo after");
   await out.end;
-  const mark = "[binary → stdout: 2 bytes]";
-  assert.equal(readFileSync(out.output.logs.stdout, "utf8"), `text\n${mark}\n${mark}\n`);
-  assert.deepEqual(unstamped(out.output.logs.combined), ["text", mark, mark]);
-  assert.equal(out.output.shownStream("stdout"), `text\n${mark}\n${mark}\n`);
-  assert.deepEqual(out.output.block("done", undefined).lines.map((line) => line.replace(STAMP, "")), ["text", mark, mark]);
+  const mark = "[binary → stdout: 3 bytes]";
+  assert.equal(readFileSync(out.output.logs.stdout, "utf8"), `text\n${mark}\nafter\n`);
+  assert.deepEqual(unstamped(out.output.logs.combined), ["text", mark, "after"]);
+  assert.equal(out.output.shownStream("stdout"), `text\n${mark}\nafter\n`);
+  assert.deepEqual(out.output.block("done", undefined).lines.map((line) => line.replace(STAMP, "")), ["text", mark, "after"]);
 
   const err = await run("printf '\\377' >&2");
   await err.end;
-  assert.equal(readFileSync(err.output.logs.stderr, "utf8"), "[binary → stderr: 1 bytes]\n[binary → stderr: 1 bytes]\n");
-  assert.equal(err.output.shownStream("stderr"), "[binary → stderr: 1 bytes]\n[binary → stderr: 1 bytes]\n");
+  assert.equal(readFileSync(err.output.logs.stderr, "utf8"), "[binary → stderr: 1 bytes]\n");
+  assert.equal(err.output.shownStream("stderr"), "[binary → stderr: 1 bytes]\n");
 
-  const file = await run("printf 'a\\nb\\0c' > bin; wc -c < bin");
+  const file = await run("printf 'a\\nb\\0c\\nafter\\n' > bin; wc -c < bin");
   await file.end;
-  assert.deepEqual(readFileSync(join(file.cwd, "bin")), Buffer.from("a\nb\0c"), "the file keeps its bytes");
-  const fileMark = `[binary → ${join(file.cwd, "bin")}: 2 bytes]`;
-  assert.deepEqual(unstamped(file.output.logs.combined).filter((line) => !/^\s*5$/.test(line)), [`→ ${join(file.cwd, "bin")}`, "a", "b", fileMark, fileMark]);
+  assert.deepEqual(readFileSync(join(file.cwd, "bin")), Buffer.from("a\nb\0c\nafter\n"), "the file keeps its bytes");
+  const fileMark = `[binary → ${join(file.cwd, "bin")}: 3 bytes]`;
+  assert.deepEqual(unstamped(file.output.logs.combined).filter((line) => !/^\s*12$/.test(line)), [`→ ${join(file.cwd, "bin")}`, "a", "b", fileMark, "after"]);
 });
 
-test("a stream turning binary midway keeps its text before and only counts after; a character left incomplete at its end is binary", async () => {
+test("a binary run midway is one mark at its close, the text before and after it kept; a character left incomplete at the end of a short line is binary", async () => {
   const clock = new ManualClock(0);
   const output = new CommandOutput(join(dir, "midway"), { command: "m", plain: "a test's" }, { clock });
   assert.equal(output.write("stdout", Buffer.from("line\nab")), "line\nab");
-  assert.equal(output.write("stdout", Buffer.from("\0cd")), "[binary → stdout: 3 bytes]\n");
-  assert.equal(output.write("stdout", Buffer.from("more text\n")), "");
+  assert.equal(output.write("stdout", Buffer.from("\0cd")), "", "the run waits for its line's end");
+  assert.equal(output.write("stdout", Buffer.from("\nmore text\n")), "[binary → stdout: 4 bytes]\nmore text\n");
   output.write("stderr", Buffer.from([0x6f, 0x6b, 0x0a, 0x61, 0xc3]));
   await output.close();
-  assert.equal(readFileSync(output.logs.stdout, "utf8"), "line\nab\n[binary → stdout: 3 bytes]\n[binary → stdout: 13 bytes]\n");
-  assert.equal(readFileSync(output.logs.stderr, "utf8"), "ok\na[binary → stderr: 1 bytes]\n");
-  assert.equal(output.shownStream("stdout"), "line\nab[binary → stdout: 3 bytes]\n[binary → stdout: 13 bytes]\n");
+  assert.equal(readFileSync(output.logs.stdout, "utf8"), "line\nab\n[binary → stdout: 4 bytes]\nmore text\n");
+  assert.equal(readFileSync(output.logs.stderr, "utf8"), "ok\na\n[binary → stderr: 1 bytes]\n");
+  assert.equal(output.shownStream("stdout"), "line\nab[binary → stdout: 4 bytes]\nmore text\n");
+});
+
+test("a quiet closes a binary run: its mark written after the line it cut, the line's rest text again", async () => {
+  const clock = new ManualClock(0);
+  const output = new CommandOutput(join(dir, "quiet-run"), { command: "q", plain: "a test's" }, { clock });
+  assert.equal(output.write("stdout", Buffer.from("50% \0\u0001")), "50% ");
+  clock.advance(PARTIAL_LINE_MS);
+  assert.equal(output.write("stdout", Buffer.from(" 100%\n")), " 100%\n");
+  await output.close();
+  assert.equal(readFileSync(output.logs.stdout, "utf8"), "50% \n[binary → stdout: 2 bytes]\n 100%\n");
+  assert.equal(output.shownStream("stdout"), "50% [binary → stdout: 2 bytes]\n 100%\n");
 });
 
 test("an assignment's failure is its substitution's: the failed command named is the one inside", async () => {

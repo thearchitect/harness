@@ -24,7 +24,7 @@ import { FileTaps } from "./file-taps.ts";
 import { fileRecord, prepareCommand, RECORD_PRELUDE, verdict, type Prepared, type Verdict } from "./record.ts";
 import { sessionSecrets } from "./secrets.ts";
 import type { ShellLaunch } from "./shell.ts";
-import { binaryMark, TextGuard } from "./text-guard.ts";
+import { binaryMark, TextGuard, type Piece } from "./text-guard.ts";
 
 export type OutputStream = "stdout" | "stderr";
 
@@ -146,7 +146,7 @@ const fileSource = (path: string): Source => `file:${path}`;
 
 const isFile = (source: Source): source is `file:${string}` => source.startsWith("file:");
 
-/** A source's bytes on their way to lines: its text so far (binary turns it into marks), the line not ended yet. */
+/** A source's bytes on their way to lines: its text so far (a binary run turns into its mark), the line not ended yet. */
 type Flow = { guard: TextGuard; where: string; pending: Buffer };
 
 /** Where a source's bytes went, as its mark names it. */
@@ -213,11 +213,9 @@ export class CommandOutput {
     this.taps = new FileTaps(
       dir,
       {
-        wants: (path) => !this.flow(fileSource(path)).guard.binary,
         bytes: (path, chunk) => {
           this.take(fileSource(path), chunk);
         },
-        skipped: (path, bytes) => this.flow(fileSource(path)).guard.skip(bytes),
         ended: (path) => this.endFlow(fileSource(path)),
       },
       this.clock,
@@ -260,24 +258,46 @@ export class CommandOutput {
     }
   }
 
-  /** A source's bytes: their text in lines, or, turned binary here, the mark; what it shows of them. */
+  /** A source's bytes: their text in lines, and the mark of each binary run closed here; what it shows of them. */
   private take(source: Source, chunk: Buffer): string {
     const flow = this.flow(source);
-    const { text, switched } = flow.guard.take(chunk);
-    this.split(source, flow, text);
-    const shown = `${text.toString("utf8")}${switched ? this.mark(source, flow) : ""}`;
+    const shown = this.place(source, flow, flow.guard.take(chunk));
+    if (flow.guard.holding) {
+      this.quietLater(); // a decision or a run's mark waits: a quiet gives it
+    } else {
+      // nothing waits but the line not ended (split's own)
+    }
+    return shown;
+  }
+
+  /** The guard's pieces in the source's lines, kept as shown; what they show. */
+  private place(source: Source, flow: Flow, pieces: Piece[]): string {
+    let shown = "";
+    for (const piece of pieces) {
+      switch (piece.kind) {
+        case "text":
+          this.split(source, flow, piece.text);
+          shown += piece.text.toString("utf8");
+          break;
+        case "binary":
+          shown += this.mark(source, flow, piece.bytes);
+          break;
+        default:
+          throw new Error(`unknown piece: ${String(piece satisfies never)}`);
+      }
+    }
     this.keepShown(source, shown);
     return shown;
   }
 
-  /** A source's end: its line not ended written, and, binary, its total; its flow gone (a file named again starts anew). */
+  /** A source's end: what its guard held decided, its line not ended written; its flow gone (a file named again starts anew). */
   private endFlow(source: Source): void {
     const flow = this.flows.get(source);
     if (flow === undefined) {
       return; // nothing came from it
     } else {
       this.flows.delete(source);
-      const { switched } = flow.guard.end();
+      this.place(source, flow, flow.guard.end());
       if (flow.pending.length > 0) {
         const rest = flow.pending;
         flow.pending = Buffer.alloc(0);
@@ -285,17 +305,12 @@ export class CommandOutput {
       } else {
         // its last line ended
       }
-      if (switched || flow.guard.binary) {
-        this.keepShown(source, this.mark(source, flow));
-      } else {
-        // text to its end
-      }
     }
   }
 
-  /** A binary source's mark, a line of its own after the line it cut; as it is shown. */
-  private mark(source: Source, flow: Flow): string {
-    const mark = binaryMark(flow.where, flow.guard.bytes);
+  /** A binary run's mark, a line of its own after the line it cut; as it is shown. */
+  private mark(source: Source, flow: Flow, bytes: number): string {
+    const mark = binaryMark(flow.where, bytes);
     if (flow.pending.length > 0) {
       const cut = flow.pending;
       flow.pending = Buffer.alloc(0);
@@ -333,16 +348,22 @@ export class CommandOutput {
     }
     flow.pending = Buffer.from(rest);
     if (rest.length > 0) {
-      this.clock.clearTimeout(this.partialTimer);
-      this.partialTimer = this.clock.setTimeout(() => this.flushPartial(), PARTIAL_LINE_MS);
+      this.quietLater();
     } else {
       // every line ended
     }
   }
 
-  /** The lines that have not ended, written as they are: what comes after them starts lines of their own. */
+  /** A quiet of PARTIAL_LINE_MS from now flushes what waits (each new piece starts it again). */
+  private quietLater(): void {
+    this.clock.clearTimeout(this.partialTimer);
+    this.partialTimer = this.clock.setTimeout(() => this.flushPartial(), PARTIAL_LINE_MS);
+  }
+
+  /** A quiet: what the guards held decided, their runs' marks written, then the lines that have not ended written as they are (what comes after them starts lines of their own). */
   private flushPartial(): void {
     for (const [source, flow] of [...this.flows]) {
+      this.place(source, flow, flow.guard.flush());
       if (flow.pending.length > 0) {
         const rest = flow.pending;
         flow.pending = Buffer.alloc(0);

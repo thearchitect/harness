@@ -21,9 +21,7 @@ function sink(): FileSink & { text: Map<string, string>; ends: string[] } {
   return {
     text,
     ends,
-    wants: () => true,
     bytes: (path, chunk) => text.set(path, `${text.get(path) ?? ""}${chunk.toString("utf8")}`),
-    skipped: () => undefined,
     ended: (path) => ends.push(path),
   };
 }
