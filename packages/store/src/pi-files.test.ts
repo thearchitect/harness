@@ -4,13 +4,13 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
-import { AtomicSettingsStorage, guardPiFiles, piSettings } from "./pi-files.ts";
+import { AtomicSettingsStorage, PiFilesGuard, piSettings } from "./pi-files.ts";
 import { guardSessionFile } from "./session-files.ts";
 
 test("pi's queue modes are `all` whatever its settings file says, after a reload too; the file is left as it is", async () => {
@@ -52,14 +52,72 @@ test("pi's file that does not parse: set aside, its last good copy back before p
   const agentDir = mkdtempSync(join(tmpdir(), "pi-"));
   const path = join(agentDir, "auth.json");
   const problems: DocumentProblem[] = [];
+  const guard = new PiFilesGuard(agentDir, (problem) => problems.push(problem));
   writeFileSync(path, JSON.stringify({ anthropic: { type: "api_key", key: "k" } }));
-  guardPiFiles(agentDir, (problem) => problems.push(problem));
+  guard.guard();
   assert.equal(problems.length, 0);
   writeFileSync(path, '{"anthropic":{"type":"api');
-  guardPiFiles(agentDir, (problem) => problems.push(problem));
+  guard.guard();
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { anthropic: { type: "api_key", key: "k" } });
+  assert.equal(problems.length, 1);
   assert.equal(problems[0]?.restored, "backup");
   assert.ok(problems[0]?.kept !== undefined && readFileSync(problems[0].kept, "utf8").startsWith('{"anthropic"'));
+
+  guard.guard();
+  assert.equal(problems.length, 1, "told once");
+});
+
+test("pi's files unchanged since their last guard are not locked, read or copied again; a changed one is", () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-"));
+  const path = join(agentDir, "settings.json");
+  const backup = `${path}.bak`;
+  const guard = new PiFilesGuard(agentDir, () => assert.fail("nothing to tell"));
+  writeFileSync(path, JSON.stringify({ defaultModel: "a" }));
+  guard.guard();
+  const first = statSync(backup);
+
+  guard.guard();
+  const again = statSync(backup);
+  assert.deepEqual([again.ino, again.mtimeMs], [first.ino, first.mtimeMs], "the copy is the one made before: nothing copied");
+  assert.ok(!existsSync(`${path}.lock`));
+
+  writeFileSync(path, JSON.stringify({ defaultModel: "a longer one" }));
+  guard.guard();
+  assert.notEqual(statSync(backup).ino, first.ino, "copied again");
+  assert.equal(readFileSync(backup, "utf8"), readFileSync(path, "utf8"));
+});
+
+test("a good copy that is gone is made again though its file did not change", () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-"));
+  const path = join(agentDir, "models.json");
+  const guard = new PiFilesGuard(agentDir, () => assert.fail("nothing to tell"));
+  writeFileSync(path, JSON.stringify({ providers: {} }));
+  guard.guard();
+  rmSync(`${path}.bak`);
+
+  guard.guard();
+  assert.equal(readFileSync(`${path}.bak`, "utf8"), readFileSync(path, "utf8"));
+});
+
+test("pi's file broken at the first guard with no good copy: set aside, left as it is, told once until it changes", () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-"));
+  const path = join(agentDir, "auth.json");
+  const problems: DocumentProblem[] = [];
+  const guard = new PiFilesGuard(agentDir, (problem) => problems.push(problem));
+  writeFileSync(path, '{"anthropic"');
+  guard.guard();
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0]?.restored, undefined);
+  assert.equal(readFileSync(path, "utf8"), '{"anthropic"');
+  assert.equal(readdirSync(agentDir).filter((name) => name.startsWith("auth.json.corrupt-")).length, 1);
+
+  guard.guard();
+  assert.equal(problems.length, 1, "the same broken file is not told again");
+  assert.equal(readdirSync(agentDir).filter((name) => name.startsWith("auth.json.corrupt-")).length, 1);
+
+  writeFileSync(path, '{"anthropic":{');
+  guard.guard();
+  assert.equal(problems.length, 2, "a new breakage is told");
 });
 
 test("a session of an earlier pi format is kept before pi rewrites it; pi's current one is not copied", () => {

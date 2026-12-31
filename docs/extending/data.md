@@ -16,7 +16,7 @@ it is [operations/data.md](../operations/data.md).
   copy, migration on read, a broken file set aside and reported, a newer one read-only), `JsonFile`
   (JSON whose format is another's), `writeAtomic`, a file made in pieces (`writePiece`, `sealPieces`:
   each piece synced into its part, the part renamed into place whole), `withFileLock`, pi's files
-  (`AtomicSettingsStorage`, `piSettings`, `guardPiFiles`), session files (`guardSessionFile`), the
+  (`AtomicSettingsStorage`, `piSettings`, `PiFilesGuard`), session files (`guardSessionFile`), the
   home's layout (`migrateHome`, `LAYOUT_STEPS`) and its parts made at every opening (`prepareHome`).
 
 Nothing outside `packages/store` writes a file harness keeps (`tests/store-only.test.ts` checks it).

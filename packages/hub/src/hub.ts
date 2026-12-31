@@ -25,7 +25,7 @@ import { SecretsStore } from "./secrets.ts";
 import { Gateway, type GatewayMode } from "#proxy/gateway.ts";
 import { shownProxyUrl } from "#protocol/system-proxy.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
-import { guardPiFiles } from "#store/pi-files.ts";
+import { PiFilesGuard } from "#store/pi-files.ts";
 import { UNUSED_BROWSER_PROFILES } from "#store/home.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { guardSessionFile, sessionCwd } from "#store/session-files.ts";
@@ -232,6 +232,8 @@ export class Hub {
   readonly telemetry: Telemetry;
   private readonly terminals: Terminals;
   private readonly auth: HubAuth;
+  /** pi's files, guarded before each agent's start: again only when one changed. */
+  private readonly piFiles: PiFilesGuard;
   readonly network: HubNetwork;
   readonly workspace: Workspace;
   private readonly attachments: Attachments;
@@ -300,6 +302,7 @@ export class Hub {
     void this.journalIndex.warm().catch((error: unknown) => this.telemetry.log({ event: "journal_index_failed", error: String(error) }));
     const report = (problem: DocumentProblem): void => this.documentProblem(problem);
     this.settings = new SettingsStore(config.dataDir, report);
+    this.piFiles = new PiFilesGuard(layoutOf(config.dataDir).agent, report);
     this.auth = new HubAuth(config.dataDir, report, config.route, () => this.tellDevices());
     this.tellDevices();
     this.network = new HubNetwork(this, this.auth, config.network, (network) => this.state.set("network", network));
@@ -1729,7 +1732,7 @@ export class Hub {
     } else {
       // pi's files whole before its agent reads them; a session of pi's earlier format kept before pi rewrites it
       const report = (problem: DocumentProblem): void => this.documentProblem(problem);
-      guardPiFiles(layoutOf(this.config.dataDir).agent, report);
+      this.piFiles.guard();
       if (sessionFile !== undefined) {
         guardSessionFile(sessionFile, report);
       } else {

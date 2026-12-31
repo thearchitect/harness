@@ -106,32 +106,61 @@ function parses(path: string): boolean {
   }
 }
 
+/** What the guard last saw of a file it guarded: its size and modification time, and whether it left a good copy beside it. */
+type Seen = { size: number; mtimeMs: number; backup: boolean };
+
 /**
  * Before pi reads them (an agent's start): each of pi's files that parses becomes its last good
- * copy; one that does not is set aside and its last good copy restored, and told.
+ * copy; one that does not is set aside and its last good copy restored, and told. A file whose size
+ * and modification time are those the guard last saw (and whose good copy is still there) has
+ * nothing new to guard: it is not locked, read or copied again. What it saw is kept in memory, for
+ * the life of its holder (the hub): the first guard after the hub's start guards every file.
  */
-export function guardPiFiles(agentDir: string, report: (problem: DocumentProblem) => void): void {
-  for (const name of PI_FILES) {
-    const path = join(agentDir, name);
+export class PiFilesGuard {
+  private readonly seen = new Map<string, Seen>();
+  private readonly agentDir: string;
+  private readonly report: (problem: DocumentProblem) => void;
+
+  constructor(agentDir: string, report: (problem: DocumentProblem) => void) {
+    this.agentDir = agentDir;
+    this.report = report;
+  }
+
+  guard(): void {
+    for (const name of PI_FILES) {
+      const path = join(this.agentDir, name);
+      const now = statSync(path, { throwIfNoEntry: false });
+      const seen = this.seen.get(name);
+      if (now === undefined) {
+        this.seen.delete(name); // pi has not written it
+      } else if (seen !== undefined && seen.size === now.size && seen.mtimeMs === now.mtimeMs && (!seen.backup || existsSync(`${path}.bak`))) {
+        // unchanged since its last guard
+      } else {
+        withPiLock(path, () => this.seen.set(name, this.guardFile(name, path)));
+      }
+    }
+  }
+
+  /** Under pi's lock: the file as it is now — its copy kept, or set aside and restored and told. */
+  private guardFile(name: string, path: string): Seen {
     const backup = `${path}.bak`;
-    if (!existsSync(path)) {
-      continue; // pi has not written it
+    const checked = statSync(path); // a writer may have finished since the first look: what is remembered is what is checked
+    if (parses(path)) {
+      copyAtomic(path, backup);
+      return { size: checked.size, mtimeMs: checked.mtimeMs, backup: true };
     } else {
-      withPiLock(path, () => {
-        if (parses(path)) {
-          copyAtomic(path, backup);
-        } else {
-          const kept = `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-          copyAtomic(path, kept);
-          const restored = existsSync(backup) && parses(backup);
-          if (restored) {
-            copyAtomic(backup, path);
-          } else {
-            // no good copy: pi reads it as it is and says what it finds
-          }
-          report({ kind: `pi ${name}`, path, problem: "unparsable", detail: "not JSON", ...(restored ? { restored: "backup" as const } : {}), kept });
-        }
-      });
+      const kept = `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+      copyAtomic(path, kept);
+      const restored = existsSync(backup) && parses(backup);
+      if (restored) {
+        copyAtomic(backup, path);
+      } else {
+        // no good copy: pi reads it as it is and says what it finds
+      }
+      this.report({ kind: `pi ${name}`, path, problem: "unparsable", detail: "not JSON", ...(restored ? { restored: "backup" as const } : {}), kept });
+      // told once: the file as it is now (restored, or broken with no good copy) is not guarded again until it changes
+      const after = statSync(path);
+      return { size: after.size, mtimeMs: after.mtimeMs, backup: restored };
     }
   }
 }

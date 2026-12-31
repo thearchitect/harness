@@ -64,7 +64,8 @@ last good copy (`<name>.bak`).
 pi's settings (`settings.json` of the agents and of projects) are written through the storage harness
 gives pi, with the same atomic write. Before an agent starts, each of pi's files in
 `~/.harness/agent/` that parses becomes its last good copy; one that does not is set aside and its
-last good copy restored. Before pi opens a session of an earlier pi format (which pi rewrites in
+last good copy restored. A file is checked again only when its size or modification time changed
+since the hub last checked it, or its last good copy is gone. Before pi opens a session of an earlier pi format (which pi rewrites in
 place to migrate it), harness keeps the file as it was (`<file>.v<N>.bak`).
 
 ## A broken file
