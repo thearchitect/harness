@@ -17,7 +17,7 @@ export type Mode = { kind: "chat"; completing: boolean } | { kind: "dialog" } | 
 
 /** What the UI knows of itself; `input` is the workbench's (Screen.input). */
 export type ModeInputs = {
-  input: "editor" | "dialog" | "picker" | "component" | "keys" | "search" | "task" | "subagent" | "newSession" | "image";
+  input: "editor" | "dialog" | "picker" | "component" | "keys" | "search" | "task" | "newSession" | "image";
   panel: boolean;
   /** A separator's name is being typed in the lane (Screen.naming). */
   naming: boolean;

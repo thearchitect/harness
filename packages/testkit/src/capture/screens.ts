@@ -63,6 +63,8 @@ const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?
   [/\b\d+(\.\d+)?[KkMm]?\s?\(\d+%\)/g, (size) => size.replace(/\d/g, "0"), (size) => size.replace(/\d+(\.\d+)?/g, "00")],
   [/\b\d{1,3}%/g, (share) => share.replace(/\d/g, "0"), () => "00%"],
   [/\b\d+ (tokens?|lines?|entries|records)\b/g, (count) => count.replace(/\d/g, "0")],
+  // the spinner of a run going on (client/spinner.ts SPINNER_FRAMES): its frame is the moment's
+  [/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g, () => "⠋"],
 ];
 
 /** The text with its volatile values as placeholders: `compared` (the default), or as `drawn`, each placeholder as wide as its value. */

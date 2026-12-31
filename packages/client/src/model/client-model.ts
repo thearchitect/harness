@@ -1043,6 +1043,11 @@ export class ClientModel {
     return file !== undefined ? this.listed.get(storedKey(node, file))?.name : undefined;
   }
 
+  /** A session of a hub's list by its id, as last read: its journal and folder. */
+  listedSession(node: string, sessionId: string): SessionListItem | undefined {
+    return this.lists.get(node)?.find((session) => session.id === sessionId);
+  }
+
   storedModel(node: string, file: string | undefined): AgentModel | undefined {
     return file !== undefined ? this.stored.get(storedKey(node, file)) : undefined;
   }

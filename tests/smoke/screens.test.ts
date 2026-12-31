@@ -80,7 +80,9 @@ type State = {
   web?: (web: WebDriver) => Promise<void>;
   leave: "escape" | GlobalActionId | undefined;
   /** What undoes the state for the states after it, once both clients' screens are taken (typed in the TUI). */
-  after?: (tui: ProductTui) => Promise<void>;
+  after?: (tui: ProductTui, home: StandHome) => Promise<void>;
+  /** A run goes on while it is shown (its spinner, `●` on its hub's row): its screens are not waited to be settled. */
+  running?: true;
 };
 
 /** An answer with a Mermaid block, and the line after it. */
@@ -430,6 +432,33 @@ const STATES: State[] = [
     ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("then tell the operator")), web: (page) => page.getByText("then tell the operator").first().waitFor() },
     leave: "items.prev",
   },
+  // a subagent shown is a session shown: @audit works in PLAN while its session, in BUILD, is idle —
+  // its PLANNING over the field and the field's rules in PLAN's color, its own model in the footer,
+  // its line above its transcript; the same cells as a session in its own tab
+  {
+    name: "subagent-plan",
+    async setup(tui, home) {
+      home.script([
+        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "audit", prompt: "audit the change", cwd: ".", mode: "plan", expect_s: 3600 } } }], on: "operator" },
+        { text: "started the audit", on: "operator" },
+        // it works, its message written, until the screens are taken (after)
+        { agent: "audit", text: "reading the change", pause: "audit" },
+        { text: "audited", on: "event" },
+      ]);
+      await tui.type("!audit it");
+      await tui.submit();
+      await tui.waitForText((text) => /│ started the audit[\s\S]*│building finished/.test(text));
+    },
+    action: "items.next",
+    shows: "PLANNING",
+    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("reading the change")), web: (page) => page.getByText("reading the change").first().waitFor() },
+    running: true,
+    leave: "items.prev",
+    async after(tui, home) {
+      home.open("audit");
+      await tui.waitForText((text) => /(^|│)\s*audited\s*$/m.test(text) && agentsSettled(text));
+    },
+  },
 ];
 
 /** A row's label as the TUI draws it: the cell of its first letter. */
@@ -569,7 +598,7 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
           // drawn again at its size (the window idle: resize waits for its mark), and what the hub
           // draws again by itself (a terminal's screen) there too before the screen is taken
           await tui.resize(size.columns, size.rows);
-          await tui.waitForText((text) => text.includes(state.then?.shows ?? state.shows) && agentsSettled(text));
+          await tui.waitForText((text) => text.includes(state.then?.shows ?? state.shows) && (state.running === true || agentsSettled(text)));
           if (state.ready !== undefined) {
             await tui.waitForCells(state.ready.tui);
           } else {
@@ -621,7 +650,7 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
           // the page laid out at its new size: two frames drawn (the book takes it once it settles)
           await web.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           // what the state shows, drawn again at this size (a layout of its own may draw it anew)
-          await web.waitForText((text) => (state.then !== undefined ? text.includes(state.then.shows) : text.toLowerCase().includes(state.shows.toLowerCase())) && agentsSettled(text));
+          await web.waitForText((text) => (state.then !== undefined ? text.includes(state.then.shows) : text.toLowerCase().includes(state.shows.toLowerCase())) && (state.running === true || agentsSettled(text)));
           await book.web(`${state.name}.${size.name}`, web.page);
         }
         await web.page.setViewportSize({ width: 1280, height: 800 });
@@ -632,7 +661,7 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         } else {
           // nothing to leave
         }
-        await state.after?.(tui);
+        await state.after?.(tui, home);
       }
 
       // LENDING on another machine's hub (the TUI's alone: a browser reaches the hub that served it):

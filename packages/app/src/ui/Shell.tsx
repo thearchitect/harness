@@ -10,7 +10,7 @@ import type { AgentModel } from "#client/model/agent-model.ts";
 import { radioMark, type PanelId, type PanelItem, type PanelNote, type PanelView } from "#client/workbench/panel.ts";
 import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { tabGrid } from "#client/workbench/panel-tabs.ts";
-import { subagentHeading, type Item, type HubRow, type Screen, type SessionRow, type StatusLine, type Workbench } from "#client/workbench/workbench.ts";
+import { type Item, type HubRow, type Screen, type SessionRow, type StatusLine, type Workbench } from "#client/workbench/workbench.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { charWidth, fontOf, lineHeight, useTheme, type FontZone, type Token } from "../theme/theme.tsx";
 import { EditorZoneView } from "./EditorZone.tsx";
@@ -341,7 +341,7 @@ function SeparatorRow({
 function Items({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbench; onMenu: (menu: Menu) => void }) {
   const tab = screen.tab;
   const menuOf = (item: Item, x: number, y: number): void => {
-    const task = item.kind === "task" ? screen.agent?.state.tasks.find((candidate) => candidate.id === item.id) : undefined;
+    const task = item.kind === "task" ? screen.tabModel?.state.tasks.find((candidate) => candidate.id === item.id) : undefined;
     onMenu({
       x,
       y,
@@ -661,14 +661,18 @@ function Main({ screen, workbench }: { screen: Screen; workbench: Workbench }) {
   const main = screen.zones.main;
   const agent = screen.agent;
   switch (main.kind) {
-    case "transcript":
-      return agent !== undefined ? (
+    case "transcript": {
+      // the session shown: the tab's own, or a subagent's under its line
+      const session = screen.session;
+      const heading = main.heading !== undefined ? <T color="dim" lines={1}>{main.heading}</T> : null;
+      const transcript =
+        agent !== undefined ? (
         <Transcript
-          key={`${screen.tab?.hub ?? ""}/${screen.tab?.sessionId ?? ""}`}
+          key={`${session?.hub ?? ""}/${session?.sessionId ?? ""}`}
           agent={agent}
           expanded={screen.toolsExpanded}
           anchor={screen.view?.scroll}
-          onAnchor={(scroll) => (screen.tab !== undefined ? workbench.updateView(screen.tab, { scroll }) : undefined)}
+          onAnchor={(scroll) => (session !== undefined ? workbench.updateView(session, { scroll }) : undefined)}
           onSight={(sight) => workbench.see(agent, sight)}
           search={screen.search}
           open={screen.view?.open}
@@ -683,17 +687,17 @@ function Main({ screen, workbench }: { screen: Screen; workbench: Workbench }) {
           <T color="muted">starting...</T>
         </View>
       );
+      return heading !== null ? (
+        <View style={{ flex: 1 }}>
+          {heading}
+          {transcript}
+        </View>
+      ) : (
+        transcript
+      );
+    }
     case "task":
       return <TaskView main={main} workbench={workbench} keys={screen.input === "task"} />;
-    case "subagent":
-      return (
-        <View style={{ flex: 1 }}>
-          <T color="dim" lines={1}>{subagentHeading(main)}</T>
-          {main.agent !== undefined ? (
-            <Transcript key={main.id} agent={main.agent} expanded={screen.toolsExpanded} onSight={(sight) => (main.agent !== undefined ? workbench.see(main.agent, sight) : undefined)} />
-          ) : null}
-        </View>
-      );
     case "newSession":
       return <NewSessionView choice={main.choice} />;
     default:

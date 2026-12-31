@@ -124,7 +124,10 @@ The same in the TUI and the app:
 - A command chosen among the items shows its heading and output down to the window's bottom, with
   nothing of the chat under it: `↑`/`↓`, `pgup`/`pgdn` and `ctrl+home`/`end` scroll it, `esc` goes
   back to the session ([keys.md](keys.md#a-commands-output)); a question of the session takes the
-  editor's place over it. A subagent's view keeps its field: what is written there goes to it.
+  editor's place over it. A subagent chosen among the items is a session shown as any other, under a
+  line naming it: the run over its field, its mode's color and its footer (its model, its context)
+  are its own; what is written in the field goes to it through the session that runs it, and `esc`
+  stops it there.
 - The strip takes no keyboard: global keys reach its rows ([keys.md](keys.md#global)) —
   `ctrl+↑`/`↓` the sessions, `ctrl+shift+↑`/`↓` move the session, `ctrl+pgup`/`pgdn` its tasks
   and subagents, `ctrl+shift+pgup`/`pgdn` the hubs. A click opens a row, the middle button closes a

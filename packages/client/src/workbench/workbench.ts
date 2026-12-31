@@ -62,9 +62,11 @@ import {
   matchesOf,
   modelOf,
   sameTab,
+  editorModeOf,
   screenOf,
   searchStart,
   shownHubOf,
+  shownSessionOf,
   shownTask,
   cycledTab,
   placedOf,
@@ -75,6 +77,7 @@ import {
   type Placed,
   type SearchState,
   type Shown,
+  type ShownSession,
   type TaskTarget,
   type WantedAgent,
   type WindowData,
@@ -143,6 +146,9 @@ export type ModelRows = {
  */
 type ModelPickOptions = { refs: boolean; current: string | undefined; initial?: string };
 
+/** A session and its agent here (a tab's own, or a subagent's shown in it): what the session's calls go to. */
+type AgentSession = { hub: string; sessionId: string; agent: HubAgent | undefined };
+
 /** A key and what it does, for a list's hint line: drawn as pi draws key hints (`tab favorites/all`). */
 export type KeyHint = { key: string; does: string };
 
@@ -174,34 +180,17 @@ export type StatusLine = { level: "info" | "warning" | "error"; text: string; pa
 /** Whether opening a tab waits for its agent (`wait`), or starts it in the background (a window's start). */
 export type AgentWait = "wait" | "background";
 
-/** The line above a subagent's transcript: its name and task, state, model. */
-export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): string {
-  const subagent = main.subagent;
-  const model = subagent?.facts.model;
-  return [
-    `${subagent !== undefined ? taskLabel(subagent) : "subagent"} · ${main.id}`,
-    subagent?.state ?? "gone",
-    ...(model !== undefined ? [model] : []),
-    "the editor steers it while it runs",
-  ]
-    .filter((part) => part !== "")
-    .join(" · ");
-}
-
-/** What the main area shows: the session's transcript, the choice of a new session's folder, a command's output, a subagent's transcript. */
+/**
+ * What the main area shows: the session's transcript (`heading`: the line above it of a session
+ * opened from a tab's tasks block, a subagent's), the choice of a new session's folder, a command's
+ * output.
+ */
 export type MainZone =
-  | { kind: "transcript" }
+  | { kind: "transcript"; heading: string | undefined }
   /** Choosing where a new session starts (Ctrl/Alt+N, + new). */
   | { kind: "newSession"; choice: NewSession }
   /** A command: its heading (undefined: the task is gone) above its output; a timer: its heading alone. */
-  | { kind: "task"; taskId: string; task: CommandTask | TimerTask | undefined; heading: TaskHeading | undefined; output: string }
-  /** A subagent's task: the task (undefined: gone) and its agent's transcript. */
-  | {
-      kind: "subagent";
-      id: string;
-      subagent: SubagentTask | undefined;
-      agent: AgentModel | undefined;
-    };
+  | { kind: "task"; taskId: string; task: CommandTask | TimerTask | undefined; heading: TaskHeading | undefined; output: string };
 
 export type EditorZone =
   | { kind: "editor"; mode: RunMode }
@@ -275,7 +264,7 @@ export type Zones = {
 };
 
 /** Where typed text goes now (`image`: a picture shown over the window, a dialog: Esc closes it). */
-export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "search" | "task" | "subagent" | "newSession" | "image";
+export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "search" | "task" | "newSession" | "image";
 
 /** A picture shown over the window (the window's own view: a click on an image of a row). */
 export type ShownImage = { uri: string; label: string };
@@ -295,8 +284,14 @@ export type Screen = {
   active: number;
   /** A new session being placed on this node: its row in the sessions block. */
   newSession: string | undefined;
+  /** The tab that frames what is shown: its row in the lane, its tasks block, the field's draft. */
   tab: Tab | undefined;
+  /** The session shown (the tab's own, or a subagent chosen in its tasks block): its view and search are its own. */
+  session: TabKey | undefined;
+  /** The session shown's model: its transcript, the lines over the field, the field's mode, the footer. */
   agent: AgentModel | undefined;
+  /** The tab's own session's model: its tasks block. */
+  tabModel: AgentModel | undefined;
   items: Item[];
   selected: string;
   zones: Zones;
@@ -304,7 +299,7 @@ export type Screen = {
   /** A picture shown over the window (Esc closes it). */
   image: ShownImage | undefined;
   toolsExpanded: boolean;
-  /** What the active tab left: its draft, where it was scrolled (a UI restores them when the tab comes back). */
+  /** What the session shown left: its draft, where it was scrolled (a UI restores them when it comes back). */
   view: TabView | undefined;
   /** Text for the editor: a UI puts it in once per `key` (the agent's setEditorText, a branch's message). */
   prefill: { key: string; text: string } | undefined;
@@ -696,11 +691,13 @@ export class Workbench {
     const used = (index: number): number => this.usedAt.get(`${tabs[index]?.hub}/${tabs[index]?.sessionId}`) ?? 0;
     const recent = tabs.map((_, index) => index).sort((a, b) => used(b) - used(a));
     const attended = tabs.map((tab) => ({ hub: tab.hub, file: tab.sessionFile ?? tab.agent?.sessionFile, probe: tab.agent === undefined }));
-    const searching = this.searchState !== undefined && active !== undefined && sameTab(this.searchState.tab, active);
-    const model = this.shownModel();
+    // the session shown's window: the tab's own, or its subagent's (the tab only frames it)
+    const session = this.shownSession();
+    const searching = this.searchState !== undefined && session !== undefined && sameTab(this.searchState.session, session.key);
+    const model = session?.model;
     const source = model !== undefined ? this.client.sourceOf(model) : undefined;
-    const file = attended[shown]?.file;
-    const need = source?.need() ?? (active !== undefined && file !== undefined && file !== "" ? { hub: active.hub, file, point: "end" as const, edge: undefined, whole: false, probe: false, lanes: [] } : undefined);
+    const file = session?.subagent !== undefined ? (session.agent?.sessionFile ?? this.client.listedSession(session.key.hub, session.key.sessionId)?.path) : attended[shown]?.file;
+    const need = source?.need() ?? (session !== undefined && file !== undefined && file !== "" ? { hub: session.key.hub, file, point: "end" as const, edge: undefined, whole: false, probe: false, lanes: [] } : undefined);
     return {
       tabs: attended,
       shown: shown >= 0 ? shown : undefined,
@@ -983,6 +980,16 @@ export class Workbench {
         this.client.openStored(tab.hub, file, { sessionId: tab.sessionId, cwd: tab.cwd });
       }
     }
+    // a subagent shown whose agent is gone: its session as read from its file, as a tab's
+    const session = this.shownSession();
+    const listed = session?.subagent !== undefined ? this.client.listedSession(session.key.hub, session.key.sessionId) : undefined;
+    if (session === undefined || session.agent !== undefined || listed === undefined) {
+      // no subagent shown, its agent here, or its session not on its hub's list (yet)
+    } else if (this.client.storedModel(session.key.hub, listed.path) !== undefined || !this.client.connections.has(session.key.hub)) {
+      // made already, or its hub not here
+    } else {
+      this.client.openStored(session.key.hub, listed.path, { sessionId: session.key.sessionId, cwd: listed.cwd });
+    }
   }
 
   /** Tabs whose help is decided once their window is ready (by `hub/sessionId`): whether they talked is read from what the store holds then. */
@@ -1099,40 +1106,46 @@ export class Workbench {
     });
   }
 
-  /** /fork: a copy of the active session, in a folder chosen as a new session's is. */
+  /** /fork: a copy of the session shown (a subagent's too: its copy a tab after its tab's), in a folder chosen as a new session's is. */
   private forkActive(): void {
-    const tab = this.activeTab();
-    const file = tab?.agent?.sessionFile ?? tab?.sessionFile;
-    const model = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
+    const session = this.shownSession();
+    const tab = session?.tab;
+    const subagent = session?.subagent;
+    const listed = session !== undefined && subagent !== undefined ? this.client.listedSession(session.key.hub, session.key.sessionId) : undefined;
+    const file = subagent !== undefined ? (session?.agent?.sessionFile ?? listed?.path) : (tab?.agent?.sessionFile ?? tab?.sessionFile);
+    const model = session?.agent !== undefined ? session.model : undefined;
     if (tab === undefined) {
       this.notify("warning", "no session to fork");
     } else if (file === undefined || file === "" || (model !== undefined && !talked(model))) {
       this.notify("warning", "nothing to fork: the session has no message yet");
     } else if (model?.running === true) {
       this.notify("warning", "the session is working: fork it when it is idle");
+    } else if (subagent !== undefined) {
+      this.openForkChoice(tab, file, undefined, { title: taskLabel(subagent.task), cwd: session?.agent?.cwd ?? listed?.cwd ?? tab.cwd });
     } else {
-      this.openForkChoice(tab, file, undefined);
+      this.openForkChoice(tab, file, undefined, { title: tab.title, cwd: tab.cwd });
     }
   }
 
   /**
    * Choosing the folder a session is forked into: the choice of a new session's folder under its own
    * heading — /fork's copy, browsing the session's own folder first, or (`gone`) that the session's
-   * folder is gone and it goes on only forked, in its tab's place.
+   * folder is gone and it goes on only forked, in its tab's place. `origin`: the session copied, its
+   * name and folder (the tab's own, or a subagent's shown in it).
    */
-  private openForkChoice(tab: Tab, file: string, gone: string | undefined): void {
+  private openForkChoice(tab: Tab, file: string, gone: string | undefined, origin: { title: string; cwd: string }): void {
     if (gone !== undefined) {
-      this.openFolderChoice(tab.hub, `${gone} is gone: fork ${tab.title} into`, async (path) => {
-        await this.forkInto(tab, file, path, "replace");
+      this.openFolderChoice(tab.hub, `${gone} is gone: fork ${origin.title} into`, async (path) => {
+        await this.forkInto(tab, file, path, "replace", origin.title);
       });
     } else {
       this.openFolderChoice(
         tab.hub,
-        `Copy ${tab.title} to`,
+        `Copy ${origin.title} to`,
         async (path) => {
-          await this.forkInto(tab, file, path, "copy");
+          await this.forkInto(tab, file, path, "copy", origin.title);
         },
-        tab.cwd,
+        origin.cwd,
       );
     }
   }
@@ -1142,8 +1155,9 @@ export class Workbench {
    * agent started on it. `copy` (/fork): the fork, named `‹name› fork`, is a new tab right after the
    * original, which stays as it is with its draft. `replace` (its folder gone): the fork takes the
    * original's place among the tabs with its draft; the original stays on its hub, out of the tabs.
+   * `title`: the original's name.
    */
-  private async forkInto(tab: Tab, file: string, cwd: string, mode: "copy" | "replace"): Promise<void> {
+  private async forkInto(tab: Tab, file: string, cwd: string, mode: "copy" | "replace", title: string): Promise<void> {
     const fork = await this.client.connection(tab.hub).request("session_fork", { sessionFile: file, cwd });
     const record: TabRecord = { hub: tab.hub, sessionId: fork.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd };
     this.client.log.info("session_forked", { hub: tab.hub, from: tab.sessionId, session: fork.sessionId, cwd: fork.cwd, mode });
@@ -1154,7 +1168,7 @@ export class Workbench {
         await this.agentFor(record, "wait");
         const agent = this.tabs().find((candidate) => sameTab(candidate, record))?.agent;
         if (agent !== undefined) {
-          await this.applySessionName({ node: tab.hub, agent: agent.id, text: `${tab.title} fork` });
+          await this.applySessionName({ node: tab.hub, agent: agent.id, text: `${title} fork` });
         } else {
           // its agent did not start: agentFor told why; the copy keeps the original's name
         }
@@ -1240,9 +1254,7 @@ export class Workbench {
    * text asks for (a leading `!` asks for BUILD). UIs call it as the text changes.
    */
   editorMode(text: string): RunMode {
-    const tab = this.activeTab();
-    const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    return agent?.running === true ? agent.state.mode : modeOfText(text).mode;
+    return editorModeOf(this.shownSession(), modeOfText(text).mode);
   }
 
   /** The tick that draws the screen again while something on it goes by time (CLOCK_TICK_MS). */
@@ -1422,18 +1434,18 @@ export class Workbench {
     }
   }
 
-  /** The session as an HTML page (pi's export), written on its hub; the app downloads it. */
+  /** The session shown as an HTML page (pi's export), written on its hub; the app downloads it. */
   private async exportSession(outputPath: string | undefined): Promise<void> {
-    const tab = this.activeTab();
-    if (tab?.agent === undefined) {
+    const target = this.sessionAgent();
+    if (target === undefined) {
       this.notify("warning", "no session to export");
     } else {
       try {
-        const { path } = await this.client.connection(tab.hub).call<{ path: string }>(tab.agent.id, { type: "export_html", ...(outputPath !== undefined ? { outputPath } : {}) });
+        const { path } = await this.client.connection(target.hub).call<{ path: string }>(target.agentId, { type: "export_html", ...(outputPath !== undefined ? { outputPath } : {}) });
         if (this.offerFile !== undefined) {
-          this.offerFile(tab.hub, path);
+          this.offerFile(target.hub, path);
         } else {
-          this.notify("info", `exported to ${path}${tab.hub !== this.client.home ? ` on ${tab.hub}` : ""}`);
+          this.notify("info", `exported to ${path}${target.hub !== this.client.home ? ` on ${target.hub}` : ""}`);
         }
       } catch (error) {
         this.notify("error", `export: ${error instanceof Error ? error.message : String(error)}`);
@@ -1501,14 +1513,14 @@ export class Workbench {
     }
   }
 
-  /** Completions of `/commands`: the client's own and the active session's (its extensions', skills', prompts'). */
+  /** Completions of `/commands`: the client's own and the session shown's (its extensions', skills', prompts'). */
   async commands(): Promise<{ name: string; description?: string }[]> {
-    const tab = this.activeTab();
+    const target = this.sessionAgent();
     const own = CLIENT_COMMANDS;
-    if (tab?.agent === undefined) {
+    if (target === undefined) {
       return own;
     } else {
-      const { commands } = await this.client.connection(tab.hub).call<{ commands: { name: string; description?: string }[] }>(tab.agent.id, { type: "get_commands" });
+      const { commands } = await this.client.connection(target.hub).call<{ commands: { name: string; description?: string }[] }>(target.agentId, { type: "get_commands" });
       return [...own, ...commands];
     }
   }
@@ -1533,11 +1545,11 @@ export class Workbench {
       files: (prefix) =>
         counted(
           (async () => {
-            const tab = this.activeTab();
-            if (tab?.agent === undefined) {
+            const target = this.sessionAgent();
+            if (target === undefined) {
               return []; // no session to complete in
             } else {
-              return (await this.client.connection(tab.hub).call<{ items: string[] }>(tab.agent.id, { type: "harness_complete", kind: "file", prefix }).catch(() => ({ items: [] }))).items;
+              return (await this.client.connection(target.hub).call<{ items: string[] }>(target.agentId, { type: "harness_complete", kind: "file", prefix }).catch(() => ({ items: [] }))).items;
             }
           })(),
         ),
@@ -1564,12 +1576,12 @@ export class Workbench {
    * session there; a user message comes back to the editor to edit and send again.
    */
   async treePicker(): Promise<void> {
-    const tab = this.activeTab();
-    if (tab?.agent === undefined) {
+    const target = this.sessionAgent();
+    if (target === undefined) {
       this.notify("warning", "no session here");
     } else {
-      const api = this.client.connection(tab.hub);
-      const agentId = tab.agent.id;
+      const api = this.client.connection(target.hub);
+      const agentId = target.agentId;
       // the agent builds the rows (protocol/tree.ts): a long session's tree is too deep to send nested
       const { rows: tree } = await api.call<{ rows: TreeRow[] }>(agentId, { type: "harness_tree" });
       const rows: PickerItem[] = tree.map((row) => ({ value: row.id, label: `${"  ".repeat(row.depth)}${row.current ? "● " : ""}${row.line}`, description: row.label }));
@@ -1642,9 +1654,20 @@ export class Workbench {
 
   /* ----- the session's search (search.ts) ----- */
 
-  /** The active session's model, as the screen shows it. */
+  /** The session shown's model, as the screen shows it. */
   private shownModel(): AgentModel | undefined {
-    return modelOf(this.client, this.activeTab());
+    return this.shownSession()?.model;
+  }
+
+  /** The session the window shows and the tab that frames it (screen.ts shownSessionOf). */
+  shownSession(): ShownSession | undefined {
+    return shownSessionOf({ client: this.client, shown: this.shown, views: this.views }, this.tabs());
+  }
+
+  /** The agent of the session shown (the tab's own, or a subagent's), where every call of the session goes. */
+  private sessionAgent(): { hub: string; agentId: string } | undefined {
+    const session = this.shownSession();
+    return session?.agent !== undefined ? { hub: session.key.hub, agentId: session.agent.id } : undefined;
   }
 
   /** The search under way for a model: its query at the window's revision (one at a time each). */
@@ -1716,9 +1739,9 @@ export class Workbench {
   /** The search open on the session shown keeps a current match: the first one that appears, another when its own is gone (searchStart). */
   private startSearch(): void {
     const state = this.searchState;
-    const tab = this.activeTab();
-    this.followSearched(state !== undefined && tab !== undefined && sameTab(state.tab, tab) ? this.shownModel() : undefined);
-    if (state === undefined || tab === undefined || !sameTab(state.tab, tab)) {
+    const session = this.shownSession();
+    this.followSearched(state !== undefined && session !== undefined && sameTab(state.session, session.key) ? session.model : undefined);
+    if (state === undefined || session === undefined || !sameTab(state.session, session.key)) {
       return; // no search open on what is shown
     } else {
       const model = this.shownModel();
@@ -1747,18 +1770,18 @@ export class Workbench {
   }
 
   /**
-   * Opens the search on the active session, the view's place remembered (Esc returns there); the
+   * Opens the search on the session shown, the view's place remembered (Esc returns there); the
    * last query is in its field.
    */
   openSearch(): void {
-    const tab = this.activeTab();
-    if (tab === undefined) {
+    const session = this.shownSession();
+    if (session === undefined) {
       return; // no session to search
     } else {
-      const origin = this.view(tab).scroll;
+      const origin = this.view(session.key).scroll;
       // where the view was, on the branch (the end it followed: past every match)
-      const originAt = origin === "follow" ? undefined : this.shownModel()?.positionOf(origin.key);
-      this.searchState = { tab, query: "", current: undefined, origin, originAt, wrapped: false, center: 0 };
+      const originAt = origin === "follow" ? undefined : session.model?.positionOf(origin.key);
+      this.searchState = { session: session.key, query: "", current: undefined, origin, originAt, wrapped: false, center: 0 };
       // the whole session is searched: while the search is open, all of it is read first (attention)
       this.setSearch(this.lastQuery);
     }
@@ -1824,15 +1847,15 @@ export class Workbench {
     if (state === undefined) {
       return; // none open
     } else if (how === "stay") {
-      const open = this.view(state.tab).open ?? [];
+      const open = this.view(state.session).open ?? [];
       if (state.current !== undefined && !open.includes(state.current)) {
-        this.updateView(state.tab, { open: [...open, state.current] });
+        this.updateView(state.session, { open: [...open, state.current] });
       } else {
         // nothing to keep open
       }
       this.client.changed();
     } else if (how === "back") {
-      this.updateView(state.tab, { scroll: state.origin });
+      this.updateView(state.session, { scroll: state.origin });
       this.restored += 1;
       this.client.changed();
     } else {
@@ -2139,8 +2162,10 @@ export class Workbench {
    * now, the session's ones without a session among them, is there, dim.
    */
   panel(): PanelSection[] {
-    const tab = this.activeTab();
-    const model = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
+    // the session's rows are the session shown's: the tab's own, or a subagent's shown in it
+    const shown = this.shownSession();
+    const model = shown?.agent !== undefined ? shown.model : undefined;
+    const placeholder = shown?.subagent !== undefined ? taskLabel(shown.subagent.task) : (shown?.tab.title ?? "");
     const state = model?.state;
     const session = state !== undefined ? {} : NO_SESSION;
     const hub = this.panelHub();
@@ -2151,7 +2176,7 @@ export class Workbench {
         id: "session",
         tab: "session",
         title: "session",
-        items: [{ kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder: tab?.title ?? "", ...session }],
+        items: [{ kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder, ...session }],
       },
       ...uiSections(this.ownUiRows(), this.uiRows()),
       {
@@ -2169,7 +2194,7 @@ export class Workbench {
       { id: "proxy", tab: "hub", title: "providers proxy", items: proxyRows(status) },
       { id: "network", tab: "hub", title: "network", items: networkRows(status) },
       { id: "devices", tab: "hub", title: "devices", items: deviceRows(status, this.clock.now()) },
-      this.magicContextSection(state !== undefined ? tab : undefined),
+      this.magicContextSection(state !== undefined && shown !== undefined ? { ...shown.key, agent: shown.agent } : undefined),
       // the hub's machine's macOS permissions: only where it tells them (macOS)
       ...(status?.permissions !== undefined ? [{ id: "permissions" as const, tab: "hub" as const, title: "permissions", items: permissionRows(status.permissions) }] : []),
       { id: "advanced", tab: "hub", title: "advanced", items: [this.lspRow(), this.thinkingTitlesRow(), secretsRow(status)] },
@@ -2261,7 +2286,7 @@ export class Workbench {
     });
   }
 
-  /** magic-context's settings, as the session's agent last told them (`harness_mc_get`), by tab. */
+  /** magic-context's settings, as the session's agent last told them (`harness_mc_get`), by session. */
   private readonly magicContext = new Map<string, MagicContextView | "loading">();
 
   /**
@@ -2269,7 +2294,7 @@ export class Workbench {
    * nothing else of it to set. A model the project's file has is the project's: disabled, noted
    * `project`. Until the agent tells it, the row waits disabled; so it is without a session.
    */
-  private magicContextSection(tab: Tab | undefined): PanelSection {
+  private magicContextSection(tab: AgentSession | undefined): PanelSection {
     const key = tab !== undefined ? `${tab.hub}/${tab.sessionId}` : "";
     const view = this.magicContext.get(key);
     if (tab !== undefined && view === undefined) {
@@ -2291,7 +2316,7 @@ export class Workbench {
     };
   }
 
-  private async loadMagicContext(tab: Tab): Promise<void> {
+  private async loadMagicContext(tab: AgentSession): Promise<void> {
     const key = `${tab.hub}/${tab.sessionId}`;
     if (tab.agent === undefined) {
       this.magicContext.delete(key); // asked again once the agent runs
@@ -2322,7 +2347,7 @@ export class Workbench {
   }
 
   /** A magic-context setting through the session's agent; the panel shows what the file says now. */
-  private async setMagicContext(tab: Tab & { agent: NonNullable<Tab["agent"]> }, setting: MagicContextSetting): Promise<void> {
+  private async setMagicContext(tab: AgentSession & { agent: HubAgent }, setting: MagicContextSetting): Promise<void> {
     const view = await this.client.connection(tab.hub).call<MagicContextView>(tab.agent.id, { type: "harness_mc_set", setting });
     this.magicContext.set(`${tab.hub}/${tab.sessionId}`, view);
     this.client.changed();
@@ -2383,8 +2408,8 @@ export class Workbench {
 
   /** The panel's name field changed: the session gets the name NAME_APPLY_MS after the last change. */
   editSessionName(text: string): void {
-    const tab = this.activeTab();
-    if (tab?.agent === undefined) {
+    const target = this.sessionAgent();
+    if (target === undefined) {
       return;
     } else {
       if (this.nameDraft !== undefined) {
@@ -2392,7 +2417,7 @@ export class Workbench {
       } else {
         // the first change of this edit
       }
-      const draft = { node: tab.hub, agent: tab.agent.id, text, timer: undefined as unknown };
+      const draft = { node: target.hub, agent: target.agentId, text, timer: undefined as unknown };
       draft.timer = this.clock.setTimeout(() => void this.applySessionName(draft), NAME_APPLY_MS);
       this.nameDraft = draft;
       this.client.changed();
@@ -2788,8 +2813,10 @@ export class Workbench {
   }
 
   async choosePanel(value: PanelId): Promise<void> {
-    const tab = this.activeTab();
-    const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
+    // the session's rows act on the session shown: the tab's own, or a subagent's shown in it
+    const shown = this.shownSession();
+    const tab: AgentSession | undefined = shown !== undefined ? { ...shown.key, agent: shown.agent } : undefined;
+    const agent = shown?.agent !== undefined ? shown.model : undefined;
     const ui = this.uiRow(value);
     if (ui !== undefined) {
       // this client's own: an action opens what it names (the panel closed), the rest applies here
@@ -2901,11 +2928,14 @@ export class Workbench {
     this.closeSeparatorName(); // an action's key leaves the separator's name as it was
     const tab = this.activeTab();
     this.client.log.info("action", { action, ...(tab !== undefined ? { hub: tab.hub, session: tab.sessionId } : {}) });
-    const api = tab !== undefined ? this.client.connections.get(tab.hub) : undefined;
     const agentId = tab?.agent?.id;
+    // the session's own calls go to the session shown: the tab's own, or a subagent's shown in it
+    const session = this.shownSession();
+    const target = this.sessionAgent();
+    const api = target !== undefined ? this.client.connections.get(target.hub) : undefined;
     const call = async (record: { type: string; [key: string]: unknown }): Promise<void> => {
-      if (api !== undefined && agentId !== undefined) {
-        await api.call(agentId, record);
+      if (api !== undefined && target !== undefined) {
+        await api.call(target.agentId, record);
       } else {
         this.notify("warning", this.noSession());
       }
@@ -2982,7 +3012,7 @@ export class Workbench {
           await call({ type: "harness_prompt", text: "/reload", mode: tab?.mode ?? "build" });
           break;
         case "queue.edit":
-          if ((await this.editQueue(tab)) === 0) {
+          if ((await this.editQueue(tab, target)) === 0) {
             this.notify("info", "no queued messages");
           } else {
             // in the field
@@ -3018,8 +3048,8 @@ export class Workbench {
           await call({ type: "cycle_thinking_level" });
           break;
         case "tools.expand":
-          if (tab !== undefined) {
-            this.updateView(tab, { expanded: !this.view(tab).expanded });
+          if (session !== undefined) {
+            this.updateView(session.key, { expanded: !this.view(session.key).expanded });
           } else {
             // no session
           }
@@ -3027,8 +3057,17 @@ export class Workbench {
         case "run.abort":
           if (!this.dismiss()) {
             // the queued messages come back into the field first: the run stopping does not take them
-            await this.editQueue(tab);
-            await call({ type: "abort" });
+            await this.editQueue(tab, target);
+            if (tab !== undefined && session?.subagent !== undefined) {
+              // a subagent shown stops through its parent, which runs it: its run and its tasks, its end told
+              if (session.subagent.task.endedAt === undefined) {
+                await this.stopTask(session.subagent.item);
+              } else {
+                // its work is over: nothing runs to stop
+              }
+            } else {
+              await call({ type: "abort" });
+            }
           } else {
             // Esc closed an overlay or the picker
           }
@@ -3147,12 +3186,14 @@ export class Workbench {
 
   /** The operator's own command in the session (pi's user bash): its run shows in the transcript. */
   async operatorBash(command: string, excludeFromContext: boolean): Promise<void> {
-    const tab = await this.servedTab();
-    if (tab?.agent === undefined) {
+    await this.servedTab();
+    // the session shown's: the tab's own (its agent waited for), or a subagent's
+    const target = this.sessionAgent();
+    if (target === undefined) {
       this.notify("warning", this.noSession());
     } else {
       try {
-        await this.client.connection(tab.hub).call(tab.agent.id, { type: "bash", command, excludeFromContext });
+        await this.client.connection(target.hub).call(target.agentId, { type: "bash", command, excludeFromContext });
       } catch (error) {
         this.notify("error", error instanceof Error ? error.message : String(error));
       }
@@ -3283,7 +3324,8 @@ export class Workbench {
   }
 
   async openModelPicker(): Promise<void> {
-    const tab = this.activeTab();
+    const shown = this.shownSession();
+    const tab: AgentSession | undefined = shown !== undefined ? { ...shown.key, agent: shown.agent } : undefined;
     if (tab?.agent === undefined) {
       this.notify("warning", "no session");
     } else {
@@ -3307,7 +3349,7 @@ export class Workbench {
    * A model of the session's agent chosen from a list (Favorites, pi's enabledModels, first; `refs`:
    * the family references too, which follow its newest model): `choose` gets `provider/id` or `ref:…`.
    */
-  private async pickModel(tab: Tab, title: string, options: ModelPickOptions, choose: (choice: ModelChoice | undefined, value: string) => Promise<void>): Promise<void> {
+  private async pickModel(tab: AgentSession, title: string, options: ModelPickOptions, choose: (choice: ModelChoice | undefined, value: string) => Promise<void>): Promise<void> {
     if (tab.agent === undefined) {
       this.notify("warning", "no session");
     } else {
@@ -3463,11 +3505,11 @@ export class Workbench {
   }
 
   private async componentCall(record: { type: string; [key: string]: unknown }): Promise<void> {
-    const tab = this.activeTab();
-    if (tab?.agent !== undefined) {
+    const target = this.sessionAgent();
+    if (target !== undefined) {
       await this.client
-        .connection(tab.hub)
-        .call(tab.agent.id, record)
+        .connection(target.hub)
+        .call(target.agentId, record)
         .catch((error: unknown) => this.notify("error", error instanceof Error ? error.message : String(error)));
     } else {
       // the session is gone with its component
@@ -3475,14 +3517,16 @@ export class Workbench {
   }
 
   async answer(interactionId: string, value: unknown): Promise<void> {
-    const tab = this.activeTab();
-    if (tab?.agent !== undefined) {
-      // the session's own interaction, or one of its subagents'
-      const owner = [tab.agent, ...descendantsOf(this.client, tab.hub, tab.agent.id)].find((candidate) =>
-        this.client.full.get(agentKey(tab.hub, candidate.id))?.interactions.some((request) => request.id === interactionId),
+    const session = this.shownSession();
+    const agent = session?.agent;
+    if (session !== undefined && agent !== undefined) {
+      // the session shown's own interaction, or one of its subagents'
+      const hub = session.key.hub;
+      const owner = [agent, ...descendantsOf(this.client, hub, agent.id)].find((candidate) =>
+        this.client.full.get(agentKey(hub, candidate.id))?.interactions.some((request) => request.id === interactionId),
       );
       try {
-        await this.client.connection(tab.hub).call((owner ?? tab.agent).id, { type: "harness_interaction_response", interactionId, answer: value });
+        await this.client.connection(hub).call((owner ?? agent).id, { type: "harness_interaction_response", interactionId, answer: value });
       } catch (error) {
         this.notify("error", `answer not delivered: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -3513,11 +3557,12 @@ export class Workbench {
     } else {
       const selected = this.selectedItem(tab);
       const agent = this.client.full.get(agentKey(tab.hub, tab.agent.id));
-      // the subagent chosen in the list, or the one running in the foreground: the session's text goes
-      // to it (a command's view has no field: nothing of the operator goes to its input)
+      // the subagent shown, or the one running in the foreground of the tab's session: the text goes
+      // to it through its parent, which runs it (in its task's mode: subagent.ts send); a command's
+      // view has no field: nothing of the operator goes to its input
       const foreground = agent?.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.facts.foreground === true && (candidate.state === "running" || candidate.state === "waiting"));
-      const chosen = agent?.state.tasks.find((candidate) => candidate.id === selected && candidate.kind === "subagent");
-      const task = chosen ?? (selected === "session" ? foreground : undefined);
+      const shown = this.shownSession()?.subagent?.task;
+      const task = shown ?? (selected === "session" ? foreground : undefined);
       const api = this.client.connection(tab.hub);
       try {
         if (task !== undefined) {
@@ -3538,7 +3583,7 @@ export class Workbench {
     return tabsOf(this.client, this.drafts);
   }
 
-  /** The tab of the session the window shows; undefined while it shows a folder's choice, or nothing yet. */
+  /** The tab that frames what the window shows (its own session, or a subagent's); undefined while it shows a folder's choice, or nothing yet. */
   activeTab(): Tab | undefined {
     return activeTabOf(this.shown, this.tabs());
   }
@@ -3664,15 +3709,15 @@ export class Workbench {
   }
 
   /**
-   * The session's queued messages back into the field, before what is
-   * typed there, as pi's dequeue does; one the model took meanwhile stays in the transcript, not
-   * here. Returns how many came back.
+   * The queued messages of the session shown (`session`: its agent, the tab's own or a subagent's)
+   * back into the tab's field, before what is typed there, as pi's dequeue does; one the model took
+   * meanwhile stays in the transcript, not here. Returns how many came back.
    */
-  private async editQueue(tab: Tab | undefined): Promise<number> {
-    if (tab?.agent === undefined) {
+  private async editQueue(tab: Tab | undefined, session: { hub: string; agentId: string } | undefined): Promise<number> {
+    if (tab === undefined || session === undefined) {
       return 0; // no session: no queue
     } else {
-      const { steering: queued } = await this.client.connection(tab.hub).call<{ steering: string[] }>(tab.agent.id, { type: "clear_queue" });
+      const { steering: queued } = await this.client.connection(session.hub).call<{ steering: string[] }>(session.agentId, { type: "clear_queue" });
       if (queued.length === 0) {
         return 0;
       } else {
@@ -4004,7 +4049,7 @@ export class Workbench {
       } else if (error instanceof RequestError && error.code === "folder_gone" && tab.sessionFile !== undefined) {
         // the session goes on only forked into another folder: chosen when its tab is in sight
         if (this.isShown(tab)) {
-          this.openForkChoice(tab, tab.sessionFile, tab.cwd);
+          this.openForkChoice(tab, tab.sessionFile, tab.cwd, { title: tab.title, cwd: tab.cwd });
         } else {
           this.notify("warning", `tab ${tab.title}: its folder ${tab.cwd} is gone; open it to fork it into another`);
         }

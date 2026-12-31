@@ -8,7 +8,7 @@
 import type { AgentInfo, AgentSummary, BundleNews, HubStatus, WorkspaceData } from "#protocol/hub.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { HarnessState, RunMode } from "#protocol/state.ts";
-import { isBackground, taskEnded, taskLabel, type Task } from "#protocol/tasks.ts";
+import { isBackground, taskEnded, taskLabel, type SubagentTask, type Task } from "#protocol/tasks.ts";
 import { firstBlockEnd } from "#protocol/workspace-changes.ts";
 import type { Keymap } from "../input/policy.ts";
 import type { AgentModel, Matches, TranscriptItem } from "../model/agent-model.ts";
@@ -48,13 +48,13 @@ export const NEW_SESSION_HINTS: KeyHint[] = [
 export type Shown = { kind: "session"; key: TabKey } | { kind: "choice"; choice: NewSession; back?: TabKey };
 
 /**
- * The open search: its tab, query, the block of its current match (undefined: none yet), where the
+ * The open search: its session (the one shown: a tab's own or a subagent's), query, the block of its current match (undefined: none yet), where the
  * view was when it opened (Esc returns there) and its place on the branch (undefined: the end it
  * followed), whether the last step went round, and a count of the current match's changes (the UI
  * centers its line on each).
  */
 export type SearchState = {
-  readonly tab: TabKey;
+  readonly session: TabKey;
   readonly query: string;
   readonly current: string | undefined;
   readonly origin: ScrollAnchor;
@@ -76,6 +76,8 @@ export interface ClientData {
   hubStatus(hub: string): Readonly<HubStatus> | undefined;
   storedModel(hub: string, file: string | undefined): AgentModel | undefined;
   listedName(hub: string, file: string | undefined): string | undefined;
+  /** A session of a hub's list by its id: its journal and folder (a subagent's, whose agent is gone). */
+  listedSession(hub: string, sessionId: string): { path: string; cwd: string } | undefined;
   account(hub: string): string | undefined;
 }
 
@@ -135,7 +137,7 @@ export function anchorKey(anchor: ScrollAnchor): string | undefined {
   return anchor === "follow" ? undefined : anchor.key;
 }
 
-function viewOf(w: WindowData, tab: TabKey): TabView {
+function viewOf(w: Pick<WindowData, "views">, tab: TabKey): TabView {
   return w.views.get(`${tab.hub}/${tab.sessionId}`) ?? DEFAULT_VIEW;
 }
 
@@ -320,6 +322,65 @@ export function modelOf(client: ClientData, tab: Tab | undefined): AgentModel | 
   }
 }
 
+/**
+ * The session a window shows and the tab that frames it (its row in the lane, its tasks block, the
+ * field's draft, its terminal): the tab's own session, or a subagent opened from the tab's tasks
+ * block — a session like any other, shown by the same path, the tab only framing it. `key`: the
+ * session's own (its view, its search); `agent`: its agent here; `model`: its model as the window
+ * has it (its agent's followed, else as read from its file); `subagent`: the item and task it was
+ * opened from.
+ */
+export type ShownSession = {
+  readonly tab: Tab;
+  readonly key: TabKey;
+  readonly agent: HubAgent | undefined;
+  readonly model: AgentModel | undefined;
+  readonly subagent: { readonly item: string; readonly task: SubagentTask } | undefined;
+};
+
+/** The session shown (shownSessionOf's): the tab's own, or the subagent chosen in its tasks block. */
+export function shownSessionOf(w: Pick<WindowData, "client" | "shown" | "views">, tabs: readonly Tab[]): ShownSession | undefined {
+  const tab = activeTabOf(w.shown, tabs);
+  if (tab === undefined) {
+    return undefined; // a folder's choice, or nothing yet
+  } else {
+    const own = modelOf(w.client, tab);
+    const selected = viewOf(w, tab).selected;
+    const task = selected !== "session" && own !== undefined ? taskOf(selected, own.state.tasks) : undefined;
+    if (task?.kind === "subagent") {
+      const agentId = task.facts.agentId;
+      const agent = agentId !== undefined ? w.client.agents.get(agentKey(tab.hub, agentId)) : undefined;
+      const followed = agentId !== undefined ? w.client.full.get(agentKey(tab.hub, agentId)) : undefined;
+      // its agent gone: its session as read from its file, as a tab's without its agent
+      const file = agent?.sessionFile ?? w.client.listedSession(tab.hub, task.facts.session)?.path;
+      const model = followed ?? (agent === undefined ? w.client.storedModel(tab.hub, file) : undefined);
+      return { tab, key: { hub: tab.hub, sessionId: task.facts.session }, agent, model, subagent: { item: selected, task } };
+    } else {
+      return { tab, key: { hub: tab.hub, sessionId: tab.sessionId }, agent: tab.agent, model: own, subagent: undefined };
+    }
+  }
+}
+
+/** The line above a subagent's transcript: its name and task, its state, how it is steered. */
+export function subagentHeading(task: SubagentTask, item: string): string {
+  return [`${taskLabel(task)} · ${item}`, task.state, "the editor steers it while it runs"].join(" · ");
+}
+
+/**
+ * The mode the field shows: the run's while the session shown runs; a subagent's own otherwise (what
+ * is sent to it goes in its task's mode, whatever the text asks); else what the text asks for.
+ */
+export function editorModeOf(session: ShownSession | undefined, asked: RunMode): RunMode {
+  const model = session?.model;
+  if (model?.running === true) {
+    return model.state.mode;
+  } else if (session?.subagent !== undefined) {
+    return session.subagent.task.facts.mode;
+  } else {
+    return asked;
+  }
+}
+
 /* ----- the session's items ----- */
 
 /**
@@ -420,33 +481,39 @@ function taskOf(selected: string, tasks: readonly Task[]): Task | undefined {
 
 /* ----- the main area ----- */
 
-function mainZoneOf(w: WindowData, tab: Tab | undefined, agent: AgentModel | undefined): MainZone {
+/**
+ * What the main area shows: a session's transcript (a subagent's under its heading), a command's or
+ * a timer's view chosen in the tab's tasks block, or a folder's choice.
+ */
+function mainZoneOf(w: WindowData, session: ShownSession | undefined): MainZone {
+  const tab = session?.tab;
   const selected = tab !== undefined ? viewOf(w, tab).selected : "session";
+  const tasks = modelOf(w.client, tab)?.state.tasks;
   if (w.shown?.kind === "choice") {
     return { kind: "newSession", choice: w.shown.choice };
-  } else if (selected === "session" || agent === undefined || tab === undefined) {
-    return { kind: "transcript" };
+  } else if (session?.subagent !== undefined) {
+    return { kind: "transcript", heading: subagentHeading(session.subagent.task, session.subagent.item) };
+  } else if (selected === "session" || tasks === undefined || tab === undefined) {
+    return { kind: "transcript", heading: undefined };
   } else {
-    const task = taskOf(selected, agent.state.tasks);
-    if (task?.kind === "subagent") {
-      const child = task.facts.agentId;
-      return { kind: "subagent", id: selected, subagent: task, agent: child !== undefined ? w.client.full.get(agentKey(tab.hub, child)) : undefined };
-    } else {
-      return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, w.now) : undefined, output: w.taskOutputs.get(taskKey(tab, selected))?.shown ?? "" };
-    }
+    const task = taskOf(selected, tasks);
+    // a subagent's is its session (above); a task gone keeps its view, without its heading
+    const command = task?.kind === "subagent" ? undefined : task;
+    return { kind: "task", taskId: selected, task: command, heading: command !== undefined ? taskHeading(command, w.now) : undefined, output: w.taskOutputs.get(taskKey(tab, selected))?.shown ?? "" };
   }
 }
 
-/** The interaction the session waits on: its own first, then its subagents'. */
-function askingOf(w: WindowData, tab: Tab | undefined, agent: AgentModel | undefined): { request: InteractionRequest; from?: string } | undefined {
-  const own = agent?.interactions[0];
-  if (tab?.agent === undefined) {
+/** The interaction the session shown waits on: its own first, then its subagents'. */
+function askingOf(w: WindowData, session: ShownSession | undefined): { request: InteractionRequest; from?: string } | undefined {
+  const own = session?.model?.interactions[0];
+  const agent = session?.agent;
+  if (session === undefined || agent === undefined) {
     return undefined;
   } else if (own !== undefined) {
     return { request: own };
   } else {
-    for (const child of descendantsOf(w.client, tab.hub, tab.agent.id)) {
-      const request = w.client.full.get(agentKey(tab.hub, child.id))?.interactions[0];
+    for (const child of descendantsOf(w.client, session.key.hub, agent.id)) {
+      const request = w.client.full.get(agentKey(session.key.hub, child.id))?.interactions[0];
       if (request !== undefined) {
         return { request, from: child.subagent !== undefined ? `@${child.subagent.name}` : "subagent" };
       } else {
@@ -459,7 +526,9 @@ function askingOf(w: WindowData, tab: Tab | undefined, agent: AgentModel | undef
 
 /* ----- the lines over the field ----- */
 
-function statusLinesOf(w: WindowData, tabs: readonly Tab[], tab: Tab | undefined, agent: AgentModel | undefined): StatusLine[] {
+function statusLinesOf(w: WindowData, tabs: readonly Tab[], session: ShownSession | undefined): StatusLine[] {
+  const tab = session?.tab;
+  const agent = session?.model;
   const lines: StatusLine[] = [];
   const notice = [w.notice, ...(agent?.notices.slice(-1) ?? [])].filter((candidate) => candidate !== undefined && w.now - candidate.at < NOTICE_MS).sort((a, b) => (b?.at ?? 0) - (a?.at ?? 0))[0];
   if (notice !== undefined) {
@@ -472,7 +541,7 @@ function statusLinesOf(w: WindowData, tabs: readonly Tab[], tab: Tab | undefined
   }
   if (tab?.unavailable !== undefined) {
     lines.push({ level: "warning", text: `⊘ ${tab.unavailable}` });
-  } else if (tab !== undefined && tab.agent === undefined && w.starting.has(`${tab.hub}/${tab.sessionId}`)) {
+  } else if (tab !== undefined && session?.subagent === undefined && tab.agent === undefined && w.starting.has(`${tab.hub}/${tab.sessionId}`)) {
     lines.push({ level: "info", text: "starting..." }); // shown from its file meanwhile
   } else {
     // available, its agent up
@@ -568,9 +637,9 @@ export function searchStart(state: SearchState, agent: AgentModel | undefined): 
   return stands ? { moved: false } : { moved: true, to: matches.keys[startingMatch(matches, state.originAt)] };
 }
 
-/** The search's dialog and what the transcript marks; undefined when no search is open on this tab. */
-function searchOf(state: SearchState | undefined, tab: Tab | undefined, agent: AgentModel | undefined): { zone: SearchZone; view: SearchView } | undefined {
-  if (state === undefined || tab === undefined || !sameTab(state.tab, tab)) {
+/** The search's dialog and what the transcript marks; undefined when no search is open on this session. */
+function searchOf(state: SearchState | undefined, session: TabKey | undefined, agent: AgentModel | undefined): { zone: SearchZone; view: SearchView } | undefined {
+  if (state === undefined || session === undefined || !sameTab(state.session, session)) {
     return undefined;
   } else {
     const matches = matchesOf(agent, state.query);
@@ -595,19 +664,22 @@ function searchOf(state: SearchState | undefined, tab: Tab | undefined, agent: A
 export type WantedAgent = { hub: string; agentId: string; told: boolean };
 
 /**
- * The agents what is shown needs followed in full and that are not: the session's shown (another
- * client opened it, its hub reported it), its subagent's whose view is open, its subagents' that ask.
+ * The agents what is shown needs followed in full and that are not: the tab's (another client opened
+ * it, its hub reported it), the session's shown (a subagent chosen in its tasks block), the tab's
+ * subagents' that ask.
  */
 export function wantedAgents(w: WindowData): WantedAgent[] {
-  const tab = activeTabOf(w.shown, tabsOf(w.client, w.own));
+  const session = shownSessionOf(w, tabsOf(w.client, w.own));
+  const tab = session?.tab;
   if (tab?.agent === undefined || tab.unavailable !== undefined) {
     return []; // no session shown, or no agent of it here
   } else {
-    const task = taskOf(viewOf(w, tab).selected, modelOf(w.client, tab)?.state.tasks ?? []);
-    const opened = task?.kind === "subagent" ? task.facts.agentId : undefined;
-    const children = descendantsOf(w.client, tab.hub, tab.agent.id).filter((child) => child.summary.waiting > 0);
-    const wanted = new Set([...(opened !== undefined && w.client.agents.has(agentKey(tab.hub, opened)) ? [opened] : []), ...children.map((child) => child.id)]);
-    return [{ hub: tab.hub, agentId: tab.agent.id, told: true }, ...[...wanted].map((agentId) => ({ hub: tab.hub, agentId, told: false }))].filter((agent) => !w.client.followed(agent.hub, agent.agentId));
+    const shown = session?.agent !== undefined && session.agent.id !== tab.agent.id ? [session.agent.id] : [];
+    const children = descendantsOf(w.client, tab.hub, tab.agent.id)
+      .filter((child) => child.summary.waiting > 0 && !shown.includes(child.id))
+      .map((child) => child.id);
+    const told = [tab.agent.id, ...shown].map((agentId) => ({ hub: tab.hub, agentId, told: true }));
+    return [...told, ...children.map((agentId) => ({ hub: tab.hub, agentId, told: false }))].filter((agent) => !w.client.followed(agent.hub, agent.agentId));
   }
 }
 
@@ -615,9 +687,10 @@ export function wantedAgents(w: WindowData): WantedAgent[] {
 export type TaskTarget = { key: string; hub: string; agentId: string; taskId: string };
 
 export function shownTask(w: WindowData): TaskTarget | undefined {
-  const tab = activeTabOf(w.shown, tabsOf(w.client, w.own));
+  const session = shownSessionOf(w, tabsOf(w.client, w.own));
+  const tab = session?.tab;
   const agent = modelOf(w.client, tab);
-  const main = mainZoneOf(w, tab, agent);
+  const main = mainZoneOf(w, session);
   // a timer has no output to read
   const owner = main.kind === "task" && main.task?.kind !== "timer" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
   return main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId } : undefined;
@@ -625,15 +698,15 @@ export function shownTask(w: WindowData): TaskTarget | undefined {
 
 /** Whether something of the session shown goes by time (a run, a tool, a task): its screen moves on by itself. */
 export function goesByTime(w: WindowData): boolean {
-  const agent = modelOf(w.client, activeTabOf(w.shown, tabsOf(w.client, w.own)));
+  const agent = shownSessionOf(w, tabsOf(w.client, w.own))?.model;
   // a timer waiting does not: its time is drawn as it is
   return agent !== undefined && (agent.running || agent.state.tasks.some((task) => task.endedAt === undefined && task.kind !== "timer"));
 }
 
 /* ----- the screen ----- */
 
-function editorZoneOf(w: WindowData, main: MainZone, agent: AgentModel | undefined, asking: ReturnType<typeof askingOf>, search: SearchZone | undefined, mode: RunMode): EditorZone {
-  const inline = agent?.components.filter((component) => !component.overlay).at(-1);
+function editorZoneOf(w: WindowData, main: MainZone, session: ShownSession | undefined, asking: ReturnType<typeof askingOf>, search: SearchZone | undefined, mode: RunMode): EditorZone {
+  const inline = session?.model?.components.filter((component) => !component.overlay).at(-1);
   if (w.keysDialog !== undefined) {
     return { kind: "keys", dialog: w.keysDialog };
   } else if (w.hubDialog !== undefined) {
@@ -651,7 +724,7 @@ function editorZoneOf(w: WindowData, main: MainZone, agent: AgentModel | undefin
   } else if (main.kind === "task") {
     return { kind: "none" };
   } else {
-    return { kind: "editor", mode: agent?.running === true ? agent.state.mode : mode };
+    return { kind: "editor", mode: editorModeOf(session, mode) };
   }
 }
 
@@ -671,8 +744,8 @@ function inputOf(w: WindowData, main: MainZone, editor: EditorZone, componentOve
     return "dialog";
   } else if (w.search !== undefined) {
     return "search";
-  } else if (main.kind === "task" || main.kind === "subagent") {
-    return main.kind;
+  } else if (main.kind === "task") {
+    return "task";
   } else {
     return "editor";
   }
@@ -684,7 +757,7 @@ function inputOf(w: WindowData, main: MainZone, editor: EditorZone, componentOve
  * comes back with the name it has when they close). Over the chat, a task's output or a folder's
  * choice, it is shown.
  */
-const NAMING_OVER = new Set<Screen["input"]>(["editor", "task", "subagent", "newSession"]);
+const NAMING_OVER = new Set<Screen["input"]>(["editor", "task", "newSession"]);
 
 function namingOf(w: WindowData, hub: string | undefined, sessions: readonly SessionRow[], input: Screen["input"], width: number): string | undefined {
   const naming = w.naming;
@@ -703,17 +776,21 @@ function namingOf(w: WindowData, hub: string | undefined, sessions: readonly Ses
 export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }): Screen {
   const { client, shown } = w;
   const tabs = tabsOf(client, w.own);
-  const tab = activeTabOf(shown, tabs);
-  const agent = modelOf(client, tab);
-  const view = tab !== undefined ? viewOf(w, tab) : undefined;
+  // the session shown and the tab that frames it: everything of the session is the session's, the
+  // lane's row and the tasks block the tab's
+  const session = shownSessionOf(w, tabs);
+  const tab = session?.tab;
+  const tabModel = modelOf(client, tab);
+  const agent = session?.model;
+  const view = session !== undefined ? viewOf(w, session.key) : undefined;
   const hub = hubOf(client, shown, w.restoredHub);
   const hubTabs = tabs.filter((candidate) => candidate.hub === hub);
 
   // a folder's choice shown: no session is (tab is undefined), nothing of one is drawn
-  const main = mainZoneOf(w, tab, agent);
+  const main = mainZoneOf(w, session);
   const choice = main.kind === "newSession" ? main.choice : undefined;
-  const searching = searchOf(w.search, tab, agent);
-  const editorZone = editorZoneOf(w, main, agent, askingOf(w, tab, agent), searching?.zone, editor.mode);
+  const searching = searchOf(w.search, session?.key, agent);
+  const editorZone = editorZoneOf(w, main, session, askingOf(w, session), searching?.zone, editor.mode);
   const componentOverlay = agent?.components.filter((component) => component.overlay).at(-1);
 
   // a command's view is its output alone: nothing of the chat under it
@@ -733,9 +810,11 @@ export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }
     active: tab !== undefined ? hubTabs.indexOf(tab) : -1,
     newSession: choice?.hub,
     tab,
+    session: session?.key,
     agent,
-    items: tab !== undefined ? itemsOf(tab, agent?.state, w.tasksSeen.get(tab.sessionId), w.now) : [],
-    selected: view?.selected ?? "session",
+    tabModel,
+    items: tab !== undefined ? itemsOf(tab, tabModel?.state, w.tasksSeen.get(tab.sessionId), w.now) : [],
+    selected: tab !== undefined ? viewOf(w, tab).selected : "session",
     zones: {
       main,
       aboveEditor: {
@@ -743,7 +822,7 @@ export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }
         queueHint: `${w.keymap.hint("queue.edit")} edit`,
         running: !bare && agent?.running === true ? runningLabel(agent.state.mode) : undefined,
         changed: !bare && agent !== undefined ? changedLine(agent.state) : undefined,
-        status: bare ? [] : statusLinesOf(w, tabs, tab, agent),
+        status: bare ? [] : statusLinesOf(w, tabs, session),
         widgets: bare ? [] : Object.values(agent?.widgets ?? {}).flat(),
       },
       editor: editorZone,

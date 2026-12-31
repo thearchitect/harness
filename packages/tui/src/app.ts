@@ -35,7 +35,7 @@ import { modeOf, type Mode } from "#client/input/modes.ts";
 import { readKey } from "./key-read.ts";
 import { DEFAULT_KEYMAP, type Keymap } from "#client/input/policy.ts";
 import { LEFT_STRIP_MIN } from "#client/workbench/screen.ts";
-import { subagentHeading, type EditorZone, type OverlayKind, type Screen, type StatusLine, type Tab, type TabKey, type Workbench } from "#client/workbench/workbench.ts";
+import { type EditorZone, type OverlayKind, type Screen, type StatusLine, type Tab, type TabKey, type Workbench } from "#client/workbench/workbench.ts";
 import type { ScrollAnchor, TabView } from "#client/workbench/view-state.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { modeOfText } from "#protocol/modes.ts";
@@ -135,6 +135,20 @@ export function componentBytesOf(data: string, keymap: Keymap): string {
 /** Lines of the page before kept in sight when PgUp/PgDn turn it (pi-tui's own overlap). */
 const PAGE_OVERLAP = 4;
 
+/** Whether two keys name the same session (or both none). */
+function sameKey(a: TabKey | undefined, b: TabKey | undefined): boolean {
+  return a === undefined || b === undefined ? a === b : a.hub === b.hub && a.sessionId === b.sessionId;
+}
+
+/**
+ * Whether the session shown's transcript takes its scroll: its model is here, and a tab's own session
+ * has its agent (a subagent's is drawn as its model is, its agent gone or not).
+ */
+function scrollable(screen: Screen): boolean {
+  const own = screen.tab !== undefined && sameKey(screen.tab, screen.session);
+  return screen.agent !== undefined && (!own || screen.tab?.agent !== undefined);
+}
+
 function statusColor(theme: Theme, line: StatusLine): string {
   switch (line.level) {
     case "error":
@@ -233,7 +247,7 @@ export class App {
   private readonly taskOutput = new Lines();
   /** What stays above the main area's scroll: a subagent's line over its transcript, a task's heading over its output. */
   private readonly mainHeading = new MainSlot();
-  private readonly subagentHeading = new Lines();
+  private readonly sessionHeading = new Lines();
   private readonly taskHeading = new TaskHeadingView(getTheme);
   /** The keys of a command's view (it has no field): its output scrolled, Esc back to the session. */
   private readonly taskKeys: TaskViewKeys;
@@ -254,9 +268,11 @@ export class App {
   private readonly editors = new Map<string, Editor>();
   /** The version of each tab's draft its editor took last (drafts.ts): another one puts the model's text in. */
   private readonly fieldVersions = new Map<string, number>();
-  /** The tab shown now (`node/sessionId`), whose editor and scroll are in use. */
+  /** The tab shown now (`node/sessionId`), whose editor is in use. */
   private shownTab: TabKey | undefined;
-  /** The scroll of a tab that came back, applied once its transcript is drawn. */
+  /** The session shown now (the tab's own, or a subagent's in it), whose transcript's scroll is in use. */
+  private shownSession: TabKey | undefined;
+  /** The scroll of a session that came back, applied once its transcript is drawn. */
   private pendingScroll: ScrollAnchor | undefined;
   /** What the editor zone shows now: the editor, an interaction or a picker (by id). */
   private editorShown = "editor";
@@ -332,7 +348,7 @@ export class App {
     // a tab's scroll being put back (its entry drawn, older ones loading) is the window's own waiting
     // (a scroll waits for its transcript's agent: until it comes, that is what the window waits on)
     this.idle.waitingOn = () => {
-      const transcript = this.screen?.agent !== undefined && this.screen.tab?.agent !== undefined && this.screen.zones.main.kind === "transcript";
+      const transcript = this.screen !== undefined && scrollable(this.screen) && this.screen.zones.main.kind === "transcript";
       const restoring = transcript && (this.pendingScroll !== undefined || (this.transcript.waiting && this.screen?.agent?.complete === false));
       // what the transcript shows, still to be told: its window follows it; a diagram asked for, still to come
       return [...(this.refreshDue ? ["redraw"] : []), ...(restoring ? ["scroll"] : []), ...(this.transcript.sightDue ? ["window"] : []), ...(this.diagrams.waiting ? ["diagrams"] : []), ...(this.images.waiting ? ["images"] : [])];
@@ -538,8 +554,7 @@ export class App {
    * Another tab comes to the screen: the one leaving keeps its scroll, the coming one gets its own
    * editor (made with its draft the first time) and its scroll back.
    */
-  private switchTab(tab: Tab | undefined, view: TabView | undefined): void {
-    this.keepScroll();
+  private switchTab(tab: Tab | undefined): void {
     this.shownTab = tab !== undefined ? { hub: tab.hub, sessionId: tab.sessionId } : undefined;
     const key = tab !== undefined ? `${tab.hub}/${tab.sessionId}` : "";
     let editor = this.editors.get(key);
@@ -569,29 +584,37 @@ export class App {
       // something else stands in the editor's place: the editor comes back with it
     }
     this.editor = editor;
-    this.pendingScroll = view?.scroll ?? "follow";
     void this.loadCompletions().catch(() => undefined);
   }
 
-  /** Where the shown tab's transcript is: following its end, or the entry at its top. */
+  /**
+   * Another session comes to the screen (another tab's, or a subagent's in the same tab): the one
+   * leaving keeps its scroll, the coming one gets its own back.
+   */
+  private switchSession(session: TabKey | undefined, view: TabView | undefined): void {
+    this.keepScroll();
+    this.shownSession = session;
+    this.pendingScroll = view?.scroll ?? "follow";
+  }
+
+  /** Where the shown session's transcript is: following its end, or the entry at its top. */
   private keepScroll(): void {
-    const shown = this.shownTab;
-    if (shown === undefined || this.pendingScroll !== undefined || this.screen?.zones.main.kind !== "transcript") {
-      return; // nothing shown, its scroll not applied yet, or not its transcript
+    const shown = this.shownSession;
+    if (shown === undefined || this.pendingScroll !== undefined || this.transcriptScroll.driver !== this.transcript) {
+      return; // nothing shown, its scroll not applied yet, or its transcript not drawn
     } else {
       this.workbench.updateView(shown, { scroll: this.transcript.anchor });
     }
   }
 
   /**
-   * A tab's scroll back: the end it followed, or its entry at the top — the transcript's model takes
-   * the view there, waiting for the entry while it is not loaded (its session's ranges read meanwhile).
+   * A session's scroll back: the end it followed, or its entry at the top — the transcript's model
+   * takes the view there, waiting for the entry while it is not loaded (its session's ranges read
+   * meanwhile). A tab's own session waits for its agent; a subagent's is drawn as its model is.
    */
   private restoreScroll(screen: Screen): void {
     const anchor = this.pendingScroll;
-    const agent = screen.agent;
-    const tab = screen.tab;
-    if (anchor === undefined || agent === undefined || tab?.agent === undefined) {
+    if (anchor === undefined || !scrollable(screen)) {
       return; // nothing to restore, or nothing shown yet
     } else {
       // not in the window: the view waits for it, and what it shows (its entry wanted) moves the window there
@@ -651,10 +674,15 @@ export class App {
     }
     // what is shown and finished is seen: the model's reaction (Workbench.seeShown), never the drawing's
     const tab = screen.tab;
-    if ((tab === undefined) !== (this.shownTab === undefined) || (tab !== undefined && (tab.hub !== this.shownTab?.hub || tab.sessionId !== this.shownTab.sessionId))) {
-      this.switchTab(tab, screen.view);
+    if (!sameKey(tab, this.shownTab)) {
+      this.switchTab(tab);
     } else {
       // the same tab
+    }
+    if (!sameKey(screen.session, this.shownSession)) {
+      this.switchSession(screen.session, screen.view);
+    } else {
+      // the same session
     }
     this.followDrafts();
 
@@ -738,10 +766,12 @@ export class App {
 
   private drawMain(screen: Screen): void {
     const main = screen.zones.main;
-    this.mainHeading.show(this.subagentHeading);
-    this.subagentHeading.lines = []; // a subagent's view sets its own, a task's view its heading
+    this.mainHeading.show(this.sessionHeading);
+    this.sessionHeading.lines = []; // a session opened from the tasks block sets its own, a task's view its heading
     switch (main.kind) {
       case "transcript": {
+        // a subagent's session: its line above its transcript, and the way back to its tab's own
+        this.sessionHeading.lines = main.heading !== undefined ? [getTheme().fg("dim", ` ${main.heading} · ${this.workbench.keymap().hint("items.prev")} back`)] : [];
         this.swapMain(this.transcript);
         if (this.transcript.expanded !== screen.toolsExpanded) {
           this.transcript.expanded = screen.toolsExpanded;
@@ -781,19 +811,6 @@ export class App {
           const stamp = OUTPUT_STAMP.exec(line)?.[0];
           return stamp !== undefined ? ` ${getTheme().fg("dim", stamp)}${line.slice(stamp.length)}` : ` ${line}`;
         });
-        break;
-      }
-      case "subagent": {
-        // its transcript (its agent's session), steered from the editor
-        this.subagentHeading.lines = [getTheme().fg("dim", ` ${subagentHeading(main)} · ${this.workbench.keymap().hint("items.prev")} back`)];
-        if (main.agent !== undefined) {
-          this.swapMain(this.transcript);
-          this.transcript.show(main.agent);
-        } else {
-          // its agent is gone: the heading alone
-          this.swapMain(this.taskOutput);
-          this.taskOutput.lines = [];
-        }
         break;
       }
       case "newSession": {
