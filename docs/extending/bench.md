@@ -9,8 +9,8 @@ Its sources are `packages/bench/`; what it keeps is in `~/.harness/bench/` (neve
 
 What harness says to models is an instruction set in `packages/extension/src/instructions/`: the
 current ones (`current-fable`, `current-points`, `current-prose`, `docs/extending/prompt-style.md`).
-A session runs on any of them (the panel's SESSION tab); the bench runs a cell on the set it names,
-and names no other.
+A session runs on `current-fable` unless it is given another; the bench runs a cell on the set it
+names (`harness_instructions_set`), and names no other.
 
 ## Cases
 

@@ -1,8 +1,8 @@
-// A session runs on an instruction set (packages/extension/src/instructions/): current-fable unless
-// chosen. The panel's SESSION tab lists every set, a radio row each: choosing one records it in the
-// session and reloads it (the model's next request has its prompt), and new sessions take it, as
-// with madness. The session opened again keeps its set; a later choice of new sessions' set never
-// moves it.
+// A session runs on an instruction set (packages/extension/src/instructions/): the one the hub's
+// defaults name, current-fable unless set; no client offers a choice. The agent's request
+// (harness_instructions_set, the bench's) records a set in the session and reloads it (the model's
+// next request has its prompt), and new sessions take it, as with madness. The session opened again
+// keeps its set; a later change of new sessions' set never moves it.
 
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -21,9 +21,6 @@ import { createStand, type Stand } from "#testkit/stand/stand.ts";
 const POINTS_PREAMBLE = "You work inside harness, with the tools listed in <tools>";
 const PROSE_PREAMBLE = "following the rules and policies of this prompt";
 const FABLE_PREAMBLE = "the rules of this prompt as your measure";
-
-/** The sets the panel lists, in its order. */
-const SETS = ["current-fable", "current-points", "current-prose"];
 
 const stands: Stand[] = [];
 const drivers: TuiDriver[] = [];
@@ -85,36 +82,30 @@ function reloads(tui: TuiDriver): number {
   return model(tui)?.notices.filter((notice) => notice.message === "reloaded").length ?? 0;
 }
 
-/** The panel's instruction rows: each set, and whether it is on. */
-function rows(tui: TuiDriver): [string, boolean][] {
-  return (tui.workbench.panel().find((section) => section.id === "instructions")?.items ?? []).map((item) => [item.label, item.kind === "radio" && item.on]);
-}
-
 /** The hub's defaults as written. */
 function defaults(stand: Stand): { instructions?: string } {
   return JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as { instructions?: string };
 }
 
-test("the panel's radio rows: a set chosen is recorded, the session reloads on it and new sessions take it; opened again, the session keeps it", async () => {
+test("the agent's request: a set given is recorded, the session reloads on it and new sessions take it; opened again, the session keeps it", async () => {
   const stand = await createStand({});
   stands.push(stand);
   const store = viewStoreOf(memoryClientStore());
   const tui = await start(stand, store);
   await tui.waitForText(() => model(tui)?.state?.instructions === "current-fable");
-  assert.deepEqual(rows(tui), SETS.map((name) => [name, name === "current-fable"]), "every set, the session's on: the default");
+  assert.ok(!tui.workbench.panel().some((section) => section.items.some((item) => item.id.startsWith("instructions"))), "the panel offers no set");
 
   const before = await ask(stand, tui, "first");
   assert.ok(before.includes(FABLE_PREAMBLE) && !before.includes(PROSE_PREAMBLE), "current-fable's prompt");
 
-  await tui.workbench.choosePanel("instructions:current-prose");
+  await call(tui, { type: "harness_instructions_set", name: "current-prose" });
   await tui.waitForText(() => reloads(tui) === 1 && model(tui)?.state?.instructions === "current-prose");
   const prose = await ask(stand, tui, "second");
   assert.ok(prose.includes(PROSE_PREAMBLE), "current-prose's prompt");
   assert.equal(model(tui)?.status["instructions"], "instructions: current-prose");
-  assert.deepEqual(rows(tui), SETS.map((name) => [name, name === "current-prose"]));
   assert.deepEqual(defaults(stand), { version: 3, madness: false, instructions: "current-prose" }, "remembered for new sessions");
 
-  // the panel asks the agent for magic-context's settings: answered before the window goes
+  // what the window asked the agent: answered before the window goes
   await answered(tui);
   await tui.app.keepWindow();
   tui.stop();

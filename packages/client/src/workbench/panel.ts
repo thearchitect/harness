@@ -24,16 +24,13 @@ export const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
 /** The UI tab's sections: this client's interface settings (ui-section.ts). */
 export type UiSectionId = "theme" | "diagrams" | "images" | "fonts" | "window" | "prefetch" | "ui-advanced" | "client-log";
 
-export type PanelSectionId = "mode" | "session" | "instructions" | UiSectionId | "hub" | "lending" | "proxy" | "network" | "devices" | "mc" | "permissions" | "advanced" | "update";
+export type PanelSectionId = "mode" | "session" | UiSectionId | "hub" | "lending" | "proxy" | "network" | "devices" | "mc" | "permissions" | "advanced" | "update";
 
 /** A row of the macOS permissions of the hub's machine: `permissions.<service>`, `permissions.automation[.<bundle id>]` (protocol/permissions.ts). */
 export const PERMISSIONS_ROW = "permissions.";
 
 /** A row of LENDING: `lend.<server>`, a server of the window's machine. */
 export const LEND_ROW = "lend.";
-
-/** An instruction set's row: `instructions:<set>`. */
-export const INSTRUCTIONS_ROW = "instructions:";
 
 /** A choice of the UI tab, one radio row each: `theme:<name>`, `diagrams:<mode>`, `prefetch:<what>`, `log:<level>`. */
 export const THEME_ROW = "theme:";
@@ -43,7 +40,6 @@ export const LOG_ROW = "log:";
 
 /** The radio rows' prefixes, by their section. */
 const CHOICE_ROWS: readonly [string, PanelSectionId][] = [
-  [INSTRUCTIONS_ROW, "instructions"],
   [THEME_ROW, "theme"],
   [DIAGRAMS_ROW, "diagrams"],
   [PREFETCH_ROW, "prefetch"],
@@ -54,7 +50,6 @@ const CHOICE_ROWS: readonly [string, PanelSectionId][] = [
 export const PANEL_ROWS = {
   madness: { section: "mode", description: "Madness: no gate asks" },
   name: { section: "session", description: "The session's name" },
-  instructions: { section: "instructions", description: "The session's instruction set, remembered for new sessions" },
   theme: { section: "theme", description: "The theme of this client" },
   diagrams: { section: "diagrams", description: "Mermaid blocks: as code, drawn when the reply ends, or while it streams" },
   "diagrams.images": { section: "diagrams", description: "Mermaid blocks as images in a terminal that shows them" },
@@ -97,7 +92,7 @@ export const PANEL_ROWS = {
 export type PanelRowId = keyof typeof PANEL_ROWS;
 
 /** The rows `/panel <item>` opens on the choice made in their section (its radio on). */
-export const CHOICE_SECTIONS: ReadonlySet<PanelRowId> = new Set(["instructions", "theme", "diagrams", "prefetch", "client.log"]);
+export const CHOICE_SECTIONS: ReadonlySet<PanelRowId> = new Set(["theme", "diagrams", "prefetch", "client.log"]);
 
 /** A row of a list: a paired device, by its name; a host of the proxy's direct list; a choice of a radio section; a permission; a server lent. */
 export type PanelId =
@@ -105,7 +100,6 @@ export type PanelId =
   | UpdateRowId
   | `device:${string}`
   | `direct:${string}`
-  | `${typeof INSTRUCTIONS_ROW}${string}`
   | `${typeof THEME_ROW}${string}`
   | `${typeof DIAGRAMS_ROW}${string}`
   | `${typeof PREFETCH_ROW}${string}`

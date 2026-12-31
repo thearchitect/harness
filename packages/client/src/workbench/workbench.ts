@@ -17,7 +17,7 @@ import { pastesAsFile } from "../input/paste.ts";
 import { applyTabChanges, firstBlockEnd, separatorName, tabsOfEntries, type TabChange, type TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
-import { CURRENT_SETS, type HarnessState, type RunMode } from "#protocol/state.ts";
+import { type HarnessState, type RunMode } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel } from "../model/agent-model.ts";
@@ -28,7 +28,7 @@ import { deviceRows, networkRows, permissionRows, PROXY_WITH_CREDENTIALS, proxyR
 import { permissionRowId, requestWay } from "#protocol/permissions.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
 import { ownUiRows, uiSections, wholeNumber, type UiRow } from "./ui-section.ts";
-import { CHOICE_SECTIONS, INSTRUCTIONS_ROW, LEND_ROW, PANEL_ROWS, PERMISSIONS_ROW, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelRowId, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
+import { CHOICE_SECTIONS, LEND_ROW, PANEL_ROWS, PERMISSIONS_ROW, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelRowId, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
 import { COMMAND_LOG_RETENTION_DAYS, thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { lentTo, WITHHELD_SETTING, withheldSetting } from "../model/mcp-lending.ts";
@@ -328,20 +328,6 @@ export type Screen = {
 
 /** A row of the session's while none is open. */
 const NO_SESSION = { disabled: true, note: "no session", why: "no session is open" } as const;
-
-/**
- * The instruction sets, one radio row each, the session's on; without a session, none on.
- */
-function instructionRows(state: HarnessState | undefined, session: Partial<typeof NO_SESSION>): PanelItem[] {
-  const sets = state !== undefined && state.instructionSets.length > 0 ? state.instructionSets : [...CURRENT_SETS];
-  return sets.map((name) => ({
-    kind: "radio",
-    id: `${INSTRUCTIONS_ROW}${name}`,
-    label: name,
-    on: name === state?.instructions,
-    ...session,
-  }));
-}
 
 /** A typed session name goes to the session this long after the last key (pi writes an entry per change). */
 export const NAME_APPLY_MS = 400;
@@ -2167,7 +2153,6 @@ export class Workbench {
         title: "session",
         items: [{ kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder: tab?.title ?? "", ...session }],
       },
-      { id: "instructions", tab: "session", title: "instructions", items: instructionRows(state, session) },
       ...uiSections(this.ownUiRows(), this.uiRows()),
       {
         id: "hub",
@@ -2896,14 +2881,6 @@ export class Workbench {
     } else if (value === "dependencies") {
       const { text } = await this.client.connection(tab.hub).call<{ text: string }>(tab.agent.id, { type: "harness_report" });
       this.showList("dependencies", `Dependencies (hub ${tab.hub})`, [...text.split("\n"), ...(this.update?.lines() ?? [])].map((label) => ({ label })));
-    } else if (value.startsWith(INSTRUCTIONS_ROW)) {
-      const name = value.slice(INSTRUCTIONS_ROW.length);
-      if (name !== agent.state.instructions) {
-        await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_instructions_set", name });
-        this.notify("info", `instructions: ${name}, the session reloads${agent.state.settled ? "" : " after the run"}; new sessions take it too`);
-      } else {
-        // the session's set already
-      }
     } else {
       const state = agent.state;
       switch (value) {

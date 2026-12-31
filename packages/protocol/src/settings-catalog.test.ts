@@ -1,5 +1,5 @@
-// The catalog of settings: what it accepts, what it masks, what is by hand only; that it lists what
-// docs/operations/settings.md lists, with the same defaults; that its agents' group covers the
+// The catalog of settings: what it accepts, what it masks, what is by hand only or never shown; that
+// it lists what docs/operations/settings.md lists (but what is never shown), with the same defaults; that its agents' group covers the
 // library's settings but the exclusions it names (a key new after an update of the library fails here).
 
 import assert from "node:assert/strict";
@@ -125,7 +125,7 @@ describe("the settings catalog", () => {
     assert.deepEqual(groupsOf("log.level"), ["hub", "client"]);
   });
 
-  test("a secret is masked and changed by hand only; madness is by hand only", () => {
+  test("a secret is masked and changed by hand only; madness is by hand only; the instruction set never shown", () => {
     const proxy = settingEntry("hub", "agents.proxy") ?? assert.fail("agents.proxy");
     assert.equal(shownSetting(proxy, { url: "socks5://user:pass@host:1080" }), SETTING_MASK);
     assert.equal(shownSetting(proxy, undefined), undefined);
@@ -134,6 +134,7 @@ describe("the settings catalog", () => {
     }
     assert.equal(settingEntry("defaults", "madness")?.byHand, true);
     assert.equal(settingEntry("hub", "hub.network")?.byHand, undefined, "the agent may change the network access");
+    assert.equal(settingEntry("defaults", "instructions")?.hidden, true, "the instruction set: the configuration's alone");
     assert.equal(hubSettingKey("hub.network"), false, "it has its own operation");
     assert.equal(hubSettingKey("hub.keepAwake"), true);
   });
@@ -142,7 +143,8 @@ describe("the settings catalog", () => {
     const tables = documentedSettings();
     for (const group of ["hub", "defaults", "agents", "magic-context", "client", "session"] as const) {
       const table = tables.get(group) ?? assert.fail(`no table of ${group}`);
-      const own = groupSettings(group);
+      // a setting never shown: the documentation names it as little as the agent's tools do
+      const own = groupSettings(group).filter((entry) => entry.hidden !== true);
       assert.deepEqual([...table.keys()].sort(), own.map((entry) => entry.key).sort(), `${group}: the same keys`);
       for (const entry of own) {
         assert.equal(table.get(entry.key), documented(entry.default), `${group} ${entry.key}: the same default`);

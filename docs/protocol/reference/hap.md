@@ -315,7 +315,7 @@ Chooses the session's instruction set: recorded in it, the session reloads after
 | `type` | `"harness_instructions_set"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
-| `name` | string | yes | a set of HarnessState.instructionSets |
+| `name` | string | yes | one of the current instruction sets |
 
 ## Events
 

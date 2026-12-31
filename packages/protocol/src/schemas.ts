@@ -464,7 +464,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   ),
   harness_instructions_set: Request(
     "harness_instructions_set",
-    { name: Str("a set of HarnessState.instructionSets") },
+    { name: Str("one of the current instruction sets") },
     "Chooses the session's instruction set: recorded in it, the session reloads after the run if one goes on; remembered for new sessions (the hub's defaults.json) as madness is, but by a subagent. → {}",
   ),
 };

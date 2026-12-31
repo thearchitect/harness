@@ -9,7 +9,6 @@ import { PANEL_ROWS, panelRowNamed, PanelState, sectionOf, type PanelId, type Pa
 const TAB: Record<PanelSectionId, PanelTab> = {
   mode: "session",
   session: "session",
-  instructions: "session",
   theme: "ui",
   diagrams: "ui",
   images: "ui",
@@ -65,9 +64,9 @@ test("↑/↓: the open tab's rows in a circle, no tab bar among them", () => {
     state.move(1, all);
     return state.cursor(all);
   });
-  assert.deepEqual(walked, ["name", "instructions", "madness"]);
+  assert.deepEqual(walked, ["name", "madness", "name"]);
   state.move(-1, all);
-  assert.equal(state.cursor(all), "instructions");
+  assert.equal(state.cursor(all), "madness");
 });
 
 test("←/→: the tabs in a circle, each on its own row; first opened, on its first", () => {
@@ -147,8 +146,8 @@ test("what failed under a row goes as the cursor leaves it", () => {
 
 test("the UI tab's choices: each in its section by its prefix; /panel names the section and its rows, never a choice", () => {
   assert.deepEqual(
-    ["theme:light", "diagrams:final", "prefetch:tabs", "log:debug", "instructions:current-points", "diagrams.images", "log.days", "thinking.titles"].map((id) => sectionOf(id as PanelId)),
-    ["theme", "diagrams", "prefetch", "client-log", "instructions", "diagrams", "client-log", "advanced"],
+    ["theme:light", "diagrams:final", "prefetch:tabs", "log:debug", "diagrams.images", "log.days", "thinking.titles"].map((id) => sectionOf(id as PanelId)),
+    ["theme", "diagrams", "prefetch", "client-log", "diagrams", "client-log", "advanced"],
   );
   assert.deepEqual(
     ["theme", "diagrams", "scroll.margin.horizontal", "keys", "code.indent", "client.log", "thinking.titles", "theme:light", "settings"].map(panelRowNamed),

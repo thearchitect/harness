@@ -14,7 +14,7 @@ import type { MagicContextSetting } from "#protocol/hap.ts";
 import type { AgentSettingGroup } from "#protocol/hub.ts";
 import { joinThinking, splitThinking } from "#protocol/model-ref.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { SETTING_GROUPS, groupSettings, groupsOf, settingEntry, settingProblem, shownSetting, type SettingEntry, type SettingGroup } from "#protocol/settings-catalog.ts";
+import { SETTING_GROUPS, groupSettings, settingEntry, settingProblem, shownSetting, type SettingEntry, type SettingGroup } from "#protocol/settings-catalog.ts";
 import { settingRevision, type SettingChange, type SettingOutcome, type SettingRow } from "#protocol/settings.ts";
 import type { DEFAULTS } from "#protocol/documents/kinds.ts";
 import type { DocumentFile } from "#store/document-file.ts";
@@ -38,8 +38,6 @@ export type SettingsDeps = {
   hubSettings: { read(): Record<string, unknown> };
   library: LibraryStorage;
   mc(): { paths: McPaths; resolve: ResolveRef };
-  /** The instruction sets a default may name. */
-  instructionSets: readonly string[];
   /** This agent's own session: its name, read and set through the library (pi.getSessionName, pi.setSessionName). */
   session: { name(): string | undefined; rename(name: string): void };
 };
@@ -66,7 +64,7 @@ export class SettingsOwners {
 
   /** The rows of the named keys (a key in several groups: each, unless `group` names one). */
   async get(keys: readonly string[], group: SettingGroup | undefined): Promise<SettingsRead> {
-    const groups = group !== undefined ? [group] : SETTING_GROUPS.filter((each) => keys.some((key) => settingEntry(each, key) !== undefined));
+    const groups = group !== undefined ? [group] : SETTING_GROUPS.filter((each) => keys.some((key) => shownEntry(each, key) !== undefined));
     const read = await this.read(groups);
     return { ...read, rows: read.rows.filter((row) => keys.includes(row.key)) };
   }
@@ -76,9 +74,9 @@ export class SettingsOwners {
     const outcomes = new Map<number, SettingOutcome>();
     const byGroup = new Map<SettingGroup, { index: number; change: SettingChange }[]>();
     changes.forEach((change, index) => {
-      const groups = change.group !== undefined ? [change.group] : groupsOf(change.key);
+      const groups = change.group !== undefined ? [change.group] : SETTING_GROUPS.filter((each) => shownEntry(each, change.key) !== undefined);
       const group = groups[0];
-      const entry = group !== undefined && groups.length === 1 ? settingEntry(group, change.key) : undefined;
+      const entry = group !== undefined && groups.length === 1 ? shownEntry(group, change.key) : undefined;
       const problem = entry !== undefined ? settingProblem(entry, change.key, change.value) : undefined;
       if (this.deps.mode() === "plan") {
         outcomes.set(index, { key: change.key, group, outcome: "refused", reason: PLAN_REFUSAL });
@@ -191,13 +189,7 @@ export class SettingsOwners {
     try {
       this.deps.defaults.update((current) => {
         const next: Values = { ...current };
-        outcomes = changes.map((change) => {
-          if (change.key === "instructions" && change.value !== undefined && !this.deps.instructionSets.includes(String(change.value))) {
-            return { key: change.key, group: "defaults", outcome: "refused", reason: `no instruction set ${String(change.value)} (${this.deps.instructionSets.join(", ")})` };
-          } else {
-            return applyOver(next, "defaults", change);
-          }
-        });
+        outcomes = changes.map((change) => applyOver(next, "defaults", change));
         return next as typeof current;
       });
       return outcomes;
@@ -305,13 +297,19 @@ function mcSetting(key: string, value: unknown): MagicContextSetting {
   }
 }
 
+/** A key of a group as the tools know it: its entry, unless it is never shown (then: as no setting). */
+function shownEntry(group: SettingGroup, key: string): SettingEntry | undefined {
+  const entry = settingEntry(group, key);
+  return entry?.hidden === true ? undefined : entry;
+}
+
 /**
- * A group's rows: every entry with its value now (a secret's masked); a family of keys has a row for
+ * A group's rows: every entry shown with its value now (a secret's masked); a family of keys has a row for
  * each key of it set, or one for its form when none is. No values (the owner could not be asked):
  * the rows without them.
  */
 function rowsOf(group: SettingGroup, values: Values | undefined): SettingRow[] {
-  return groupSettings(group).flatMap((entry) => {
+  return groupSettings(group).filter((entry) => entry.hidden !== true).flatMap((entry) => {
     const keys = entry.pattern !== undefined ? Object.keys(values ?? {}).filter((key) => entry.pattern?.test(key) === true) : [entry.key];
     return (keys.length > 0 ? keys : [entry.key]).map((key) => row(entry, key, values));
   });

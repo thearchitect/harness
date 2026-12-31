@@ -407,13 +407,13 @@ rollout are its part, never the operator's.
   it describes the tool exactly as its version works; harness's own texts
   stay in the instruction sets.
 - There are several current instruction sets: `current-fable` (the default),
-  `current-points` and `current-prose`. They are one set of meanings, and the
-  operator chooses between them per session. They differ only in their
-  instructions — the preamble and the prompt's sections but `ground_rules` —
-  each told in its own style (`instructions-current-<form>.yaml`); everything
-  else is one text for all, in `shared.yaml`, written in `current-points`'
-  style. Every change of an instruction is made in every form, in the same
-  commit.
+  `current-points` and `current-prose`. They are one set of meanings, and a
+  session takes the one its configuration names, `current-fable` unless set.
+  They differ only in their instructions — the preamble and the prompt's
+  sections but `ground_rules` — each told in its own style
+  (`instructions-current-<form>.yaml`); everything else is one text for all,
+  in `shared.yaml`, written in `current-points`' style. Every change of an
+  instruction is made in every form, in the same commit.
 - A text is written in the style of the file it goes into: its existing
   texts are the reference. The new text takes their words, the shape of
   their sentences and of their rules, the way they tell a condition, an

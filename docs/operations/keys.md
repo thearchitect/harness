@@ -83,7 +83,7 @@ shown first: enter chooses one, then its action; esc closes. The command takes a
 | esc, ctrl+\ | Close |
 
 `/panel <row>` opens it on a row (`/panel proxy`, `/panel mc.historian`; the names complete), on
-its tab wherever that is (`/panel instructions`: the session's set among the SESSION tab's).
+its tab wherever that is (`/panel theme`: the theme chosen, among the UI tab's).
 
 Each tab keeps its own row while the window lives: `←`/`→` and a click on a tab open it on the
 row the cursor was on there (gone: the first of its section; that gone too: the tab's first), and

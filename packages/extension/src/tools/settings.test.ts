@@ -47,7 +47,6 @@ function owners(options: { mode?: RunMode; hub?: Partial<{ [K in HubOp]: (args: 
     hubSettings: { read: () => ({ "log.level": "info" }) },
     library: new AtomicSettingsStorage(join(root, "project"), agentDir),
     mc: () => ({ paths, resolve: (ref) => ({ ok: true, model: ref }) }),
-    instructionSets: ["current-fable", "current-points", "current-prose"],
     session: {
       name: () => session.name,
       rename: (name) => {
@@ -105,8 +104,20 @@ describe("the owners of settings", () => {
     const [conflict] = await settings.set([change("model", "anthropic/claude-sonnet", "anthropic/claude-opus")]);
     assert.deepEqual(conflict, { key: "model", group: "defaults", outcome: "conflict", value: "openai/gpt", revision: settingRevision("openai/gpt") });
     assert.equal(deps.defaults.read().model, "openai/gpt");
-    const [unknownSet] = await settings.set([change("instructions", "current-none", undefined)]);
-    assert.equal(unknownSet?.outcome, "refused");
+  });
+
+  test("a setting never shown is as no setting: not listed, no row by its name, a change refused", async () => {
+    const { owners: settings, deps } = owners();
+    deps.defaults.update((current) => ({ ...current, instructions: "current-points" }));
+    assert.ok(!(await settings.list(undefined, undefined)).rows.some((row) => row.key === "instructions"));
+    assert.deepEqual((await settings.get(["instructions"], undefined)).rows, []);
+    assert.deepEqual((await settings.get(["instructions"], "defaults")).rows, []);
+    assert.deepEqual(await settings.set([change("instructions", "current-prose", "current-points")]), [
+      { key: "instructions", group: undefined, outcome: "refused", reason: "no setting instructions (settings_list lists them)" },
+    ]);
+    const [named] = await settings.set([change("instructions", "current-prose", "current-points", "defaults")]);
+    assert.deepEqual(named, { key: "instructions", group: "defaults", outcome: "refused", reason: "no setting instructions in defaults (settings_list lists them)" });
+    assert.equal(deps.defaults.read().instructions, "current-points", "nothing written");
   });
 
   test("the agents' library settings: written under its lock over the value read; a conflict writes nothing", async () => {

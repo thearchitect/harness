@@ -379,7 +379,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     } else {
       // recorded already
     }
-    store.update({ instructions: set.name, instructionSets: [...CURRENT_SETS] });
+    store.update({ instructions: set.name });
     // the set the session or new sessions named and this harness has not: its status line says so (state a client gets whenever it attaches)
     ctx.ui.setStatus(INSTRUCTIONS_STATUS, instructionsProblem !== undefined ? `instructions: ${instructionsProblem}` : instructionsStatus(set));
   }
@@ -814,7 +814,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       hubSettings,
       library: new AtomicSettingsStorage(process.cwd(), layout.agent),
       mc,
-      instructionSets: CURRENT_SETS,
       session: { name: () => pi.getSessionName(), rename: (name) => pi.setSessionName(name) },
     });
     let settingsSkill: { path: string | undefined } | undefined;

@@ -45,8 +45,6 @@ export type HarnessState = {
   madness: boolean;
   /** The session's instruction set (packages/extension/src/instructions/). */
   instructions: string;
-  /** The sets the session's harness has, in the order the operator chooses among them. */
-  instructionSets: string[];
   /** The mode of the current or last run. */
   mode: RunMode;
   model?: ModelRef;
@@ -69,5 +67,5 @@ export type ResourceKind = "instructions" | "skill" | "prompt" | "extension" | "
 export type ChangedResource = { path: string; absolute: string; kind: ResourceKind };
 
 export function initialHarnessState(): HarnessState {
-  return { madness: false, instructions: DEFAULT_INSTRUCTIONS, instructionSets: [], mode: "build", tasks: [], changed: [], reloadPending: false, settled: true };
+  return { madness: false, instructions: DEFAULT_INSTRUCTIONS, mode: "build", tasks: [], changed: [], reloadPending: false, settled: true };
 }

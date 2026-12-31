@@ -11,7 +11,7 @@
     themes/             #   themes (pi's format)
   hub/                  # the hub's
     settings.json       #   the hub's own settings (below)
-    defaults.json       #   defaults of new sessions: madness, model, modelLevels, instructions, instructionsBase
+    defaults.json       #   defaults of new sessions: madness, model, modelLevels
     model-refs.json     #   the reference behind magic-context's historian (models.md)
     workspace.json      #   the open tabs of this hub's sessions and their drafts (below)
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
@@ -151,20 +151,6 @@ the session's own level (shift+tab) stays the session's.
 | `madness` | `false` | Changes without gates in new sessions: the last choice of `/madness` (by hand only). |
 | `model` | — | The model new sessions start with: a family's reference or an exact model, with its thinking level (`provider/family[:level]`). |
 | `modelLevels` | — | The thinking level each model is chosen at in the model lists, by `provider/family` or `provider/id`. |
-| `instructions` | `current-fable` | The instruction set new sessions take (below). |
-
-## Instruction sets
-
-Everything harness tells the model — its system prompt, its tools' descriptions, its bundled
-skills — is one instruction set ([prompt-style.md](../extending/prompt-style.md)):
-`current-fable`, `current-points` or `current-prose`, the same meanings, their instructions each
-told in its own form, their rules, tools' texts and skills one. A session runs on one set, as on one
-model: the panel's SESSION tab lists them, a radio row each (`/panel instructions`); choosing one
-records it in the session, which reloads to take it (after the run, if one goes on), and new
-sessions take it too, as with madness (`defaults.json`: `instructions`, `current-fable` when none).
-A session opened again keeps its set, its subagents work by it, and the status line names any set
-but `current-fable`. A session or a default naming a set this harness has not runs on
-`current-fable`, and the session says so.
 
 The favorites of the model list (space there) are pi's `enabledModels` in
 `~/.harness/agent/settings.json`, or the project's `.harness/settings.json`, which wins and is not

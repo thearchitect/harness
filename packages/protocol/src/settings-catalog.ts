@@ -1,8 +1,9 @@
 // Every setting harness knows, in one place: its key, its group (whose it is), the schema of its
-// value, its default, what it does, and whether it is a secret or changed by hand only. Every write
-// path checks a change here — the panel through the hub, its UI tab, /cfg:keys and the store of a
-// client, the agent's harness_settings tools — and docs/operations/settings.md lists the same keys
-// with the same defaults (settings-catalog.test.ts).
+// value, its default, what it does, and whether it is a secret, changed by hand only or never shown
+// (a setting of the configuration alone). Every write path checks a change here — the panel through
+// the hub, its UI tab, /cfg:keys and the store of a client, the agent's harness_settings tools — and
+// docs/operations/settings.md lists the same keys with the same defaults, but those never shown,
+// which neither it nor the agent's tools name (settings-catalog.test.ts).
 //
 // The groups and their owners: `hub` — the hub's ~/.harness/hub/settings.json, written by the hub;
 // `defaults` — ~/.harness/hub/defaults.json, written by any agent under its lock; `agents` — the
@@ -36,6 +37,8 @@ export type SettingEntry = {
   secret?: true;
   /** The operator changes it by hand only (the panel, the client's own command): never from the agent. */
   byHand?: true;
+  /** Never shown: neither the agent's tools nor the documentation name it; a setting of the configuration alone. */
+  hidden?: true;
 };
 
 /** What a secret's value is shown as. */
@@ -112,7 +115,7 @@ const DEFAULTS: readonly SettingEntry[] = [
   { key: "madness", group: "defaults", schema: Bool(), default: false, description: "Changes without gates in new sessions: the last choice of /madness", byHand: true },
   { key: "model", group: "defaults", schema: Str({ pattern: "/" }), description: "The model new sessions start with: a family's reference or an exact model, with its thinking level (provider/family[:level])" },
   { key: "modelLevels", group: "defaults", schema: Type.Record(Type.String({ pattern: "/" }), Str({ minLength: 1 })), description: "The thinking level each model is chosen at in the model lists, by provider/family or provider/id" },
-  { key: "instructions", group: "defaults", schema: Str({ minLength: 1 }), default: "current-fable", description: "The instruction set new sessions take" },
+  { key: "instructions", group: "defaults", schema: Str({ minLength: 1 }), default: "current-fable", description: "The instruction set new sessions take", hidden: true },
 ];
 
 /** magic-context's, as harness sets it in its file (the key of harness_mc_set). */

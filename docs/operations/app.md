@@ -147,9 +147,8 @@ The same in the TUI and the app:
   section; that gone too: the tab's first). The tab bar is no row: `↑`/`↓` go round the open
   tab's rows.
   - SESSION — MODE (madness — a switch that keeps the panel open; new sessions start with the last
-    choice), SESSION (its name — a field that takes typing as soon as it is selected and names
-    the session as you type, no enter) and INSTRUCTIONS (a radio row for each instruction set, the
-    session's on: enter chooses another, [settings](settings.md#instruction-sets));
+    choice) and SESSION (its name — a field that takes typing as soon as it is selected and names
+    the session as you type, no enter);
   - UI, this client's own settings ([settings.md](settings.md#interface-settings)) — THEME (a radio
     row for each theme); DIAGRAMS (Mermaid blocks `off` as code, `final` when the reply ends,
     `streaming` while streaming; `as images` in the TUI; `with source`); IMAGES, the TUI's (`images`,
