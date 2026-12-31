@@ -90,6 +90,7 @@ function documentedSettings(): Map<SettingGroup, Map<string, string>> {
     "## Defaults of new sessions": "defaults",
     "## The agents' settings": "agents",
     "## magic-context's settings": "magic-context",
+    "## The session": "session",
   };
   const tables = new Map<SettingGroup, Map<string, string>>();
   let group: SettingGroup | undefined;
@@ -139,7 +140,7 @@ describe("the settings catalog", () => {
 
   test("its keys and defaults are the documentation's, group by group", () => {
     const tables = documentedSettings();
-    for (const group of ["hub", "defaults", "agents", "magic-context", "client"] as const) {
+    for (const group of ["hub", "defaults", "agents", "magic-context", "client", "session"] as const) {
       const table = tables.get(group) ?? assert.fail(`no table of ${group}`);
       const own = groupSettings(group);
       assert.deepEqual([...table.keys()].sort(), own.map((entry) => entry.key).sort(), `${group}: the same keys`);

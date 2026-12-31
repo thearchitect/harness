@@ -219,6 +219,15 @@ change is taken by every window's panel at once.
 |---|---|---|
 | `historian` | — | The model that compresses old history: a reference or an exact model (`provider/model[:level]`). |
 
+## The session
+
+The agent's own session, named by its agent in its journal: the same name the panel's SESSION
+changes. Another session's name is that session's to change.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `session.name` | — | The name of this session, as the lane and the panel show it. |
+
 ## Settings from the agent
 
 The operator may ask the agent to change a setting in the chat. Every setting of the tables above

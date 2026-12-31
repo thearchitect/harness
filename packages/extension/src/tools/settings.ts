@@ -5,7 +5,8 @@
 // its own (`settings_apply`); this agent writes the defaults (their file under its lock), the
 // library's settings (through the storage harness gives the library, under its lock) and
 // magic-context's (magic-context/config.ts); the client of the operator's last message writes its
-// own (through the hub). After a write of a group the agent writes itself, the hub is told
+// own (through the hub); this agent names its own session through the library (its journal tells
+// the clients). After a write of a group the agent writes itself, the hub is told
 // (`settings_changed`): every client and every agent takes it at once.
 
 import { Type, type TSchema } from "typebox";
@@ -39,6 +40,8 @@ export type SettingsDeps = {
   mc(): { paths: McPaths; resolve: ResolveRef };
   /** The instruction sets a default may name. */
   instructionSets: readonly string[];
+  /** This agent's own session: its name, read and set through the library (pi.getSessionName, pi.setSessionName). */
+  session: { name(): string | undefined; rename(name: string): void };
 };
 
 const PLAN_REFUSAL = "PLAN mode: settings are changed in BUILD, after the operator agreed in the chat";
@@ -101,7 +104,7 @@ export class SettingsOwners {
       if (applied.length > 0 && (group === "defaults" || group === "agents" || group === "magic-context")) {
         this.deps.settingsChanged(group, applied);
       } else {
-        // nothing written, or told by its owner (the hub, the client)
+        // nothing written, or told by its owner (the hub, the client; the session: its journal)
       }
     }
     return changes.map((_, index) => outcomes.get(index) ?? { key: changes[index]?.key ?? "", group: undefined, outcome: "refused", reason: "not changed" });
@@ -136,6 +139,8 @@ export class SettingsOwners {
         return this.mcValues();
       case "client":
         return (await this.deps.hub.request("session_client_settings_get", {})).values;
+      case "session":
+        return { "session.name": this.deps.session.name() };
       default:
         throw new Error(`unknown group ${String(group satisfies never)}`);
     }
@@ -173,6 +178,8 @@ export class SettingsOwners {
         return this.writeMc(changes);
       case "client":
         return this.writeClient(changes);
+      case "session":
+        return this.writeSession(changes);
       default:
         throw new Error(`unknown group ${String(group satisfies never)}`);
     }
@@ -230,6 +237,28 @@ export class SettingsOwners {
           return { key: change.key, group: "magic-context", outcome: "applied", value, revision: settingRevision(value) };
         } catch (error) {
           return { key: change.key, group: "magic-context", outcome: "refused", reason: error instanceof Error ? error.message : String(error) };
+        }
+      }
+    });
+  }
+
+  /** This session's name, one by one over the name read: never emptied (the library clears a title with an empty name). */
+  private writeSession(changes: SettingChange[]): SettingOutcome[] {
+    return changes.map((change): SettingOutcome => {
+      const now = this.deps.session.name();
+      const name = typeof change.value === "string" ? change.value.trim() : "";
+      if (settingRevision(now) !== change.ifRevision) {
+        return { key: change.key, group: "session", outcome: "conflict", value: now, revision: settingRevision(now) };
+      } else if (name === "") {
+        return { key: change.key, group: "session", outcome: "refused", reason: "a session's name is never empty: name one" };
+      } else {
+        try {
+          this.deps.session.rename(name);
+          // the name as the library keeps it (its line breaks made spaces)
+          const value = this.deps.session.name();
+          return { key: change.key, group: "session", outcome: "applied", value, revision: settingRevision(value) };
+        } catch (error) {
+          return { key: change.key, group: "session", outcome: "refused", reason: error instanceof Error ? error.message : String(error) };
         }
       }
     });

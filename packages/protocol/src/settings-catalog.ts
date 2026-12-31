@@ -8,15 +8,16 @@
 // `defaults` — ~/.harness/hub/defaults.json, written by any agent under its lock; `agents` — the
 // library's ~/.harness/agent/settings.json, written through the storage harness gives it;
 // `magic-context` — harness's ~/.harness/magic-context/magic-context.jsonc (magic-context/config.ts); `client` —
-// each client's own store. A group of a session or of a project's files may join later as one more
-// group.
+// each client's own store; `session` — the name of the agent's own session, written by that agent
+// through the library (its journal), which clients see through the journal. A group of a project's
+// files may join later as one more group.
 
 import { Type, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 
-export type SettingGroup = "hub" | "defaults" | "agents" | "magic-context" | "client";
+export type SettingGroup = "hub" | "defaults" | "agents" | "magic-context" | "client" | "session";
 
-export const SETTING_GROUPS: readonly SettingGroup[] = ["hub", "defaults", "agents", "magic-context", "client"];
+export const SETTING_GROUPS: readonly SettingGroup[] = ["hub", "defaults", "agents", "magic-context", "client", "session"];
 
 export type SettingEntry = {
   /** The key as its owner keeps it; a family of keys (`pattern`) is named by its form (`keys.<action>`). */
@@ -224,7 +225,12 @@ const AGENTS: readonly SettingEntry[] = [
   { key: "enableSkillCommands", group: "agents", schema: Bool(), default: true, description: "Skills as /skill:name commands" },
 ];
 
-export const SETTINGS_CATALOG: readonly SettingEntry[] = [...HUB, ...DEFAULTS, ...AGENTS, ...MAGIC_CONTEXT, ...CLIENT];
+/** The agent's own session (never another's: that session's agent changes its own). */
+const SESSION: readonly SettingEntry[] = [
+  { key: "session.name", group: "session", schema: Str({ minLength: 1 }), description: "The name of this session, as the lane and the panel show it" },
+];
+
+export const SETTINGS_CATALOG: readonly SettingEntry[] = [...HUB, ...DEFAULTS, ...AGENTS, ...MAGIC_CONTEXT, ...CLIENT, ...SESSION];
 
 /** A key of a group: its own entry, or the family it belongs to. */
 export function settingEntry(group: SettingGroup, key: string): SettingEntry | undefined {

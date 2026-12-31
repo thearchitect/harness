@@ -176,7 +176,7 @@ prompt:
   skill_guidelines:
     harness-settings: |-
       harness's settings:
-        - When the operator asks you to change a setting of harness (the hub, the defaults of new sessions, the agents, magic-context, the interface), read the `harness-settings` skill first. It opens the `harness_settings` tools.
+        - When the operator asks you to change a setting of harness (the hub, the defaults of new sessions, the agents, magic-context, the interface, this session's name), read the `harness-settings` skill first. It opens the `harness_settings` tools.
     telegram-setup: |-
       Telegram:
         - When the operator asks you to set up Telegram (its application's keys, this machine's login, the rules of its use), read the `telegram-setup` skill first. It writes the operator's `telegram` skill with them, which opens the `telegram` server's tools.
@@ -543,7 +543,7 @@ schemas:
     "": Which occurrence of the identifier on the line (1-based), when it occurs more than once
 namespaces:
   harness_settings:
-    description: "harness's settings — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's: read and changed by their owners. Only on the operator's explicit request (the harness-settings skill)"
+    description: "harness's settings — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's, this session's name: read and changed by their owners. Only on the operator's explicit request (the harness-settings skill)"
     instructions: |-
       Every setting is a row of settings_list: its key, group, value, revision, default and description; a secret's value is masked, a byHand setting is changed by the operator only.
       A change names the revision of the value it was made from: a value changed meanwhile answers conflict with the value now, and nothing of it is written.
@@ -793,7 +793,7 @@ skills:
     SKILL.md: |
       ---
       name: harness-settings
-      description: Read before you read or change a setting of harness — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's. It opens the harness_settings tools for this run.
+      description: Read before you read or change a setting of harness — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's, this session's name. It opens the harness_settings tools for this run.
       ---
 
       # harness's settings
@@ -808,6 +808,7 @@ skills:
       - `agents`: the agents' library settings (retries, timeouts, favorites, packages, skills).
       - `magic-context`: its historian's model.
       - `client`: the interface of the client the operator's last message came from (theme, fonts, keys); that client applies it.
+      - `session`: this session's own name (`session.name`); another session's name is that session's to change.
 
       ## The rules
 

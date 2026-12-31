@@ -31,6 +31,8 @@ function owners(options: { mode?: RunMode; hub?: Partial<{ [K in HubOp]: (args: 
   mkdirSync(agentDir, { recursive: true });
   const paths = mcPaths(join(root, "project"), layoutOf(root));
   const told: { group: string; keys: string[] }[] = [];
+  // the session's name as the library keeps it: its line breaks made spaces, trimmed
+  const session: { name: string | undefined } = { name: undefined };
   const deps: SettingsDeps = {
     hub: {
       request: async (op, args) => {
@@ -46,13 +48,55 @@ function owners(options: { mode?: RunMode; hub?: Partial<{ [K in HubOp]: (args: 
     library: new AtomicSettingsStorage(join(root, "project"), agentDir),
     mc: () => ({ paths, resolve: (ref) => ({ ok: true, model: ref }) }),
     instructionSets: ["current-fable", "current-points", "current-prose"],
+    session: {
+      name: () => session.name,
+      rename: (name) => {
+        session.name = name.replace(/[\r\n]+/g, " ").trim();
+      },
+    },
   };
-  return { owners: new SettingsOwners(deps), deps, told, agentDir, paths };
+  return { owners: new SettingsOwners(deps), deps, told, agentDir, paths, session };
 }
 
 const change = (key: string, value: unknown, before: unknown, group?: SettingChange["group"]): SettingChange => ({ key, value, ifRevision: settingRevision(before), ...(group !== undefined ? { group } : {}) });
 
 describe("the owners of settings", () => {
+  test("session: its own name over the name read; changed meanwhile, a conflict; never emptied; PLAN refuses", async () => {
+    const { owners: settings, session, told } = owners();
+    const unnamed = await settings.get(["session.name"], undefined);
+    assert.deepEqual(
+      unnamed.rows.map((row) => [row.group, row.key, row.value, row.revision]),
+      [["session", "session.name", undefined, settingRevision(undefined)]],
+      "no name yet",
+    );
+
+    assert.deepEqual(await settings.set([change("session.name", "release\nnotes ", undefined)]), [
+      { key: "session.name", group: "session", outcome: "applied", value: "release notes", revision: settingRevision("release notes") },
+    ]);
+    assert.equal((await settings.get(["session.name"], "session")).rows[0]?.value, "release notes", "settings_get sees it");
+    assert.deepEqual(told, [], "its journal tells the clients");
+
+    // the panel renamed it meanwhile
+    session.name = "from the panel";
+    assert.deepEqual(await settings.set([change("session.name", "mine", "release notes")]), [
+      { key: "session.name", group: "session", outcome: "conflict", value: "from the panel", revision: settingRevision("from the panel") },
+    ]);
+    assert.equal(session.name, "from the panel", "nothing written");
+
+    const empty = await settings.set([change("session.name", "", "from the panel"), change("session.name", "  ", "from the panel"), change("session.name", undefined, "from the panel")]);
+    assert.deepEqual(
+      empty.map((outcome) => outcome.outcome),
+      ["refused", "refused", "refused"],
+    );
+    assert.equal(session.name, "from the panel", "never emptied");
+
+    const { owners: planning, session: planned } = owners({ mode: "plan" });
+    const [refused] = await planning.set([change("session.name", "later", undefined)]);
+    assert.equal(refused?.outcome, "refused");
+    assert.match(refused?.outcome === "refused" ? refused.reason : "", /^PLAN mode/);
+    assert.equal(planned.name, undefined, "nothing written in PLAN");
+  });
+
   test("defaults: applied over the value read; changed meanwhile, a conflict and nothing written", async () => {
     const { owners: settings, deps, told } = owners();
     assert.deepEqual(await settings.set([change("model", "anthropic/claude-opus", undefined)]), [{ key: "model", group: "defaults", outcome: "applied", value: "anthropic/claude-opus", revision: settingRevision("anthropic/claude-opus") }]);

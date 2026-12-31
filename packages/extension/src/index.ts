@@ -784,6 +784,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       library: new AtomicSettingsStorage(process.cwd(), layout.agent),
       mc,
       instructionSets: CURRENT_SETS,
+      session: { name: () => pi.getSessionName(), rename: (name) => pi.setSessionName(name) },
     });
     let settingsSkill: { path: string | undefined } | undefined;
     registerSkillGate(pi, {
