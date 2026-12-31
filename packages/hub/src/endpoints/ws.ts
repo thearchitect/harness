@@ -10,9 +10,10 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
+import { BoundedWriter, callbackSink } from "#protocol/bounded-writer.ts";
 import { decodeRecord, encodeRecord } from "#protocol/framing.ts";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
-import type { ClientFrame } from "#protocol/hub.ts";
+import { frameKey, type ClientFrame, type HubFrame } from "#protocol/hub.ts";
 import type { HubAuth } from "../auth.ts";
 import type { Connection, Hub } from "../hub.ts";
 
@@ -89,17 +90,32 @@ async function acceptClient(hub: Hub, auth: HubAuth, socket: WebSocket, address:
       refuse(socket, error);
       return;
     }
+    const id = randomUUID();
+    // what waits for the device is bounded (bounded-writer.ts): ws confirms each send by its callback
+    // once written out, or with the error that ended the socket (ws 8 `send(data, cb)`)
+    const writer = new BoundedWriter<HubFrame>(
+      callbackSink((line, done) => socket.send(line, () => done())),
+      {
+        encode: encodeRecord,
+        keyOf: frameKey,
+        onOverrun: (bytes) => {
+          hub.telemetry.log({ event: "connection_overrun", connection: id, device, bytes });
+          socket.terminate();
+        },
+      },
+    );
     const connection: Connection = {
-      id: randomUUID(),
+      id,
       device,
       send: (frame) => {
         if (socket.readyState === socket.OPEN) {
-          socket.send(encodeRecord(frame));
+          writer.write(frame);
         } else {
           // the device is gone
         }
       },
-      close: () => socket.close(),
+      // after what waits for it
+      close: () => void writer.flushed().then(() => socket.close()),
     };
     const receive = hub.accept(connection);
     socket.on("message", (data) => {

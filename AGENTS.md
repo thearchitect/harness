@@ -344,11 +344,16 @@ rollout are its part, never the operator's.
   files after `log.retentionDays`, the logs of agents' commands and tasks
   after `commands.logRetentionDays`. A log nobody removes does not exist.
 - State that crosses processes has one owner and is replicated by sequence:
-  every record of an owner's stream is numbered, a snapshot names the last
-  record it holds, a copy is kept only through `Replica` (subscribed before
-  its snapshot, the records after it applied once, a gap loads again); an end
-  is told after the last record; a channel is closed by a request, the other
-  side writing its last records first (`docs/architecture.md`).
+  every record of an owner's stream is numbered, but for its whole values (a
+  state, a summary), each carrying its revision, the newer one replacing the
+  older; a snapshot names the last record and the last revision it holds, a
+  copy is kept only through `Replica` (subscribed before its snapshot, the
+  records after it applied once, a value older than the one held skipped, a
+  gap loads again); an end is told after the last record; a channel is closed
+  by a request, the other side writing its last records first. No writer
+  holds more than its reader takes: a whole value waits as its latest only,
+  the records that must arrive up to one ceiling, past which the connection
+  ends with its reason (`docs/architecture.md`).
 
 ## Architecture, UI and UX
 

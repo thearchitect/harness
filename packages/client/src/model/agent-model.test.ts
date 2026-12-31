@@ -16,7 +16,7 @@ const session = {
 };
 
 function snapshot(extra: Partial<SnapshotData> = {}): SnapshotData {
-  return { journal: { file: "/s.jsonl", generation: "g", count: 0 }, unwritten: [], session, state: initialHarnessState(), interactions: [], status: {}, seq: 0, messages: 0, ...extra };
+  return { journal: { file: "/s.jsonl", generation: "g", count: 0 }, unwritten: [], session, state: initialHarnessState(), interactions: [], status: {}, seq: 0, rev: 0, messages: 0, ...extra };
 }
 
 /** A window of a branch's entries, whole, as transcript-source.ts gives it: their items, results, what of what is in flight they hold. */

@@ -20,6 +20,7 @@ import { DocumentFile } from "#store/document-file.ts";
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
+import { SINK_HIGH_WATER } from "#protocol/bounded-writer.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { decodeRecord, encodeRecord } from "#protocol/framing.ts";
 import { routeName, routeOf } from "./auth.ts";
@@ -181,6 +182,33 @@ export async function startRouter(config: RouterConfig, web: string | undefined,
     }
   };
 
+  /**
+   * One way of a relayed WebSocket, bounded: while what `to` has not written out passes
+   * SINK_HIGH_WATER, `from` is not read (ws 8 `pause`/`resume`), so the pressure reaches the hub's
+   * writer, which decides (bounded-writer.ts); the router decides nothing of what it moves.
+   */
+  const relayTo = (from: WebSocket, to: WebSocket): ((data: RawData, binary: boolean) => void) => {
+    let unconfirmed = 0;
+    return (data, binary) => {
+      const size = Array.isArray(data) ? data.reduce((total, piece) => total + piece.byteLength, 0) : data.byteLength;
+      unconfirmed += size;
+      // written out, or the error that ended `to`: either way it holds it no more
+      to.send(data, { binary }, () => {
+        unconfirmed -= size;
+        if (unconfirmed <= SINK_HIGH_WATER && from.isPaused) {
+          from.resume();
+        } else {
+          // still full, or read on already
+        }
+      });
+      if (unconfirmed > SINK_HIGH_WATER) {
+        from.pause();
+      } else {
+        // it takes more
+      }
+    };
+  };
+
   /** A device's WebSocket: its first frame names the route (the hello's token, else the cookie), then both ways as they come. */
   const connect = (client: WebSocket, request: IncomingMessage): void => {
     const id = randomUUID();
@@ -201,19 +229,23 @@ export async function startRouter(config: RouterConfig, web: string | undefined,
         log("route", { connection: id, path: "/ws", route: hub.route });
         const upstream = new WebSocket(`ws://${hub.address}/ws`, { headers: forwarded(request) as Record<string, string>, maxPayload: MAX_PAYLOAD });
         const pending: [RawData, boolean][] = [[first, firstBinary]];
+        const toHub = relayTo(client, upstream);
+        // the device is not read until its hub answers
+        client.pause();
         client.on("message", (data: RawData, binary: boolean) => {
           if (upstream.readyState === WebSocket.OPEN) {
-            upstream.send(data, { binary });
+            toHub(data, binary);
           } else {
             pending.push([data, binary]);
           }
         });
         upstream.on("open", () => {
           for (const [data, binary] of pending.splice(0)) {
-            upstream.send(data, { binary });
+            toHub(data, binary);
           }
+          client.resume();
         });
-        upstream.on("message", (data: RawData, binary: boolean) => client.send(data, { binary }));
+        upstream.on("message", relayTo(upstream, client));
         upstream.on("close", () => client.close());
         upstream.on("error", (error) => {
           log("relay_failed", { connection: id, route: hub.route, error: error.message });

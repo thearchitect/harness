@@ -10,7 +10,7 @@
 import type { BridgedComponent, HapRecord, Inventory, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
-import { Replica, type Sequenced } from "#protocol/replica.ts";
+import { Replica, type Revised, type Sequenced } from "#protocol/replica.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
 import { warmingNotice, type NoticeScan } from "./notices.ts";
 import { itemsOfEntry, scanItem, type Entry } from "./entry-items.ts";
@@ -287,13 +287,13 @@ export class AgentModel {
    * The agent's stream as this copy keeps it (protocol/replica.ts): a snapshot, then exactly the
    * records after it. A new model awaits its snapshot.
    */
-  private readonly replica: Replica<HapRecord & Sequenced, SnapshotData>;
+  private readonly replica: Replica<HapRecord & (Sequenced | Revised), SnapshotData>;
   /** Its stream needs a snapshot again: a record was lost (a gap). */
   onResync: ((why: { gap: { expected: number; got: number } }) => void) | undefined;
 
   constructor(agentId: string) {
     this.agentId = agentId;
-    this.replica = new Replica<HapRecord & Sequenced, SnapshotData>(
+    this.replica = new Replica<HapRecord & (Sequenced | Revised), SnapshotData>(
       {
         load: (snapshot) => this.loadSnapshot(snapshot),
         apply: (record) => this.apply(record),
@@ -308,16 +308,18 @@ export class AgentModel {
         },
       },
       (expected, got) => this.onResync?.({ gap: { expected, got } }),
+      // a whole value (its state, its session view, its unwritten entries): the newer of its kind
+      (record) => String(record.type),
     );
   }
 
-  /** A record of the agent's stream, as it came (applied in its order, after the snapshot). */
+  /** A record of the agent's stream, as it came (applied in its order, after the snapshot); a whole value carries its revision instead of a number. */
   receive(record: HapRecord): void {
-    const seq = (record as { seq?: unknown }).seq;
-    if (typeof seq !== "number") {
+    const marks = record as { seq?: unknown; rev?: unknown };
+    if (typeof marks.seq !== "number" && typeof marks.rev !== "number") {
       throw new Error(`a record of agent ${this.agentId} without its number: ${String((record as { type?: unknown }).type)}`);
     } else {
-      this.replica.receive(record as HapRecord & Sequenced);
+      this.replica.receive(record as HapRecord & (Sequenced | Revised));
     }
   }
 
@@ -329,7 +331,7 @@ export class AgentModel {
   /** The snapshot it awaited: its state, then the records after it. A snapshot it no longer awaits (another answer loaded it) changes nothing. */
   loaded(snapshot: SnapshotData): boolean {
     if (this.replica.loading) {
-      this.replica.loaded(snapshot, snapshot.seq);
+      this.replica.loaded(snapshot, snapshot.seq, snapshot.rev);
       return true;
     } else {
       return false;

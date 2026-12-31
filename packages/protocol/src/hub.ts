@@ -51,7 +51,7 @@ export type AgentSummary = {
   /** When the last run finished or the last interaction opened (ms since epoch). */
   lastActivity: number;
   costUsd: number;
-  /** The record of the agent's stream it was made from (0 before any): of two copies, the one with the greater number is newer. */
+  /** Its change's number, the hub's count for the agent (0 before any): of two copies, the one with the greater number is newer. */
   seq: number;
 };
 
@@ -543,8 +543,12 @@ export const HUB_OPS: readonly HubOp[] = [
 export type HubEvent =
   | { ev: "agents"; agents: AgentInfo[] }
   | { ev: "summary"; agent: string; summary: AgentSummary }
-  /** Told after the agent's last record (its stream ended); `seq` is that record's number. */
-  | { ev: "agent_exited"; agent: string; code: number | null; error?: string; seq: number }
+  /**
+   * Told after the agent's last record (its stream ended); `seq` is that record's number.
+   * `crashed`: it ended by itself with a signal or an error (agent-crash.ts): why, in a line —
+   * `out of memory`, `signal <NAME>`, `exit <code>`, or what it last said of its end.
+   */
+  | { ev: "agent_exited"; agent: string; code: number | null; error?: string; seq: number; crashed?: string }
   /**
    * A session's journal gained entries or is of another generation (to every client but agents):
    * `entries`, the new ones, when they total JOURNAL_INLINE_BYTES or less; else the hint alone.
@@ -623,3 +627,51 @@ export type HubFrame =
   | { k: "chan_end"; id: string; error?: string }
   /** The hub asks the client something of its own (ClientAsk); the client answers with an `answer` frame. */
   | { k: "ask"; id: string; ask: ClientAsk };
+
+/**
+ * The whole value a frame to a client carries, by its kind (bounded-writer.ts: the latest of a kind
+ * alone waits for a slow client), or undefined for a frame that must arrive: an agent's whole value
+ * (its record with `rev`: hap.ts wholeValueKey), the agents' list, an agent's summary, the hub's
+ * status, the workspace, whether the client is the active one.
+ */
+export function frameKey(frame: HubFrame): string | undefined {
+  if (frame.k === "hap") {
+    const record = frame.rec as { type?: unknown; rev?: unknown };
+    return typeof record.rev === "number" ? `hap ${frame.agent} ${String(record.type)}` : undefined;
+  } else if (frame.k === "evt") {
+    const event = frame.event;
+    switch (event.ev) {
+      case "agents":
+      case "hub":
+      case "workspace":
+      case "client_active":
+        return event.ev;
+      case "summary":
+        return `summary ${event.agent}`;
+      default:
+        return undefined; // an event that must arrive
+    }
+  } else {
+    return undefined; // answers, channels, questions: each must arrive
+  }
+}
+
+/**
+ * The whole value a record of the hub to an agent carries (HubToAgentRecord), by its kind, or
+ * undefined for one that must arrive (a request, a command): a frame of the agent's own connection as frameKey says (its subagents' whole values),
+ * the machines' offers, the limits, the clients attached.
+ */
+export function hubToAgentKey(record: { type?: unknown; frame?: unknown }): string | undefined {
+  switch (record.type) {
+    case "harness_hub": {
+      const key = frameKey(record.frame as HubFrame);
+      return key !== undefined ? `hub ${key}` : undefined;
+    }
+    case "harness_offers":
+    case "harness_limits":
+    case "harness_clients":
+      return record.type;
+    default:
+      return undefined;
+  }
+}

@@ -121,7 +121,10 @@ export function sshTransport(target: SshTarget, interactive = false): Promise<Tr
   });
 }
 
-/** A transport to a hub living in this process: frames are passed as objects, asynchronously. */
+/**
+ * A transport to a hub living in this process: frames are passed as objects, asynchronously. It
+ * needs no bounded writer: nothing waits in it, each frame is handed over in the next microtask.
+ */
 export function inProcessTransport(node: Hub): Transport {
   const frameListeners = new Set<(frame: HubFrame) => void>();
   const closeListeners = new Set<(reason: string) => void>();

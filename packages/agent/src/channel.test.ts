@@ -17,7 +17,7 @@ function child(when: "now" | "microtask" | "later"): Promise<{ code: number | nu
     const ch = openChannel(false);
     ch.input.on("data", () => undefined);
     ch.input.on("end", () => {
-      const last = async () => { ch.write("last record\\n"); await ch.close(); process.exit(0); };
+      const last = async () => { ch.sink.write("last record\\n"); await ch.close(); process.exit(0); };
       ${when === "now" ? "void last();" : when === "microtask" ? "queueMicrotask(() => void last());" : "setImmediate(() => void last());"}
     });`;
   const process_ = spawn(process.execPath, ["--input-type=module", "-e", script, channel], { stdio: ["ignore", "ignore", "pipe", "pipe"] });

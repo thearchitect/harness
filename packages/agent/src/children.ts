@@ -5,7 +5,7 @@
 import { HubConnection } from "#client/connection.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
 import type { HubFrame, HubOp, HubOps, Transport } from "#protocol/hub.ts";
-import { Replica, type Sequenced } from "#protocol/replica.ts";
+import { Replica, type Revised, type Sequenced } from "#protocol/replica.ts";
 import type { ChildAgent, ChildAgents, ChildFollower, ChildLaunch, ChildRecord } from "#extension/host.ts";
 
 export class HubChildren implements ChildAgents {
@@ -90,8 +90,8 @@ export class HubChildren implements ChildAgents {
         // told already
       }
     };
-    // the child's stream as its follower keeps it: the snapshot's facts, then exactly the records after it
-    const replica = new Replica<ChildRecord & Sequenced, SnapshotData>(
+    // the child's stream as its follower keeps it: the snapshot's facts, then exactly the records after it, of its whole values the newer
+    const replica = new Replica<ChildRecord & (Sequenced | Revised), SnapshotData>(
       {
         load: (snapshot) => follower.load({ running: snapshot.session.activity !== "idle" || snapshot.interactions.length > 0, messages: snapshot.messages, state: snapshot.state }),
         apply: (record) => follower.record(record),
@@ -103,17 +103,19 @@ export class HubChildren implements ChildAgents {
         void connection.request("agent_detach", { agent: agent.id }).catch(() => undefined);
         exit(null, `its records were lost: expected seq ${expected}, got ${got}`);
       },
+      (record) => record.type,
     );
     const off = connection.onHap((agentId, record) => {
       if (agentId === agent.id) {
-        replica.receive(record as ChildRecord & Sequenced);
+        replica.receive(record as ChildRecord & (Sequenced | Revised));
       } else {
         // another child's record
       }
     });
     const offExit = connection.onEvent((event) => {
       if (event.ev === "agent_exited" && event.agent === agent.id) {
-        exit(event.code, event.error);
+        // a crash says why (the hub read it from the child's stderr)
+        exit(event.code, event.crashed !== undefined ? `its agent crashed: ${event.crashed}` : event.error);
       } else {
         // another agent's, or another event
       }
@@ -125,7 +127,7 @@ export class HubChildren implements ChildAgents {
       throw new Error(`the hub attached subagent ${agent.id} without a snapshot`);
     } else {
       // what the child itself tells, not the hub's summary: its run's state as of the snapshot, the records after it on top
-      replica.loaded(snapshot, snapshot.seq);
+      replica.loaded(snapshot, snapshot.seq, snapshot.rev);
     }
     return {
       agentId: agent.id,

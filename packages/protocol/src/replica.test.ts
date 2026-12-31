@@ -147,6 +147,29 @@ describe("a replica", () => {
     assert.deepEqual(passed, [4, 5], "a live repeat is nothing");
   });
 
+  test("a whole value is applied when newer than the snapshot's revision and the last of its kind; an older one is skipped, never a gap", () => {
+    type Mixed = { seq: number } | { rev: number; kind: string };
+    const applied: string[] = [];
+    const passed: string[] = [];
+    const name = (record: Mixed): string => ("seq" in record ? `r${record.seq}` : `${record.kind}${record.rev}`);
+    const replica = new Replica<Mixed, number>(
+      { load: () => undefined, apply: (record) => applied.push(name(record)), passed: (record) => passed.push(name(record)) },
+      () => assert.fail("no gap"),
+      (record) => ("kind" in record ? record.kind : ""),
+    );
+    replica.receive({ rev: 3, kind: "s" });
+    replica.receive({ seq: 1 });
+    replica.receive({ rev: 5, kind: "s" });
+    replica.loaded(0, 0, 4);
+    assert.deepEqual(passed, ["s3"], "held, and in the snapshot");
+    assert.deepEqual(applied, ["r1", "s5"]);
+    replica.receive({ rev: 7, kind: "t" });
+    replica.receive({ rev: 6, kind: "s" });
+    replica.receive({ rev: 5, kind: "s" });
+    replica.receive({ seq: 2 });
+    assert.deepEqual(applied, ["r1", "s5", "t7", "s6", "r2"], "each kind by its own last; values leave the numbers as they are");
+  });
+
   test("a snapshot nobody asked for is an error", () => {
     const { replica } = recorder();
     replica.loaded(0, 0);

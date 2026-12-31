@@ -98,8 +98,6 @@ export type HubConfig = {
   agentCommand?: string[];
   /** Extra environment of every agent (the test stand's scripted model). */
   agentEnv?: Record<string, string>;
-  /** Summaries go out at most this often per agent. */
-  summaryIntervalMs?: number;
   clock?: Clock;
   /** Unload agents idle this long (default IDLE_UNLOAD_MS). */
   idleUnloadMs?: number;
@@ -161,9 +159,6 @@ type AgentEntry = {
   attachments: Map<Connection, Attachment>;
   /** Rewritten request id -> the connection and its own id. */
   requests: Map<string, { connection: Connection; id: unknown }>;
-  summaryTimer?: unknown;
-  summaryDue: boolean;
-  lastSummaryAt: number;
   /** The number of the last record of its stream the hub read (0 before any). */
   lastSeq: number;
   /** Clients following in full that draw bridged components, as last told to the agent. */
@@ -1824,7 +1819,7 @@ export class Hub {
             // records before hello: none are expected
           }
         });
-        link.onExit((code, error) => reject(new HarnessError("agent_failed", `the agent exited before it started (${error ?? `exit ${code}`}); its log: ${join(layoutOf(this.config.dataDir).agentStderr, `${id}.stderr`)}`)));
+        link.onExit(({ code, error, crashed }) => reject(new HarnessError("agent_failed", `the agent exited before it started (${error ?? crashed ?? `exit ${code}`}); its log: ${join(layoutOf(this.config.dataDir).agentStderr, `${id}.stderr`)}`)));
       });
       const session = hello.session as { sessionId: string; sessionFile?: string; sessionName?: string; cwd: string };
       try {
@@ -1883,8 +1878,6 @@ export class Hub {
           };
         })(),
         requests: new Map(),
-        summaryDue: false,
-        lastSummaryAt: 0,
         lastSeq: 0,
       };
       this.agents.set(id, entry);
@@ -1899,7 +1892,9 @@ export class Hub {
       link.send({ type: "harness_limits", providers: this.limits.current() });
       // the policy it started with may have changed since
       void this.tellGatePolicy(entry);
-      link.onExit((code, error) => {
+      // an agent that took nothing of what must reach it is stopped by its link: why, in the log
+      link.onOverrun((bytes) => this.telemetry.log({ event: "connection_overrun", connection: `agent.${id}`, bytes }));
+      link.onExit(({ code, error, crashed }) => {
         this.agents.delete(id);
         this.gateAnswered((_, agent) => agent === id);
         this.locks.release(entry.info.sessionId);
@@ -1914,17 +1909,14 @@ export class Hub {
             // not its child, or a background one
           }
         }
-        if (entry.summaryTimer !== undefined) {
-          // its last summary goes out before its exit: the clients keep how it ended
-          this.clock.clearTimeout(entry.summaryTimer);
-          entry.summaryTimer = undefined;
-          this.sendSummary(entry);
-        } else {
-          // no summary pending
-        }
         this.telemetry.log({ event: "agent_exit", agent: id, code, error });
+        if (crashed !== undefined) {
+          this.telemetry.log({ event: "agent_crashed", agent: id, session: entry.info.sessionId, reason: crashed });
+        } else {
+          // asked for, or ended by itself with code 0
+        }
         this.followWorking();
-        this.broadcast({ ev: "agent_exited", agent: id, code, error, seq: entry.lastSeq });
+        this.broadcast({ ev: "agent_exited", agent: id, code, error, seq: entry.lastSeq, ...(crashed !== undefined ? { crashed } : {}) });
         this.broadcast({ ev: "agents", agents: this.agentList() });
       });
       // the session asked for (its file) beside the one the agent opened: a difference is the first sign of a lost tab
@@ -2103,7 +2095,7 @@ export class Hub {
       if (typeof record.seq === "number") {
         entry.lastSeq = record.seq;
       } else {
-        // a record of an agent without numbers
+        // a whole value (its `rev`), or a record of an agent without numbers
       }
       if (record.type === "harness_session") {
         const session = record.session as { sessionId: string; sessionFile?: string; sessionName?: string };
@@ -2125,7 +2117,8 @@ export class Hub {
         }
       }
       if (entry.summary.apply(record, this.clock.now())) {
-        this.scheduleSummary(entry);
+        // each change told: a slow client's writer keeps only the latest of it (bounded-writer.ts)
+        this.sendSummary(entry);
       } else {
         // the summary did not change
       }
@@ -2133,25 +2126,7 @@ export class Hub {
     }
   }
 
-  /** At most one summary per interval per agent; the last change always goes out. */
-  private scheduleSummary(entry: AgentEntry): void {
-    const interval = this.config.summaryIntervalMs ?? 250;
-    const wait = entry.lastSummaryAt + interval - this.clock.now();
-    if (entry.summaryTimer !== undefined) {
-      entry.summaryDue = true;
-    } else if (wait <= 0) {
-      this.sendSummary(entry);
-    } else {
-      entry.summaryTimer = this.clock.setTimeout(() => {
-        entry.summaryTimer = undefined;
-        this.sendSummary(entry);
-      }, wait);
-    }
-  }
-
   private sendSummary(entry: AgentEntry): void {
-    entry.lastSummaryAt = this.clock.now();
-    entry.summaryDue = false;
     this.broadcast({ ev: "summary", agent: entry.info.id, summary: entry.summary.current });
   }
 

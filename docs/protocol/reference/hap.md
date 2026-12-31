@@ -10,7 +10,7 @@ Protocol version: 20.
 
 ### `harness_snapshot`
 
-The agent's state for a client that attaches: its journal (file, generation, count of entries written; the entries are read through the hub: journal_read, journal_appended), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.
+The agent's state for a client that attaches: its journal (file, generation, count of entries written; the entries are read through the hub: journal_read, journal_appended), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), rev, the last revision of its whole values it includes (harness_state, harness_session and harness_unwritten carry their rev instead of a seq: the greater is newer), and messages, the messages of its branch.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -344,21 +344,23 @@ The answer to a harness request.
 
 ### `harness_state`
 
-The whole HarnessState after a change.
+The whole HarnessState after a change (a whole value: to a slow reader, only the latest).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_state"` | yes |  |
 | `state` | any | yes | HarnessState: madness, mode, model, tasks |
+| `rev` | integer | yes | Its revision: the greater is newer |
 
 ### `harness_session`
 
-pi's view of the session changed (its leaf too: a new entry, a move in its tree).
+pi's view of the session changed (its leaf too: a new entry, a move in its tree; a whole value: to a slow reader, only the latest).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_session"` | yes |  |
 | `session` | any | yes | SessionView: id, file, name, cwd, leaf, model, thinking, activity, queue, usage |
+| `rev` | integer | yes | Its revision: the greater is newer |
 
 ### `harness_interaction_request`
 
@@ -419,12 +421,13 @@ A bridged component closed.
 
 ### `harness_unwritten`
 
-The entries the session holds while it has written no file (before its conversation: what it loaded), whole at each change; empty once its file is written (the journal has them).
+The entries the session holds while it has written no file (before its conversation: what it loaded), whole at each change (a whole value: to a slow reader, only the latest); empty once its file is written (the journal has them).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_unwritten"` | yes |  |
 | `entries` | any[] | yes |  |
+| `rev` | integer | yes | Its revision: the greater is newer |
 
 ### `harness_lane`
 

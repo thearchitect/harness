@@ -5,9 +5,10 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { dirname } from "node:path";
+import { BoundedWriter, streamSink } from "#protocol/bounded-writer.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import type { ClientFrame, HubFrame } from "#protocol/hub.ts";
+import { frameKey, type ClientFrame, type HubFrame } from "#protocol/hub.ts";
 import type { Connection, Hub } from "../hub.ts";
 
 /** Longest unix socket path the kernel takes (sun_path, with its terminator). */
@@ -17,18 +18,33 @@ export function socketPath(dataDir: string): string {
   return layoutOf(dataDir).socket;
 }
 
-function socketConnection(socket: Socket): Connection {
+/**
+ * A client on the socket: what the hub writes to it waits bounded (bounded-writer.ts) — of a whole
+ * value only the latest; past the ceiling of what must arrive, the client is cut off with its
+ * reason logged, and comes back by itself (a new connection, new snapshots).
+ */
+function socketConnection(node: Hub, socket: Socket): Connection {
+  const id = randomUUID();
+  const writer = new BoundedWriter<HubFrame>(streamSink(socket), {
+    encode: encodeRecord,
+    keyOf: frameKey,
+    onOverrun: (bytes) => {
+      node.telemetry.log({ event: "connection_overrun", connection: id, bytes });
+      socket.destroy();
+    },
+  });
   return {
-    id: randomUUID(),
+    id,
     send(frame: HubFrame) {
       if (!socket.destroyed) {
-        socket.write(encodeRecord(frame));
+        writer.write(frame);
       } else {
         // the client is gone
       }
     },
     close() {
-      socket.end();
+      // after what waits for it (a refusal, then the close)
+      void writer.flushed().then(() => socket.end());
     },
   };
 }
@@ -60,7 +76,7 @@ export async function listenUnix(node: Hub, path: string): Promise<Server> {
     chmodSync(dir, 0o700);
     rmSync(path, { force: true });
     const server = createServer((socket) => {
-      const connection = socketConnection(socket);
+      const connection = socketConnection(node, socket);
       const receive = node.accept(connection);
       const decoder = new LineDecoder();
       socket.on("data", (chunk: Buffer) => {

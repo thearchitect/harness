@@ -48,6 +48,13 @@ export type TelemetryEvent =
   /** A session joined the workspace: its agent told to write its file now (harness_keep). */
   | { event: "session_keep"; agent: string; session: string }
   | { event: "agent_exit"; agent: string; code: number | null; error?: string }
+  /** An agent ended by itself with a signal or an error: why, read from its stderr (agent-crash.ts). */
+  | { event: "agent_crashed"; agent: string; session: string; reason: string }
+  /**
+   * What must reach a connection (a window's, a device's, an agent's: `agent.<id>`) waited past the
+   * ceiling (bounded-writer.ts): it is cut, or its agent stopped.
+   */
+  | { event: "connection_overrun"; connection: string; device?: string; bytes: number }
   /** An agent that started a session not its own, or one locked by another agent: stopped. */
   | { event: "agent_refused"; agent: string; session: string; error: string }
   | { event: "agent_unload"; agent: string }

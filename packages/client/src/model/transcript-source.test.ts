@@ -507,7 +507,7 @@ test("a stored session's fold that ends after its agent took the model tells not
   const more = linear(4).slice(3);
   entries.push(...more);
   model.adopt("a1");
-  model.loaded({ journal: { file: "/f", generation: "g", count: 4 }, unwritten: [], session: { sessionId: "s", cwd: "/p", leaf: "e3", thinkingLevel: "off", activity: "idle", queue: { steering: [] }, usage: { costUsd: 0 } }, state: initialHarnessState(), interactions: [], status: {}, seq: 0, messages: 0 });
+  model.loaded({ journal: { file: "/f", generation: "g", count: 4 }, unwritten: [], session: { sessionId: "s", cwd: "/p", leaf: "e3", thinkingLevel: "off", activity: "idle", queue: { steering: [] }, usage: { costUsd: 0 } }, state: initialHarnessState(), interactions: [], status: {}, seq: 0, rev: 0, messages: 0 });
   await source.sync.told("h", { file: "/f", generation: "g", count: 4, entries: lines(more, 4) });
   letGo();
   // the branch drawn to the agent's leaf, or the leaf taken from it by the fold

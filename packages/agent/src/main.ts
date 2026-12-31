@@ -62,7 +62,11 @@ async function main(): Promise<void> {
   process.chdir(cwd);
 
   const channel = openChannel(values.stdio === true);
-  const output = new HapOutput((line) => channel.write(line));
+  // a hub that does not take what the agent writes ends the agent, its reason told (the hub's crash reason reads it)
+  const output = new HapOutput(channel.sink, (bytes) => {
+    stderrNow(`[harness-agent] connection_overrun: ${bytes} bytes waited for the hub`);
+    process.exit(1);
+  });
   const write = (record: object): void => output.write(record);
 
   const log = agentLogger(write);
@@ -170,7 +174,7 @@ async function main(): Promise<void> {
     ...(bundle.skipped.length > 0 ? { skippedPackages: bundle.skipped } : {}),
   });
 
-  server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, streamSeq: () => output.seq, onNodeFrame: (frame) => children.receive(frame), log, agentDir: layout.agent, settingsChanged });
+  server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, streamMarks: () => ({ seq: output.seq, rev: output.rev }), onNodeFrame: (frame) => children.receive(frame), log, agentDir: layout.agent, settingsChanged });
   await server.start();
   for (const event of pending.splice(0)) {
     server.emit(event);
@@ -190,7 +194,8 @@ async function main(): Promise<void> {
       stopping = true;
       await controller.tasks.stopAll();
       await server?.dispose();
-      // the last records reach the hub before the process ends
+      // the last records reach the hub before the process ends: what waits for it, then the channel's end
+      await output.flushed();
       await channel.close();
       process.exit(code);
     }

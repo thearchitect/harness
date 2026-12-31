@@ -688,13 +688,13 @@ The hub's agents changed (one started, exited or moved into the background).
 
 ### `summary`
 
-An agent's summary changed; at most 4 per second per agent.
+An agent's summary changed; to a slow client, only the latest of it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ev` | `"summary"` | yes |  |
 | `agent` | string | yes |  |
-| `summary` | any | yes | AgentSummary: status, mode, title, waiting, tasks, lastOutcome, lastActivity, costUsd, seq (the record of the agent's stream it was made from: the greater is newer) |
+| `summary` | any | yes | AgentSummary: status, mode, title, waiting, tasks, lastOutcome, lastActivity, costUsd, seq (its change's number, the hub's count for the agent: the greater is newer) |
 
 ### `agent_exited`
 
@@ -707,6 +707,7 @@ An agent's process ended; told after its last record (its stream ended).
 | `code` | integer \| null | yes |  |
 | `error` | string |  |  |
 | `seq` | integer | yes | The number of its last record |
+| `crashed` | string |  | It ended by itself with a signal or an error: why (out of memory, signal <NAME>, exit <code>, or its last word of its end) |
 
 ### `journal_appended`
 

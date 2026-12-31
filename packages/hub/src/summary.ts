@@ -62,11 +62,11 @@ export class SummaryTracker {
     const status = this.open.size > 0 ? "waiting" : this.summary.status === "waiting" ? "running" : this.summary.status;
     this.summary = { ...this.summary, status };
     const changed = JSON.stringify(this.summary) !== before;
-    if (changed && typeof record.seq === "number") {
-      // the record it is made from now: a copy with a greater number is newer
-      this.summary = { ...this.summary, seq: record.seq };
+    if (changed) {
+      // its change's number: a copy with a greater one is newer
+      this.summary = { ...this.summary, seq: this.summary.seq + 1 };
     } else {
-      // unchanged, or a record without a number (none of the stream's)
+      // unchanged: its number stays
     }
     return changed;
   }

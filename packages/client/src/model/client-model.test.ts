@@ -194,6 +194,7 @@ function snapshot(): SnapshotData {
     interactions: [],
     status: {},
     seq: 10,
+    rev: 0,
     messages: 0,
   };
 }

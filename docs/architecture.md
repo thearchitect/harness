@@ -354,7 +354,34 @@ that no copy depends on when an answer is handled:
   through `Replica` (`packages/protocol/src/replica.ts`): it subscribes before it asks for the
   snapshot, holds what comes while it waits, applies the snapshot and then exactly the records
   after it, in order; a missing number is a gap and it loads again. This holds whatever turn the
-  answer and the records arrive in.
+  answer and the records arrive in. A whole value of the owner (an agent's state, its session
+  view, its entries not written yet) is no numbered record: it carries its revision (`rev`, one
+  count of the owner's for all of them), the snapshot names the last revision it includes too, and
+  a copy applies a value only when it is newer than the snapshot's and the last of its kind; an
+  older one is skipped, never a gap.
+- **A whole value waits as its latest only.** Every connection between harness's processes
+  (agent → hub, hub → agent, hub → window and device; a subagent's records reach its parent
+  through them) is written by one writer, `BoundedWriter`
+  (`packages/protocol/src/bounded-writer.ts`): while the transport holds what it was given (its
+  write said it is full, until its drain), nothing more is written. A whole value that comes
+  meanwhile — an agent's state, session view and unwritten entries, the agents' list, a summary,
+  the hub's status, the workspace, whether a window is the active one; to an agent, its subagents'
+  values, the machines' offers, the limits, its clients (`frameKey`, `hubToAgentKey`,
+  `wholeValueKey`) — takes the place of the older one of its kind that waits, at the end of what
+  waits: the order on the wire stays the order of writing, but for the older values left out, and
+  an older value is never even encoded. No timer and no interval: the rate is the reader's. A
+  command printing thousands of lines a second changes its task's counters at that rate, and so
+  its agent's whole state and its parent's; each reader gets the latest it can take, the last one
+  among them. The router moves bytes, not records: it stops reading one side while the other has
+  not written out what it was given, so the pressure reaches the hub's writer, which decides.
+- **What must arrive is bounded by one ceiling.** Records that must all arrive (numbered records,
+  answers, events, a journal's hints) wait whole, with backpressure, up to `STREAM_CEILING_BYTES`
+  of them for one connection. Past it the writer gives up: a window's or a device's connection is
+  cut (`connection_overrun { connection, bytes }` in the hub's log) and the client comes back by
+  itself, its agents followed again from new snapshots; an agent that takes nothing of what the
+  hub sends is stopped, and an agent whose hub takes nothing of its records ends with the reason on
+  its stderr, both told as its crash (`agent_exited.crashed`). A process never dies of a slow
+  reader.
 - **Derived facts carry their source's number.** A hub's summary of an agent names the record it
   was made from; of two copies the greater wins.
 - **Events are hints; state is read again by version** (files watched by their marks, the

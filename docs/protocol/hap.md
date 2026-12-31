@@ -26,7 +26,11 @@ A request that does not match its schema is answered with `invalid_record` and d
 
 Every record of the agent's stream carries its number, `seq`: 1, 2, 3… within the agent's process
 (a new process is a new agent id and starts again). Answers (`harness_response`, pi's `response`),
-the agent's log and its hub frames carry none.
+the agent's log and its hub frames carry none. Its whole values — `harness_state`,
+`harness_session`, `harness_unwritten` — carry their revision instead, `rev` (1, 2, 3… within the
+process, one count for the three): the newer replaces the older, and a reader slow to take them
+gets only the latest of each (no gap: an older one is skipped,
+[architecture.md](../architecture.md#consistency-between-processes)).
 
 What is written and what is in flight take one path each. What the session wrote is its journal —
 pi's session file, which the agent alone writes — and reaches a client only through the hub
@@ -42,13 +46,14 @@ holds while pi has written no file (`unwritten`: before the conversation, what i
 at each change, `harness_unwritten`, and empty once the file is written, which has them), the
 message and tool calls in flight, the session view (its `leaf` among it: the branch a client draws is the path from it to
 the root), HarnessState, open interactions, statuses and bridged components; `seq`, the last record
-it includes, and `messages`, the messages of its branch (a foreground lane's next place, for its
+it includes, `rev`, the last revision of its whole values it includes, and `messages`, the messages of its branch (a foreground lane's next place, for its
 caller agent). The hub sends the
 records from the attach on, before and after the snapshot's answer alike; the client keeps its
 copy through a replica (`packages/protocol/src/replica.ts`): records wait while the snapshot is
 awaited, those it includes are dropped (what they tell besides state — a notice, a link to open —
 is still taken), the records after it are applied once, in order. A missing number is a gap: the
-client takes a new snapshot. So nothing is lost or repeated, whatever turn the answer and the
+client takes a new snapshot. A whole value is applied when its `rev` is greater than the
+snapshot's and than the last of its kind applied. So nothing is lost or repeated, whatever turn the answer and the
 records are handled in. A move in the session's tree is a new leaf (`harness_session`); a
 compaction is an entry of the journal: neither asks for a snapshot.
 

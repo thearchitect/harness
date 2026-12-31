@@ -174,7 +174,6 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
       ...(options.bundle === undefined && bundledBin("browserExtension") !== undefined ? { HARNESS_BROWSER_EXTENSION: bundledBin("browserExtension") } : {}),
       ...(options.bundle === undefined && bundledBin("browserFonts") !== undefined ? { HARNESS_BROWSER_FONTS: bundledBin("browserFonts") } : {}),
     },
-    summaryIntervalMs: 20,
     clock: options.clock,
     maxAgents: options.maxAgents,
     journalPage: options.journalPage,

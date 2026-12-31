@@ -356,7 +356,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_snapshot: Request(
     "harness_snapshot",
     {},
-    "The agent's state for a client that attaches: its journal (file, generation, count of entries written; the entries are read through the hub: journal_read, journal_appended), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.",
+    "The agent's state for a client that attaches: its journal (file, generation, count of entries written; the entries are read through the hub: journal_read, journal_appended), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), rev, the last revision of its whole values it includes (harness_state, harness_session and harness_unwritten carry their rev instead of a seq: the greater is newer), and messages, the messages of its branch.",
   ),
   harness_prompt: Request(
     "harness_prompt",
@@ -508,9 +508,9 @@ export const HUB_FRAME_SCHEMAS = {
 
 export const HUB_EVENT_SCHEMAS = {
   agents: Obj({ ev: Type.Literal("agents"), agents: Any("AgentInfo[]") }, "The hub's agents changed (one started, exited or moved into the background)."),
-  summary: Obj({ ev: Type.Literal("summary"), agent: Str(), summary: Any("AgentSummary: status, mode, title, waiting, tasks, lastOutcome, lastActivity, costUsd, seq (the record of the agent's stream it was made from: the greater is newer)") }, "An agent's summary changed; at most 4 per second per agent."),
+  summary: Obj({ ev: Type.Literal("summary"), agent: Str(), summary: Any("AgentSummary: status, mode, title, waiting, tasks, lastOutcome, lastActivity, costUsd, seq (its change's number, the hub's count for the agent: the greater is newer)") }, "An agent's summary changed; to a slow client, only the latest of it."),
   agent_exited: Obj(
-    { ev: Type.Literal("agent_exited"), agent: Str(), code: Type.Union([Type.Integer(), Type.Null()]), error: Opt(Str()), seq: Int("The number of its last record") },
+    { ev: Type.Literal("agent_exited"), agent: Str(), code: Type.Union([Type.Integer(), Type.Null()]), error: Opt(Str()), seq: Int("The number of its last record"), crashed: Opt(Str("It ended by itself with a signal or an error: why (out of memory, signal <NAME>, exit <code>, or its last word of its end)")) },
     "An agent's process ended; told after its last record (its stream ended).",
   ),
   journal_appended: Obj(
@@ -565,8 +565,8 @@ export const HUB_EVENT_SCHEMAS = {
 export const HAP_EVENT_SCHEMAS = {
   harness_hello: Obj({ type: Type.Literal("harness_hello"), protocol: Type.Integer(), harness: Str(), session: Any("SessionView") }, "The agent is ready (hub only)."),
   harness_response: Obj({ type: Type.Literal("harness_response"), id: Str(), ok: Type.Boolean(), data: Opt(Any("The result")), error: Opt(Any("{ code, message }")) }, "The answer to a harness request."),
-  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: madness, mode, model, tasks") }, "The whole HarnessState after a change."),
-  harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, leaf, model, thinking, activity, queue, usage") }, "pi's view of the session changed (its leaf too: a new entry, a move in its tree)."),
+  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: madness, mode, model, tasks"), rev: Int("Its revision: the greater is newer") }, "The whole HarnessState after a change (a whole value: to a slow reader, only the latest)."),
+  harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, leaf, model, thinking, activity, queue, usage"), rev: Int("Its revision: the greater is newer") }, "pi's view of the session changed (its leaf too: a new entry, a move in its tree; a whole value: to a slow reader, only the latest)."),
   harness_interaction_request: Obj({ type: Type.Literal("harness_interaction_request"), request: Any("InteractionRequest: id, kind, payload, toolCallId?, openedAt") }, "An interaction opens for the operator."),
   harness_interaction_closed: Obj({ type: Type.Literal("harness_interaction_closed"), interactionId: Str(), reason: Str("answered, cancelled, expired or ended") }, "An interaction closed."),
   harness_ui: Obj({ type: Type.Literal("harness_ui"), method: Str("notify, status, widget, editor_text, title, open_url") }, "An extension's UI call that every client can show (the method's fields follow)."),
@@ -574,8 +574,8 @@ export const HAP_EVENT_SCHEMAS = {
   harness_component_render: Obj({ type: Type.Literal("harness_component_render"), componentId: Str(), lines: Type.Array(Str(), { description: "ANSI lines" }) }, "A bridged component's new lines."),
   harness_component_close: Obj({ type: Type.Literal("harness_component_close"), componentId: Str() }, "A bridged component closed."),
   harness_unwritten: Obj(
-    { type: Type.Literal("harness_unwritten"), entries: Type.Array(Any("A session entry")) },
-    "The entries the session holds while it has written no file (before its conversation: what it loaded), whole at each change; empty once its file is written (the journal has them).",
+    { type: Type.Literal("harness_unwritten"), entries: Type.Array(Any("A session entry")), rev: Int("Its revision: the greater is newer") },
+    "The entries the session holds while it has written no file (before its conversation: what it loaded), whole at each change (a whole value: to a slow reader, only the latest); empty once its file is written (the journal has them).",
   ),
   harness_lane: Obj(
     {

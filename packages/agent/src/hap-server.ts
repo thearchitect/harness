@@ -62,8 +62,8 @@ export type HapServerOptions = {
   hub: InteractionHub;
   harnessVersion: string;
   output: Output;
-  /** The number of the last record of the stream `output` wrote (hap-output.ts): a snapshot's `seq`. */
-  streamSeq(): number;
+  /** The number of the last record and the revision of the last whole value `output` wrote (hap-output.ts): a snapshot's `seq` and `rev`. */
+  streamMarks(): { seq: number; rev: number };
   /** A frame of the agent's own client connection to its hub. */
   onNodeFrame(frame: unknown): void;
   /** The agent's log (agent-log.ts). */
@@ -85,7 +85,7 @@ export class HapServer {
   private readonly journal: JournalTell;
   /** The leaf the last harness_session told (undefined: none told yet). */
   private toldLeaf: string | null | undefined;
-  private readonly streamSeq: () => number;
+  private readonly streamMarks: () => { seq: number; rev: number };
   private unsubscribe: (() => void) | undefined;
   private partialMessage: unknown;
   private readonly tools = new Map<string, ToolInFlight>();
@@ -108,7 +108,7 @@ export class HapServer {
     this.log = options.log;
     this.onNodeFrame = options.onNodeFrame;
     this.output = options.output;
-    this.streamSeq = options.streamSeq;
+    this.streamMarks = options.streamMarks;
     this.journal = new JournalTell(
       (bytes) => this.output({ type: "harness_journal", bytes }),
       (entry) => this.afterWrite(entry),
@@ -695,8 +695,8 @@ export class HapServer {
       status: { ...this.status },
       components: this.bridge.snapshot(),
       ...(lane !== undefined ? { lane } : {}),
-      // taken and answered in one step: the last record written is the last one it includes
-      seq: this.streamSeq(),
+      // taken and answered in one step: the last record and value written are the last ones it includes
+      ...this.streamMarks(),
       // a foreground lane's next place, for the caller agent (lanes.ts laneMessages)
       messages: laneMessages(manager.getBranch()).length,
     };

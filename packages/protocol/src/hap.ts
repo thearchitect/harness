@@ -224,15 +224,18 @@ export type SnapshotData = {
   lane?: { lane: Lane; streaming: unknown };
   /** The last record of the agent's stream this snapshot includes: the records after it have greater numbers (replica.ts). */
   seq: number;
+  /** The last revision of the agent's whole values this snapshot includes: a value of a greater one is newer (replica.ts). */
+  rev: number;
   /** The messages of its branch so far (message and custom_message entries, lanes.ts laneMessages): a foreground lane's next place. */
   messages: number;
 };
 
 /**
- * Whether a record the agent writes belongs to its numbered stream: everything but answers
+ * Whether a record the agent writes belongs to its stream: everything but answers
  * (harness_response, pi's response), its log, its hub frames and what it tells its hub alone
- * (harness_provider_gate, harness_limits_told, harness_journal, harness_timers). Each such record carries `seq`:
- * 1, 2, 3… within the agent's process (a new process, a new agent id, starts again).
+ * (harness_provider_gate, harness_limits_told, harness_journal, harness_timers). Each such record
+ * carries `seq` (1, 2, 3… within the agent's process: a new process, a new agent id, starts again),
+ * but for its whole values (wholeValueKey), which carry `rev` instead.
  */
 export function isStreamRecord(record: { type?: unknown }): boolean {
   return (
@@ -245,6 +248,23 @@ export function isStreamRecord(record: { type?: unknown }): boolean {
     record.type !== "harness_journal" &&
     record.type !== "harness_timers"
   );
+}
+
+/**
+ * The kind of a whole value of the agent's stream — its state, its session view, its entries not
+ * written yet — or undefined for a record that must arrive. A whole value carries its revision
+ * (`rev`, one count of the agent's for all of them) instead of a number: the newer replaces the
+ * older, and a writer leaves the older out while its reader is slow (bounded-writer.ts).
+ */
+export function wholeValueKey(record: { type?: unknown }): string | undefined {
+  switch (record.type) {
+    case "harness_state":
+    case "harness_session":
+    case "harness_unwritten":
+      return record.type;
+    default:
+      return undefined;
+  }
 }
 
 /** Records the agent emits besides pi's own. */

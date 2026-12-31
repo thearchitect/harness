@@ -73,14 +73,23 @@ by the hub apart from itself ([install.md](../operations/install.md#updating-har
 ## Following agents
 
 `agent_attach` at the `summary` level gives only `summary` events (status, mode, title, waiting
-interactions, tasks, the last outcome), at most four per second per agent. A summary carries the
-number of the record it was made from (`seq`): of two copies, a client keeps the greater. At the
+interactions, tasks, the last outcome), at each change of it; a client slow to read gets only the
+latest (a whole value: [architecture.md](../architecture.md#consistency-between-processes)). A
+summary carries its change's number (`seq`, the hub's count for the agent): of two copies, a
+client keeps the greater. At the
 `full` level the answer carries the agent's snapshot, and the agent's records go to the connection
 in `hap` frames from the attach on, before the answer and after it alike: the snapshot names the
-last record it includes ([hap.md](hap.md#snapshot-and-stream)).
+last record and the last revision of the agent's whole values it includes
+([hap.md](hap.md#snapshot-and-stream)).
 
 An agent's exit (`agent_exited`, with its code and the number of its last record) is told after its
-stream ended: every record it wrote reaches the clients first, its last summary too. A call to it
+stream ended: every record it wrote reaches the clients first, its last summary too. An end the hub
+did not ask for, by a signal or with a code other than 0, is a crash: `crashed` says why in a line,
+read from the agent's stderr (`log/agents/<id>.stderr`, which the agent writes itself) — `out of
+memory` (V8's line), `signal <NAME>`, the agent's own last line of its end (cut to 200
+characters), its last line, or `exit <code>` — and the hub logs it (`agent_crashed`). An agent the
+hub stopped because it took nothing of what must reach it is told the same way
+(`connection_overrun: <bytes> bytes waited for the agent`). A call to it
 still unanswered then never will be: the client fails it (`agent_failed`). A terminal's
 output and exit are numbered the same way in the terminal's own stream (`terminal_output`,
 `terminal_exit`), and `terminal_open` answers with the screen and the last of them it includes.
