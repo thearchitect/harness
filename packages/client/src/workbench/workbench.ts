@@ -699,7 +699,9 @@ export class Workbench {
   /**
    * What the window attends to (the read planner's plan follows it): its tabs in order, the one shown
    * and what its window needs (the whole journal while a search is open on it; the end of a tab
-   * whose model is not here yet), the tabs by their last use, `ui.prefetch`.
+   * whose model is not here yet), the tabs by their last use, `ui.prefetch` — off while the window
+   * shows nothing yet (its start has shown no session or folder's choice): the session it opens is
+   * read first, never behind other tabs' or the lists' reads begun before it was shown.
    */
   private attention(): Attention {
     const tabs = this.tabs().filter((tab) => tab.unavailable === undefined);
@@ -718,7 +720,7 @@ export class Workbench {
       shown: shown >= 0 ? shown : undefined,
       needs: need !== undefined ? [{ ...need, whole: need.whole || searching }] : [],
       recent,
-      prefetch: this.loadsAhead ? prefetchMode(this.client.ui.values) : "off",
+      prefetch: this.loadsAhead && this.shown !== undefined ? prefetchMode(this.client.ui.values) : "off",
     };
   }
 

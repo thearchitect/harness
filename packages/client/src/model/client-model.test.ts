@@ -12,7 +12,11 @@ import { ManualClock } from "#protocol/clock.ts";
 import { HubConnection, RequestError } from "../connection.ts";
 import { ClientModel, RECONNECT_MS } from "./client-model.ts";
 import { memoryStore } from "#testkit/store.ts";
+import { until } from "#testkit/wait.ts";
+import type { SessionListItem, WorkspaceTab } from "#protocol/hub.ts";
+import { PAGES } from "../store/planner.ts";
 import { tabsOf } from "../workbench/screen.ts";
+import { Workbench } from "../workbench/workbench.ts";
 
 type Sent = { k: string; id?: string; op?: string; args?: unknown; agent?: string; rec?: { type: string; id?: string } };
 
@@ -366,4 +370,51 @@ test("a prompt editor that exited stays as it is until opened again: shown betwe
   assert.equal(shown.state, "exited");
 
   assert.notEqual(client.promptEditor("h", "s", "/p", () => "draft", true), editor, "opened again by the operator: a new one");
+});
+
+describe("a window's start", () => {
+  test("the session it opens is read first: nothing is read ahead while the window shows nothing", async () => {
+    const COUNT = 2000;
+    const session = (name: string): SessionListItem => ({ id: `s-${name}`, path: `/s/${name}.jsonl`, cwd: "/p", created: 0, modified: 0, mtime: 0, generation: `g-${name}`, count: COUNT, messageCount: COUNT });
+    const tabs = ["a", "b", "c"].map(session);
+    const background = session("bg");
+    const entries: WorkspaceTab[] = tabs.map((tab) => ({ kind: "session", sessionId: tab.id, sessionFile: tab.path, cwd: tab.cwd }));
+    // every journal_read the hub was sent; each refused (not as gone: the tab stays, the file is left)
+    const reads: { file: string; from: number; to: number; limit: { entries: number } }[] = [];
+    const hub = listingHub((op, args) => {
+      if (op === "workspace_get") {
+        return { revision: 1, entries, editing: [] };
+      } else if (op === "agents_list") {
+        return { agents: [] };
+      } else if (op === "sessions_list") {
+        return { sessions: [...tabs, background] };
+      } else if (op === "journal_read") {
+        reads.push(args as (typeof reads)[number]);
+        return new RequestError({ code: "internal", message: "refused by the test" });
+      } else if (op === "agent_start") {
+        return new RequestError({ code: "agent_failed", message: "no agents here" });
+      } else {
+        return startUp(op);
+      }
+    });
+    const client = new ClientModel(memoryStore());
+    await client.addEndpoint(hub.open, { home: true, name: "h", clock: new ManualClock() }).first;
+    const workbench = new Workbench(client, { cwd: "/p", clock: new ManualClock() });
+    client.changed();
+
+    // the tabs and the list known, the store asked what it holds: nothing read while nothing is shown
+    await until(() => client.listed.size === tabs.length + 1 && !client.planner.busy, "the list read, the planner settled");
+    assert.equal(reads.length, 0, `nothing read ahead before the window shows something: ${JSON.stringify(reads)}`);
+
+    // the start opens its session (`--session`): its end, P0's page, is the first read
+    const opened = tabs[1] as SessionListItem;
+    await workbench.openSession("h", { id: opened.id, path: opened.path, cwd: opened.cwd }, "background");
+    await until(() => reads.length > 0, "the window's first read");
+    const first = reads[0];
+    assert.equal(first?.file, opened.path, `the first read is the opened session's: ${JSON.stringify(reads)}`);
+    assert.equal(first?.limit.entries, PAGES[0].entries, "P0's page");
+    assert.equal(first?.to, COUNT + 1, "to its end");
+    workbench.stop();
+    client.dispose();
+  });
 });

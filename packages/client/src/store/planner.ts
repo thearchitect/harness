@@ -18,7 +18,8 @@
 //   (client/files/), a piece at a time; one in flight for the window, only while P0–P3 have nothing in
 //   flight and nothing to send. An action on a file not yet whole makes its rest P0.
 // None of P1–P4 is sent while P0 has work. `ui.prefetch`: off — P0 only; tabs — up to P2 and P4; all —
-// up to P4 (and the lists read again once a minute). A file the planner holds nothing of is asked of the
+// up to P4 (and the lists read again once a minute); off, too, while the window shows nothing yet (its
+// start: the session it opens is read first). A file the planner holds nothing of is asked of the
 // store first. A read that fails, or a range its hub has none of, is left until the file's next ④.
 
 import type { JournalPage } from "#protocol/hub.ts";

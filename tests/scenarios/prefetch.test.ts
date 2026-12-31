@@ -105,6 +105,9 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   ).first;
   const clock = new ManualClock(Date.now());
   const workbench = new Workbench(client, { cwd: stand.project, clock });
+  // as a window's start shows something (nothing is read ahead before): the choice of a new
+  // session's folder, which starts no agent
+  workbench.openNewSession("local");
   // as a window's first draw does
   client.changed();
 
