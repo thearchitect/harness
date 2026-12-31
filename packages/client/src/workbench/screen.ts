@@ -225,18 +225,38 @@ export function tabsOf(client: ClientData, own: readonly TabRecord[]): Tab[] {
   });
 }
 
-/** The strip's rows of a hub's sessions: its tabs (of `tabs`, the window's) and the separators between their blocks. */
+/**
+ * The strip's rows of a hub's sessions: its tabs (of `tabs`, the window's), the separators between
+ * their blocks, and `+ new` at the end of the first block (before the first separator), where a new
+ * session goes; with no hub, `+ new` alone.
+ */
 export function sessionRowsOf(client: Pick<ClientData, "workspaces">, own: readonly TabRecord[], tabs: readonly Tab[], hub: string | undefined): SessionRow[] {
-  return hub === undefined
-    ? []
-    : placedOf(client, hub, own).flatMap((entry): SessionRow[] => {
-        if (entry.kind === "separator") {
-          return [entry];
-        } else {
-          const tab = tabs.find((candidate) => sameTab(candidate, entry.record));
-          return tab !== undefined ? [{ kind: "tab", tab }] : [];
-        }
-      });
+  const rows =
+    hub === undefined
+      ? []
+      : placedOf(client, hub, own).flatMap((entry): SessionRow[] => {
+          if (entry.kind === "separator") {
+            return [entry];
+          } else {
+            const tab = tabs.find((candidate) => sameTab(candidate, entry.record));
+            return tab !== undefined ? [{ kind: "tab", tab }] : [];
+          }
+        });
+  const first = rows.findIndex((row) => row.kind === "separator");
+  const end = first === -1 ? rows.length : first;
+  return [...rows.slice(0, end), { kind: "new" }, ...rows.slice(end)];
+}
+
+/**
+ * The session after (`forward`) or before `from` in the strip's rows, round: from a folder's choice
+ * (no session shown), the one after or before `+ new`; `+ new` itself is never one. None: no session.
+ */
+export function cycledTab(rows: readonly SessionRow[], from: Tab | undefined, forward: boolean): Tab | undefined {
+  const tabAt = from !== undefined ? rows.findIndex((row) => row.kind === "tab" && sameTab(row.tab, from)) : -1;
+  const at = tabAt !== -1 ? tabAt : rows.findIndex((row) => row.kind === "new");
+  const tabs = rows.flatMap((row, index) => (row.kind === "tab" ? [{ tab: row.tab, index }] : []));
+  const next = forward ? (tabs.find((entry) => entry.index > at) ?? tabs[0]) : (tabs.findLast((entry) => entry.index < at) ?? tabs.at(-1));
+  return next?.tab;
 }
 
 /** The tab of the session shown; undefined while a folder's choice is, or nothing yet. */

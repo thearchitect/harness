@@ -88,14 +88,16 @@ The same in the TUI and the app:
 - The strip on the left has three blocks, without titles: the hubs (this machine's first —
   `inprocess` in the window that holds it — then other machines' ones, `+ add` to pair a hub; one
   glyph each: `⊘` offline, `◆` a session waits for you, `●` something works), the chosen hub's
-  sessions (in blocks, `+ new` last) and the active session's items (`agent`, the session's own, first in its mode's color,
+  sessions (in blocks, `+ new` at the end of the first block) and the active session's items (`agent`, the session's own, first in its mode's color,
   fixed, then its tasks in one list that scrolls under it: live subagents, then live background
   processes, then the rest, the newest first within each; commands by name, subagents as
   `@name`). Choosing a hub shows its sessions and opens its last active one; new sessions start
   there and the panel's HUB and UPDATE act on it.
 - The sessions are in blocks, divided by a separator: a `─` row in the border's color that scrolls
   with the list and that nothing selects (`ctrl+↑`/`↓`, a click and the pointer pass it by). A
-  new session (`+ new`, `ctrl+n`) and one opened (`ctrl+o`) go to the end of the first block.
+  new session (`+ new`, `ctrl+n`) and one opened (`ctrl+o`) go to the end of the first block,
+  where `+ new` stands; `ctrl+↓`/`↑` from the choice of a new session's folder go to the session
+  after or before it.
   `ctrl+shift+↓`/`↑` move the session one place, a separator counting as one: down from the last
   of a block it goes first into the next, up from the first of a block last into the one above;
   down from the very last it makes a new block of its own (alone in the last block already:
@@ -252,7 +254,8 @@ editor); when the editor exits, the file's text is the draft — on the hub, so 
   window is not in front.
 - The strip's width changes by dragging its edge (`ui.panes`); tabs reorder by dragging (for
   every client of yours): dropped onto a session, it takes its place; onto a separator, it goes
-  first into the block below; onto `+ new`, below the list, it makes a new block at the end. Tabs
+  first into the block below; onto `+ new`, last into the first block, where a new session goes;
+  below the list, into the empty space under it, it makes a new block at the end. Tabs
   close with the middle button, and have a context menu (right
   click; a long press on touch): close, stop the run, copy the id. Items have one too (stop a
   task, copy the id); hovering a row shows its hub, directory and state.

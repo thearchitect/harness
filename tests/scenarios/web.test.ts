@@ -447,18 +447,26 @@ export const scenario = defineScenario({
         await rows.nth(1).click();
         await web.waitForScreen((screen) => screen.active === 1);
 
-        // dropped below the list (onto `+ new`): a block of its own at the end, for every client
+        // dropped below the list (the empty space under it): a block of its own at the end, for every
+        // client; `+ new` stays at the end of the first block, above the separator
         const kinds = (sessions: { kind: string }[]): string => sessions.map((row) => row.kind).join(" ");
+        const below = strip.getByLabel("below the sessions");
         assert.equal(titles.length, 2);
-        await rows.nth(0).dragTo(strip.getByRole("button", { name: "New session" }));
-        await web.waitForScreen((screen) => kinds(screen.sessions) === "tab separator tab" && screen.tabs[1]?.title === titles.at(-1));
-        await until(() => kinds(tui.screen().sessions) === "tab separator tab", "the TUI has the new block");
+        await rows.nth(0).dragTo(below);
+        await web.waitForScreen((screen) => kinds(screen.sessions) === "tab new separator tab" && screen.tabs[1]?.title === titles.at(-1));
+        await until(() => kinds(tui.screen().sessions) === "tab new separator tab", "the TUI has the new block");
+        // dropped onto `+ new`: last in the first block, where a new session goes; its block, emptied, goes
+        await rows.nth(1).dragTo(strip.getByRole("button", { name: "New session" }));
+        await web.waitForScreen((screen) => kinds(screen.sessions) === "tab tab new" && screen.tabs[1]?.title === titles.at(-1));
+        await until(() => kinds(tui.screen().sessions) === "tab tab new", "the TUI has the block gone");
+        // below the list again, then onto the separator: first in the block below it; the block above, emptied, goes
+        await rows.nth(0).dragTo(below);
+        await web.waitForScreen((screen) => kinds(screen.sessions) === "tab new separator tab" && screen.tabs[1]?.title === titles[0]);
         const separator = strip.getByLabel("separator");
         await separator.waitFor();
-        // dropped onto the separator: first in the block below it; the block above, emptied, goes
         await rows.nth(0).dragTo(separator);
-        await web.waitForScreen((screen) => kinds(screen.sessions) === "tab tab" && screen.tabs[1]?.title === titles.at(-1));
-        await until(() => kinds(tui.screen().sessions) === "tab tab", "the TUI has the block gone");
+        await web.waitForScreen((screen) => kinds(screen.sessions) === "tab tab new" && screen.tabs[1]?.title === titles[0]);
+        await until(() => kinds(tui.screen().sessions) === "tab tab new", "the TUI has the block gone");
 
         await rows.nth(0).click({ button: "right" });
         const menu = web.page.getByRole("menu");

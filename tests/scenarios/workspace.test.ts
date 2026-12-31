@@ -195,12 +195,18 @@ test("blocks of sessions: a new session moved and kept, a new block by key, movi
   const hub = first.client.home ?? "";
   const shared = (tui: TuiDriver) => tabsOfEntries(tui.client.workspaces.get(hub)?.entries ?? []).map((tab) => tab.sessionId);
   const names = new Map<string, string>();
-  /** The strip's rows of the hub's sessions, by name: a separator as `|`, a session not named here `new`. */
+  /** The strip's rows of the hub's sessions, by name: a separator as `|`, `+ new` as `+`, a session not named here `new`. */
   const order = (tui: TuiDriver): string =>
     tui
       .screen()
-      .sessions.map((row) => (row.kind === "separator" ? "|" : (names.get(row.tab.sessionId) ?? "new")))
+      .sessions.map((row) => (row.kind === "separator" ? "|" : row.kind === "new" ? "+" : (names.get(row.tab.sessionId) ?? "new")))
       .join(" ");
+  /** Whether the drawn strip has `+ new` right above a separator's rule. */
+  const newAboveRule = (text: string): boolean => {
+    const lines = text.split("\n");
+    const at = lines.findIndex((line) => line.startsWith("+ new"));
+    return at !== -1 && /^─{8,}/.test(lines[at + 1] ?? "");
+  };
   /** The strip's full-width rules: the two between its three blocks, and a separator's. */
   const rules = (text: string): number => text.split("\n").filter((line) => /^─{8,}/.test(line)).length;
   const show = async (tui: TuiDriver, name: string): Promise<void> => {
@@ -222,67 +228,68 @@ test("blocks of sessions: a new session moved and kept, a new block by key, movi
   const b = await first.workbench.newTab(hub, stand.project);
   assert.ok(b !== undefined);
   names.set(b.sessionId, "b");
-  assert.equal(order(first), "a b");
+  assert.equal(order(first), "a b +");
   assert.deepEqual(shared(first), [a.sessionId], "a new session: the window's own");
 
   // ctrl+shift+↓ on the very last: a block of its own; it joins the hub's sessions, its file written at once
   await first.press("\x1b[1;6B");
-  await first.waitForText(() => order(first) === "a | b");
+  await first.waitForText(() => order(first) === "a + | b");
   assert.deepEqual(shared(first), [a.sessionId, b.sessionId]);
   const file = first.workbench.tabs().find((tab) => tab.sessionId === b.sessionId)?.agent?.sessionFile;
   await until(() => file !== undefined && existsSync(file), "the moved session's file");
   await first.waitForText((text) => rules(text) === 3);
+  assert.ok(newAboveRule(first.text()), "`+ new` at the end of the first block, the separator's rule under it");
   assert.equal(first.screen().tabs[first.screen().active]?.sessionId, b.sessionId, "the separator is never the session shown");
   // down again, alone in the last block: nothing
   await first.act("tabs.moveDown");
-  assert.equal(order(first), "a | b");
+  assert.equal(order(first), "a + | b");
 
   // up: the end of the first block, its block emptied and gone; nothing else of its own, it is the window's again
   await first.act("tabs.moveUp");
-  await first.waitForText(() => order(first) === "a b" && rules(first.text()) === 2);
+  await first.waitForText(() => order(first) === "a b +" && rules(first.text()) === 2);
   assert.deepEqual(shared(first), [a.sessionId], "back where a new session is: the window's own");
   // up again: first, among the hub's
   await first.act("tabs.moveUp");
-  await first.waitForText(() => order(first) === "b a");
+  await first.waitForText(() => order(first) === "b a +");
   assert.deepEqual(shared(first), [b.sessionId, a.sessionId]);
   await first.act("tabs.moveUp");
-  assert.equal(order(first), "b a", "up from the very first: nothing, never round");
+  assert.equal(order(first), "b a +", "up from the very first: nothing, never round");
 
   // c: a new session, named: it joins at the end of the first block
   const c = await first.workbench.newTab(hub, stand.project);
   assert.ok(c !== undefined);
   names.set(c.sessionId, "c");
-  assert.equal(order(first), "b a c");
+  assert.equal(order(first), "b a c +");
   first.workbench.editSessionName("named c");
   await first.workbench.commitSessionName();
   await first.waitForText(() => shared(first).includes(c.sessionId));
-  assert.equal(order(first), "b a c");
+  assert.equal(order(first), "b a c +");
 
   // c down: a block of its own; a down across the separator: first in c's block; up again: last above it
   await first.act("tabs.moveDown");
-  await first.waitForText(() => order(first) === "b a | c");
+  await first.waitForText(() => order(first) === "b a + | c");
   await show(first, "a");
   await first.act("tabs.moveDown");
-  await first.waitForText(() => order(first) === "b | a c");
+  await first.waitForText(() => order(first) === "b + | a c");
   await first.act("tabs.moveUp");
-  await first.waitForText(() => order(first) === "b a | c");
+  await first.waitForText(() => order(first) === "b a + | c");
   // c up out of its block: the block emptied goes; named, it stays the hub's at the end of the first block
   await show(first, "c");
   await first.act("tabs.moveUp");
-  await first.waitForText(() => order(first) === "b a c");
+  await first.waitForText(() => order(first) === "b a c +");
   assert.deepEqual(shared(first), [b.sessionId, a.sessionId, c.sessionId]);
   assert.ok(
     first.client.workspaces.get(hub)?.entries.every((entry) => entry.kind === "session"),
     "no separator left",
   );
   await first.act("tabs.moveDown");
-  await first.waitForText(() => order(first) === "b a | c");
+  await first.waitForText(() => order(first) === "b a + | c");
 
   // after a restart: the moved b and the named c are there, the same sessions, in their blocks
   first.stop();
   await closeAgents(stand);
   const second = await start();
-  await second.waitForText(() => order(second) === "b a | c");
+  await second.waitForText(() => order(second) === "b a + | c");
   for (const name of ["b", "c"]) {
     await show(second, name);
     await second.waitForText(() => second.workbench.activeTab()?.agent !== undefined);

@@ -30,7 +30,7 @@ function exhibit(name: string) {
       body: (
         <View>
           <HubsStrip hubs={[{ name: "default", label: "inprocess", glyph: "" }]} chosen="default" onChoose={() => undefined} onAdd={() => undefined} />
-          <TabsStrip rows={[]} active={-1} placing onGoto={() => undefined} onNew={() => undefined} />
+          <TabsStrip rows={[{ kind: "new" }]} active={-1} placing onGoto={() => undefined} onNew={() => undefined} />
         </View>
       ),
     };

@@ -57,8 +57,8 @@ async function withhold(page: Page, op: string): Promise<void> {
 /** What the page publishes of its workbench (App.tsx, `window.__harnessScreen`). */
 export type WebScreen = {
   tabs: { title: string; glyph: string; node: string }[];
-  /** The strip's rows of the hub's sessions (Screen.sessions): a tab by its title, a separator. */
-  sessions: ({ kind: "tab"; title: string } | { kind: "separator" })[];
+  /** The strip's rows of the hub's sessions (Screen.sessions): a tab by its title, a separator, `+ new`. */
+  sessions: ({ kind: "tab"; title: string } | { kind: "separator" } | { kind: "new" })[];
   active: number;
   items: { label: string; glyph: string; kind: string }[];
   editor: string;

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { AgentSummary } from "#protocol/hub.ts";
+import type { AgentSummary, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import type { CommandTask, SubagentTask, Task, TaskState } from "#protocol/tasks.ts";
-import { glyphOf, runningLabel, stripOrder, taskGlyph, taskOwner } from "./screen.ts";
+import { cycledTab, glyphOf, placedOf, runningLabel, sessionRowsOf, stripOrder, taskGlyph, taskOwner, type Placed } from "./screen.ts";
+import { droppedRows, type SessionRow, type Tab, type TabRecord } from "./workbench.ts";
 
 describe("the run going on, over the field", () => {
   test("named by the mode it runs in, without a hint", () => {
@@ -98,5 +99,109 @@ describe("the session's tasks in the strip", () => {
     assert.equal(taskGlyph(subagent("review", 1, "running"), undefined), "●");
     assert.equal(taskGlyph(command("server", 1, "failed", undefined), undefined), "✗");
     assert.equal(taskGlyph(command("server", 1, "stopped", undefined), undefined), " ");
+  });
+});
+
+/** A hub's entries by names: a session by its id, `|` a separator (`s1`, `s2`, … in order). */
+function entriesOf(spec: string): WorkspaceEntry[] {
+  let separators = 0;
+  return spec
+    .split(" ")
+    .filter((name) => name !== "")
+    .map((name): WorkspaceEntry => {
+      if (name === "|") {
+        separators += 1;
+        return { kind: "separator", id: `s${separators}` };
+      } else {
+        return { kind: "session", sessionId: name, sessionFile: `/${name}.jsonl`, cwd: "/" };
+      }
+    });
+}
+
+function clientOf(spec: string): { workspaces: ReadonlyMap<string, WorkspaceData> } {
+  return { workspaces: new Map([["hub", { revision: 1, entries: entriesOf(spec), editing: [] }]]) };
+}
+
+function recordOf(sessionId: string): TabRecord {
+  return { hub: "hub", sessionId, cwd: "/" };
+}
+
+/** The window's tabs of the named sessions. */
+function tabsNamed(names: string[]): Tab[] {
+  return names.map((sessionId, index) => ({ ...recordOf(sessionId), agent: undefined, glyph: " ", title: sessionId, mode: "plan", unavailable: undefined, index, draft: false }));
+}
+
+/** The rows by names: a session by its id, `|` a separator, `+` the row `+ new`. */
+function rowNames(rows: readonly (SessionRow | Placed)[]): string {
+  return rows
+    .map((row) => {
+      switch (row.kind) {
+        case "tab":
+          return "tab" in row ? row.tab.sessionId : row.record.sessionId;
+        case "separator":
+          return "|";
+        case "new":
+          return "+";
+        default:
+          throw new Error(`unknown row: ${JSON.stringify(row satisfies never)}`);
+      }
+    })
+    .join(" ");
+}
+
+describe("`+ new` in the strip's sessions", () => {
+  const tabs = tabsNamed(["a", "b", "c", "d", "own"]);
+
+  test("at the end of the first block, before the first separator; one block: last; no hub: alone", () => {
+    assert.equal(rowNames(sessionRowsOf(clientOf("a b"), [], tabs, "hub")), "a b +");
+    assert.equal(rowNames(sessionRowsOf(clientOf("a b | c | d"), [], tabs, "hub")), "a b + | c | d");
+    assert.equal(rowNames(sessionRowsOf(clientOf(""), [], tabs, "hub")), "+");
+    assert.equal(rowNames(sessionRowsOf(clientOf("a"), [], tabs, undefined)), "+");
+  });
+
+  test("the window's own sessions, placed at the end of the first block, come before it", () => {
+    assert.equal(rowNames(sessionRowsOf(clientOf("a | c"), [recordOf("own")], tabs, "hub")), "a own + | c");
+  });
+
+  test("the next and previous session go by the rows round, from a folder's choice from `+ new`; `+ new` is never one", () => {
+    const rows = sessionRowsOf(clientOf("a b | c d"), [], tabs, "hub");
+    const [a, b, c, d] = tabs;
+    const next = (from: Tab | undefined): string | undefined => cycledTab(rows, from, true)?.sessionId;
+    const prev = (from: Tab | undefined): string | undefined => cycledTab(rows, from, false)?.sessionId;
+    assert.deepEqual([next(undefined), prev(undefined)], ["c", "b"], "from the choice: the rows after and before `+ new`");
+    assert.deepEqual([next(a), next(b), next(c), next(d)], ["b", "c", "d", "a"]);
+    assert.deepEqual([prev(a), prev(b), prev(c), prev(d)], ["d", "a", "b", "c"]);
+    // one block: from the choice, the first and the last, as before
+    const one = sessionRowsOf(clientOf("a b"), [], tabs, "hub");
+    assert.deepEqual([cycledTab(one, undefined, true)?.sessionId, cycledTab(one, undefined, false)?.sessionId], ["a", "b"]);
+    assert.equal(cycledTab(sessionRowsOf(clientOf(""), [], tabs, "hub"), undefined, true), undefined, "no session");
+  });
+});
+
+describe("a session dropped in the strip", () => {
+  const placed = (spec: string, own: string[] = []): Placed[] => placedOf(clientOf(spec), "hub", own.map(recordOf));
+  const dropped = (spec: string, name: string, target: Parameters<typeof droppedRows>[2], own: string[] = []): string | undefined => {
+    const result = droppedRows(placed(spec, own), recordOf(name), target, "made");
+    return result === undefined ? undefined : `${rowNames(result.rows)}${result.made !== undefined ? ` (${result.made})` : ""}`;
+  };
+
+  test("onto `+ new`: last in the first block, where a new session goes; its block emptied keeps its separator for the workspace to drop", () => {
+    assert.equal(dropped("a b | c d", "d", { kind: "new" }), "a b d | c");
+    assert.equal(dropped("a b | c d", "a", { kind: "new" }), "b a | c d");
+    assert.equal(dropped("a b | c", "c", { kind: "new" }), "a b c |");
+    assert.equal(dropped("a b", "a", { kind: "new" }), "b a", "one block: last");
+    assert.equal(dropped("a | c", "c", { kind: "new" }, ["own"]), "a own c |", "after the window's own: where a new one goes");
+  });
+
+  test("below the list: a block of its own at the end, its separator made", () => {
+    assert.equal(dropped("a b | c", "a", { kind: "end" }), "b | c | a (made)");
+  });
+
+  test("onto a separator: first in the block below; onto a session: in its place; nowhere new: nothing", () => {
+    assert.equal(dropped("a b | c", "a", { kind: "separator", id: "s1" }), "b | a c");
+    assert.equal(dropped("a b | c", "c", { kind: "tab", tab: recordOf("a") }), "c a b |");
+    assert.equal(dropped("a b | c", "a", { kind: "separator", id: "gone" }), undefined);
+    assert.equal(dropped("a b | c", "a", { kind: "tab", tab: recordOf("a") }), undefined);
+    assert.equal(dropped("a b | c", "x", { kind: "new" }), undefined, "no such tab");
   });
 });

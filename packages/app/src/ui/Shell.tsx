@@ -32,7 +32,7 @@ function Strip({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
   return (
     <View style={{ flex: 1 }}>
       <HubsStrip hubs={screen.hubs} chosen={screen.hub} onChoose={(hub) => void workbench.chooseHub(hub)} onAdd={() => workbench.pairHub()} />
-      <Scrollable style={[rule, { flex: 2 }]}>
+      <Scrollable style={[rule, { flex: 2 }]} contentContainerStyle={{ flexGrow: 1 }}>
         <Tabs screen={screen} workbench={workbench} onMenu={onMenu} />
       </Scrollable>
       <View style={[rule, { flex: 1 }]}>{screen.newSession === undefined ? <Items screen={screen} workbench={workbench} onMenu={onMenu} /> : null}</View>
@@ -106,8 +106,8 @@ function Tabs({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbe
   );
 }
 
-/** Where a session's row is dropped: onto a session's (its index among the tabs), onto a separator, or below the list (`+ new`). */
-export type StripDrop = { kind: "tab"; index: number } | { kind: "separator"; id: string } | { kind: "end" };
+/** Where a session's row is dropped: onto a session's (its index among the tabs), onto a separator, onto `+ new`, or below the list. */
+export type StripDrop = { kind: "tab"; index: number } | { kind: "separator"; id: string } | { kind: "new" } | { kind: "end" };
 
 /** A context menu: where the pointer (or the long press) was, the row's actions. */
 export type Menu = { x: number; y: number; items: { label: string; run: () => void }[] };
@@ -137,8 +137,10 @@ function MenuView({ menu, onClose }: { menu: Menu; onClose: () => void }) {
 
 /**
  * The sessions block: one row per open session of the chosen hub, the glyph first, their blocks
- * divided by separators (a rule in the border's color that nothing selects); `+ new` last. Indexes
- * are the sessions' among the tabs (the rows' tabs in order).
+ * divided by separators (a rule in the border's color that nothing selects); `+ new` at the end of
+ * the first block, where a new session goes; under the rows, the empty space down to the block's
+ * bottom (a session dropped there makes a block of its own at the end). Indexes are the sessions'
+ * among the tabs (the rows' tabs in order).
  */
 export function TabsStrip({
   rows,
@@ -165,44 +167,63 @@ export function TabsStrip({
   useListKeys(ref, focusMessage);
   const tabs = rows.flatMap((row) => (row.kind === "tab" ? [row.tab] : []));
   return (
-    <View ref={ref} accessibilityRole="tablist" accessibilityLabel="sessions" style={{ paddingVertical: 4 }}>
+    <View ref={ref} accessibilityRole="tablist" accessibilityLabel="sessions" style={{ paddingVertical: 4, flexGrow: 1 }}>
       {rows.map((row) => {
-        if (row.kind === "separator") {
-          return <SeparatorRow key={`separator/${row.id}`} {...(onDrop !== undefined ? { onDrop: (from: number) => onDrop(from, row) } : {})} />;
-        } else {
-          const tab = row.tab;
-          const index = tabs.indexOf(tab);
-          return (
-          <View key={`${tab.hub}/${tab.sessionId}`}>
-            <ListRow
-              label={`${tab.title}${tab.unavailable !== undefined ? ` (${tab.unavailable})` : ""}`}
-              selected={index === active}
-              // a click opens it; the keyboard stays where it was (never in the strip by the mouse)
-              onPress={() => {
-                onGoto(index);
-                focusMessage();
-              }}
-              events={{
-                title: `${tab.hub}:${tab.cwd}${tab.unavailable !== undefined ? ` — ${tab.unavailable}` : ""}`,
-                ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(index, x, y) } : {}),
-                ...(onClose !== undefined ? { onMiddleClick: () => onClose(index) } : {}),
-                ...(onDrop !== undefined ? { drag: { index, onDrop: (from: number) => onDrop(from, { kind: "tab", index }) } } : {}),
-              }}
-            >
-              <GlyphMark glyph={tab.glyph} />
-              <FlexCell style={{ color: MODE_COLOR_HEX[tab.mode] }}>{tab.title}</FlexCell>
-            </ListRow>
-          </View>
-          );
+        switch (row.kind) {
+          case "separator":
+            return <SeparatorRow key={`separator/${row.id}`} {...(onDrop !== undefined ? { onDrop: (from: number) => onDrop(from, row) } : {})} />;
+          case "new":
+            return (
+              <ListRow key="new" label="New session" selected={placing} onPress={onNew} {...(onDrop !== undefined ? { events: { drag: { onDrop: (from: number) => onDrop(from, { kind: "new" }) } } } : {})}>
+                <T color={placing ? "accent" : "muted"} lines={1}>
+                  {placing ? "› new session" : "+ new"}
+                </T>
+              </ListRow>
+            );
+          case "tab": {
+            const tab = row.tab;
+            const index = tabs.indexOf(tab);
+            return (
+              <View key={`${tab.hub}/${tab.sessionId}`}>
+                <ListRow
+                  label={`${tab.title}${tab.unavailable !== undefined ? ` (${tab.unavailable})` : ""}`}
+                  selected={index === active}
+                  // a click opens it; the keyboard stays where it was (never in the strip by the mouse)
+                  onPress={() => {
+                    onGoto(index);
+                    focusMessage();
+                  }}
+                  events={{
+                    title: `${tab.hub}:${tab.cwd}${tab.unavailable !== undefined ? ` — ${tab.unavailable}` : ""}`,
+                    ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(index, x, y) } : {}),
+                    ...(onClose !== undefined ? { onMiddleClick: () => onClose(index) } : {}),
+                    ...(onDrop !== undefined ? { drag: { index, onDrop: (from: number) => onDrop(from, { kind: "tab", index }) } } : {}),
+                  }}
+                >
+                  <GlyphMark glyph={tab.glyph} />
+                  <FlexCell style={{ color: MODE_COLOR_HEX[tab.mode] }}>{tab.title}</FlexCell>
+                </ListRow>
+              </View>
+            );
+          }
+          default:
+            throw new Error(`unknown session row: ${JSON.stringify(row satisfies never)}`);
         }
       })}
-      <ListRow label="New session" selected={placing} onPress={onNew} {...(onDrop !== undefined ? { events: { drag: { onDrop: (from: number) => onDrop(from, { kind: "end" }) } } } : {})}>
-        <T color={placing ? "accent" : "muted"} lines={1}>
-          {placing ? "› new session" : "+ new"}
-        </T>
-      </ListRow>
+      <BelowRows {...(onDrop !== undefined ? { onDrop: (from: number) => onDrop(from, { kind: "end" }) } : {})} />
     </View>
   );
+}
+
+/**
+ * The empty space under the sessions' rows, down to the block's bottom (a row's height at least):
+ * a session dropped there makes a block of its own at the end. Its own target, not the list's: a
+ * drop on a row bubbles up through the list.
+ */
+function BelowRows({ onDrop }: { onDrop?: (from: number) => void }) {
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  useRowEvents(ref, onDrop !== undefined ? { drag: { onDrop } } : {});
+  return <View ref={ref} accessibilityRole="none" accessibilityLabel="below the sessions" style={{ flexGrow: 1, minHeight: 22 }} />;
 }
 
 /** A separator between two blocks of sessions: a rule in the border's color, a row's height; nothing selects it, a session dropped onto it goes first in the block below. */

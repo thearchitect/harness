@@ -66,7 +66,9 @@ import {
   searchStart,
   shownHubOf,
   shownTask,
+  cycledTab,
   placedOf,
+  sessionRowsOf,
   tabsOf,
   taskOwner,
   wantedAgents,
@@ -445,11 +447,18 @@ function tabRef(record: TabRecord): TabRef {
 /** What names a tab: its session on its hub. */
 export type TabKey = { hub: string; sessionId: string };
 
-/** A row of a hub's sessions in the strip: a tab, or a separator between two blocks (a row nothing selects). */
-export type SessionRow = { kind: "tab"; tab: Tab } | { kind: "separator"; id: string };
+/**
+ * A row of a hub's sessions in the strip: a tab, a separator between two blocks (a row nothing
+ * selects), or `+ new` at the end of the first block, where a new session goes.
+ */
+export type SessionRow = { kind: "tab"; tab: Tab } | { kind: "separator"; id: string } | { kind: "new" };
 
-/** Where a tab is dropped in the strip: onto a session (its place), onto a separator (first in the block below), below the list (a new block at the end). */
-export type DropTarget = { kind: "tab"; tab: TabKey } | { kind: "separator"; id: string } | { kind: "end" };
+/**
+ * Where a tab is dropped in the strip: onto a session (its place), onto a separator (first in the
+ * block below), onto `+ new` (the end of the first block, where a new session goes), below the list
+ * (a new block at the end).
+ */
+export type DropTarget = { kind: "tab"; tab: TabKey } | { kind: "separator"; id: string } | { kind: "new" } | { kind: "end" };
 
 /** A new separator's id: random, as the client's other ids. */
 function separatorId(): string {
@@ -2920,10 +2929,8 @@ export class Workbench {
       switch (action) {
         case "tabs.next":
         case "tabs.prev": {
-          const tabs = this.hubTabs();
-          const at = tabs.findIndex((candidate) => tab !== undefined && sameTab(candidate, tab));
-          // from a folder's choice (no session shown): the first or the last of the hub's
-          const target = at === -1 ? (action === "tabs.next" ? tabs[0] : tabs.at(-1)) : tabs[(at + (action === "tabs.next" ? 1 : tabs.length - 1)) % tabs.length];
+          const rows = sessionRowsOf(this.client, this.drafts, this.hubTabs(), this.hub());
+          const target = cycledTab(rows, tab, action === "tabs.next");
           if (target !== undefined) {
             await this.gotoTab(target.index);
           } else {
@@ -4126,44 +4133,18 @@ export class Workbench {
 
   /**
    * A tab dropped in the strip (the web's and the app's drag): onto a session, in its place; onto a
-   * separator, first in the block below it; below the list, a new block at the end.
+   * separator, first in the block below it; onto `+ new`, last in the first block; below the list, a
+   * new block at the end.
    */
   async dropTab(key: TabKey, target: DropTarget): Promise<void> {
     const tab = this.tabs().find((candidate) => sameTab(candidate, key));
-    const rows = tab !== undefined ? placedOf(this.client, tab.hub, this.drafts) : [];
-    const at = rows.findIndex((row) => row.kind === "tab" && sameTab(row.record, key));
-    const dropped = rows[at];
-    const rest = rows.filter((_row, index) => index !== at);
-    if (tab === undefined || dropped === undefined) {
+    const dropped = tab !== undefined ? droppedRows(placedOf(this.client, tab.hub, this.drafts), key, target, separatorId()) : undefined;
+    if (tab === undefined) {
       return; // no such tab (closed meanwhile)
+    } else if (dropped === undefined) {
+      return; // nowhere new: onto itself, a session of another hub, a separator gone meanwhile
     } else {
-      switch (target.kind) {
-        case "tab": {
-          const to = rows.findIndex((row) => row.kind === "tab" && sameTab(row.record, target.tab));
-          if (to === -1 || to === at) {
-            // onto itself, or a session of another hub
-          } else {
-            this.placeTab(tab, movedRow(rows, at, to));
-          }
-          break;
-        }
-        case "separator": {
-          const below = rest.findIndex((row) => row.kind === "separator" && row.id === target.id);
-          if (below === -1) {
-            // a separator gone meanwhile
-          } else {
-            this.placeTab(tab, [...rest.slice(0, below + 1), dropped, ...rest.slice(below + 1)]);
-          }
-          break;
-        }
-        case "end": {
-          const made = separatorId();
-          this.placeTab(tab, [...rest, { kind: "separator", id: made }, dropped], made);
-          break;
-        }
-        default:
-          throw new Error(`unknown drop target: ${JSON.stringify(target satisfies never)}`);
-      }
+      this.placeTab(tab, dropped.rows, dropped.made);
     }
   }
 
@@ -4214,6 +4195,42 @@ export class Workbench {
   private isNew(tab: Tab): boolean {
     const loaded = tab.agent !== undefined && this.client.full.has(agentKey(tab.hub, tab.agent.id));
     return (tab.draft || loaded) && !this.marked(tab) && this.draftText(tab) === "";
+  }
+}
+
+/**
+ * A hub's rows with the tab `key` dropped onto `target`, and the separator made for it (`made`, used
+ * only below the list); undefined when it goes nowhere: no such tab, onto itself, onto a session of
+ * another hub, onto a separator gone meanwhile. An emptied block's separator stays here: the
+ * workspace's normalisation takes it away.
+ */
+export function droppedRows(rows: readonly Placed[], key: TabKey, target: DropTarget, made: string): { rows: Placed[]; made?: string } | undefined {
+  const at = rows.findIndex((row) => row.kind === "tab" && sameTab(row.record, key));
+  const dropped = rows[at];
+  const rest = rows.filter((_row, index) => index !== at);
+  if (dropped === undefined) {
+    return undefined; // no such tab
+  } else {
+    switch (target.kind) {
+      case "tab": {
+        const to = rows.findIndex((row) => row.kind === "tab" && sameTab(row.record, target.tab));
+        return to === -1 || to === at ? undefined : { rows: movedRow(rows, at, to) };
+      }
+      case "separator": {
+        const below = rest.findIndex((row) => row.kind === "separator" && row.id === target.id);
+        return below === -1 ? undefined : { rows: [...rest.slice(0, below + 1), dropped, ...rest.slice(below + 1)] };
+      }
+      case "new": {
+        // where a new session goes: before the first separator, or last when there is none
+        const first = rest.findIndex((row) => row.kind === "separator");
+        const end = first === -1 ? rest.length : first;
+        return { rows: [...rest.slice(0, end), dropped, ...rest.slice(end)] };
+      }
+      case "end":
+        return { rows: [...rest, { kind: "separator", id: made }, dropped], made };
+      default:
+        throw new Error(`unknown drop target: ${JSON.stringify(target satisfies never)}`);
+    }
   }
 }
 

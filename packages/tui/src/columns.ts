@@ -1,7 +1,7 @@
 // The strip on the left of the workbench, in three blocks under one another, divided by rules and
 // with no titles: the hubs (as tall as their rows, `+ add` last), the chosen hub's sessions (two
-// thirds of the rest, `+ new` last; their blocks divided by a separator, a `─` row in the border's
-// color that nothing selects) and the active session's items (a third: `agent`, the session's own, first, then
+// thirds of the rest, `+ new` at the end of the first block, where a new session goes; their blocks
+// divided by a separator, a `─` row in the border's color that nothing selects) and the active session's items (a third: `agent`, the session's own, first, then
 // its tasks and subagents). One glyph, then the name; the active row on the selection background;
 // a session's mode in its name's color.
 //
@@ -70,7 +70,7 @@ export type StripContent = {
   hubs: HubRow[];
   hub: string | undefined;
   tabs: Tab[];
-  /** The rows of the hub's sessions: its tabs and the separators between their blocks (Screen.sessions). */
+  /** The rows of the hub's sessions: its tabs, the separators between their blocks and `+ new` (Screen.sessions). */
   sessions: SessionRow[];
   /** The active tab among `tabs` (-1: none, a new session is being placed). */
   active: number;
@@ -85,7 +85,7 @@ type Block = "hubs" | "sessions" | "items";
 /** A block's window: its first row shown and the farthest one it may be, and what was marked then. */
 type Shown = { top: number; max: number; marked: string | undefined };
 
-const EMPTY: StripContent = { hubs: [], hub: undefined, tabs: [], sessions: [], active: -1, newSession: false, items: [], selected: "session", mode: "plan" };
+const EMPTY: StripContent = { hubs: [], hub: undefined, tabs: [], sessions: [{ kind: "new" }], active: -1, newSession: false, items: [], selected: "session", mode: "plan" };
 
 /** A row's identity, kept across refreshes (the pointer's and the wheel's). */
 function rowKey(row: StripRow): string {
@@ -139,7 +139,7 @@ export class SideStrip implements Component {
     const content = this.content;
     return {
       hubs: [...content.hubs.map((hub): StripRow => ({ kind: "hub", hub })), { kind: "add" }],
-      sessions: [...content.sessions, { kind: "new" }],
+      sessions: content.sessions,
       items: content.newSession ? [] : content.items.map((item): StripRow => ({ kind: "item", item })),
     };
   }
