@@ -29,6 +29,16 @@ test("a span of time reads the same whatever its digits, its row's styles as wid
   assert.deepEqual(await snapshotOf("\u001b[2mTook 12.3s\u001b[0m"), await snapshotOf("\u001b[2mTook 0.4s\u001b[0m"));
 });
 
+test("a value of a changing width keeps the columns after the gap that follows it: the panel beside magic-context's status", async () => {
+  const row = async (value: string): Promise<GridSnapshot> => snapshotOf(`mc: ${value} · idle${" ".repeat(24 - value.length)}┃  esc close`);
+  const short = await row("11K (5%)");
+  assert.equal(short.rows[0]?.trimEnd(), `mc: 00K (00%) · idle${" ".repeat(15)}┃  esc close`);
+  assert.equal(short.rows[0]?.indexOf("┃"), "mc:  · idle".length + 24, "the column of the plain row");
+  assert.deepEqual(await row("9.8K (12%)"), short);
+  assert.deepEqual(await row("10.2K (12%)"), short);
+  assert.deepEqual(await snapshotOf("mc: 10.2K (12%)"), await snapshotOf("mc: 11K (5%)"), "a value at the row's end: as wide as the screen");
+});
+
 test("a run's time cut short by a narrow column reads the same whatever its digits", async () => {
   assert.deepEqual(await snapshotOf("│ Took 0│ next"), await snapshotOf("│ Took 1│ next"));
   assert.deepEqual(await snapshotOf("\u001b[2mTook 0\u001b[0m│"), await snapshotOf("\u001b[2mTook 1\u001b[0m│"));

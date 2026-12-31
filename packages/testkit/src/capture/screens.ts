@@ -88,9 +88,10 @@ function normalizeCells(cells: Cell[][]): Cell[][] {
 /**
  * A row with its values of a changing form (`compared` placeholders) in one form: the cells of such
  * a value give way to its placeholder's, each in the style of the value's first cell, so the row's
- * text and its style runs compare whatever the value's width. The row keeps its width: a placeholder
- * narrower than its value (`12.3s` as `0.0s`) leaves cells at its end, in the style of its last cell,
- * as a wider one takes them.
+ * text and its style runs compare whatever the value's width. The row keeps its columns: the
+ * difference is made up in the first gap after the value (comparedCells), else at the row's end — a
+ * placeholder narrower than its value (`12.3s` as `0.0s`) leaves cells there, in the style of the
+ * row's last cell, as a wider one takes them.
  */
 function comparedRow(row: Cell[]): Cell[] {
   const compared = comparedCells(row);
@@ -104,7 +105,14 @@ function comparedRow(row: Cell[]): Cell[] {
   }
 }
 
-/** The row's cells with each value of a changing form as its placeholder's cells. */
+/**
+ * The row's cells with each value of a changing form as its placeholder's cells. What the placeholder
+ * is narrower or wider than its value is made up in the first gap after it (two blank cells or more of
+ * one style: the space before the next column), so what stands after the gap keeps its column whatever
+ * the value's width (the panel beside magic-context's `mc: 9.8K (12%)` or `mc: 11K (5%)`). A gap too
+ * short to give the cells back, or none, passes the difference on: to the next gap, at last to the
+ * row's end (comparedRow).
+ */
 function comparedCells(row: Cell[]): Cell[] {
   return VOLATILE.reduce((current, [pattern, , compared]) => {
     if (compared === undefined) {
@@ -116,17 +124,45 @@ function comparedCells(row: Cell[]): Cell[] {
       const cellAt = (offset: number): number => starts.findLastIndex((start) => start <= offset);
       const next: Cell[] = [];
       let from = 0;
+      let owed = 0; // cells the placeholders took (positive) or left (negative), not yet made up in a gap
       for (const match of texts.join("").matchAll(new RegExp(pattern.source, pattern.flags))) {
         const first = cellAt(match.index);
         const end = cellAt(match.index + match[0].length - 1) + 1;
         const style = current[first] as Cell;
-        next.push(...current.slice(from, first), ...[...compared(match[0])].map((chars) => ({ ...style, chars, width: 1 })));
+        const placeholder = [...compared(match[0])].map((chars) => ({ ...style, chars, width: 1 }));
+        const between = madeUp(current.slice(from, first), owed);
+        next.push(...between.cells, ...placeholder);
+        owed = between.owed + placeholder.length - (end - first);
         from = end;
       }
-      next.push(...current.slice(from));
+      next.push(...madeUp(current.slice(from), owed).cells);
       return next;
     }
   }, row);
+}
+
+/** The cells with `owed` cells taken from (positive) or given to (negative) their first gap that can; `owed` what is left. */
+function madeUp(cells: Cell[], owed: number): { cells: Cell[]; owed: number } {
+  if (owed === 0) {
+    return { cells, owed };
+  } else {
+    const blank = (cell: Cell | undefined): boolean => cell !== undefined && cell.width === 1 && (cell.chars === " " || cell.chars === "");
+    const styled = (cell: Cell): string => [cell.fg, cell.bg, cell.bold, cell.dim, cell.italic, cell.underline, cell.inverse, cell.strikethrough].join("/");
+    for (let start = 0; start < cells.length; ) {
+      let end = start;
+      while (blank(cells[end]) && styled(cells[end] as Cell) === styled(cells[start] as Cell)) {
+        end += 1;
+      }
+      if (end - start >= Math.max(2, owed + 1)) {
+        const gap = cells[start] as Cell;
+        const kept = owed > 0 ? cells.slice(start + owed, end) : [...cells.slice(start, end), ...Array.from({ length: -owed }, () => gap)];
+        return { cells: [...cells.slice(0, start), ...kept, ...cells.slice(end)], owed: 0 };
+      } else {
+        start = Math.max(end, start + 1); // no gap here that can make it up
+      }
+    }
+    return { cells, owed };
+  }
 }
 
 /** A TUI screen as compared: each row's normalized text and its style runs (`style*count`). */
