@@ -219,7 +219,9 @@ export function tabsOf(client: ClientData, own: readonly TabRecord[]): Tab[] {
       agent,
       glyph: childWaits ? "◆" : glyphOf(agent?.summary, record.seen, unavailable),
       title: tabTitle(client, record, agent),
-      mode: agent?.summary.mode ?? "plan",
+      // a followed agent's mode as its model has it (its `agent` row's, of the same stream; its snapshot
+      // here); else its summary's
+      mode: (agent !== undefined && client.followed(record.hub, agent.id) ? client.full.get(agentKey(record.hub, agent.id))?.state.mode : undefined) ?? agent?.summary.mode ?? "plan",
       unavailable,
       index,
       draft: mine,

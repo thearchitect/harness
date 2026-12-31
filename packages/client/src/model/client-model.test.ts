@@ -12,6 +12,7 @@ import { ManualClock } from "#protocol/clock.ts";
 import { HubConnection, RequestError } from "../connection.ts";
 import { ClientModel, RECONNECT_MS } from "./client-model.ts";
 import { memoryStore } from "#testkit/store.ts";
+import { tabsOf } from "../workbench/screen.ts";
 
 type Sent = { k: string; id?: string; op?: string; args?: unknown; agent?: string; rec?: { type: string; id?: string } };
 
@@ -292,6 +293,52 @@ describe("following an agent", () => {
     hub.chunk({ k: "res", id: attach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: snapshot() } });
     await following;
     assert.equal(hub.pending((frame) => frame.k === "req" && frame.op === "agent_attach"), 0, "no summary attach after the full one");
+  });
+
+  test("an unfollow whose source's last drawing makes the window follow the agent again: the summary attach goes first, the new follow keeps its own source", async () => {
+    const { hub, client } = await connected();
+    const attach = (frame: Sent): boolean => frame.k === "req" && frame.op === "agent_attach";
+    // a written journal: the source draws from the store (synchronous here) as it lets its window go
+    const written: SnapshotData = { ...snapshot(), journal: { file: "/p/s.jsonl", generation: "g", count: 1 } };
+    const following = client.follow("h", "a1");
+    const first = await hub.sent(attach);
+    hub.chunk({ k: "res", id: first.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: written } });
+    await following;
+
+    // the window's reaction (wantedAgents): the agent of the tab shown followed again whenever it is not
+    let again: Promise<unknown> | undefined;
+    client.onChange(() => {
+      if (!client.followed("h", "a1")) {
+        again = client.follow("h", "a1");
+      } else {
+        // followed: nothing to do
+      }
+    });
+    const unfollowing = client.unfollow("h", "a1");
+    assert.equal(hub.pending(attach), 2, "the summary attach and the new follow's, both sent as the unfollow began");
+    const summaryAttach = await hub.sent(attach);
+    const fullAttach = await hub.sent(attach);
+    assert.deepEqual([summaryAttach, fullAttach].map((frame) => (frame.args as { level: string }).level), ["summary", "full"], "the follow after the unfollow: the hub ends with the full stream");
+    hub.chunk({ k: "res", id: summaryAttach.id ?? "", ok: true, data: { agent: { id: "a1" } } });
+    await unfollowing;
+    hub.chunk({ k: "res", id: fullAttach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: written } });
+    await again;
+
+    const model = client.full.get("h/a1");
+    assert.ok(model !== undefined, "followed again");
+    assert.ok(client.sourceOf(model) !== undefined, "the new follow's source kept: its window is drawn from the store");
+  });
+
+  test("a followed agent's tab takes its mode from the model; one not followed from its summary", async () => {
+    const { hub, client } = await connected();
+    const own = [{ hub: "h", sessionId: "s", cwd: "/p" }];
+    assert.equal(tabsOf(client, own)[0]?.mode, "plan", "not followed: the summary's");
+    const following = client.follow("h", "a1");
+    const attach = await hub.sent((frame) => frame.k === "req" && frame.op === "agent_attach");
+    hub.chunk({ k: "res", id: attach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: { ...snapshot(), state: { ...initialHarnessState(), mode: "build" } } } });
+    await following;
+    assert.equal(client.summary("h", "a1")?.mode, "plan", "the summary not yet told of the BUILD run");
+    assert.equal(tabsOf(client, own)[0]?.mode, "build", "followed: the model's, as the agent row of the same window");
   });
 
   test("a summary made from an earlier record does not replace a newer one", async () => {

@@ -785,12 +785,17 @@ export class ClientModel {
   async unfollow(node: string, agentId: string): Promise<void> {
     const key = agentKey(node, agentId);
     const model = this.full.get(key);
+    const source = this.sources.get(key);
     this.full.delete(key);
-    this.sources.get(key)?.stop();
     this.sources.delete(key);
     this.windowsShown = this.windowsShown.filter((candidate) => candidate !== model);
     this.recent = this.recent.filter((candidate) => candidate !== key);
-    await this.connection(node).request("agent_attach", { agent: agentId, level: "summary" });
+    // the summary asked for before the source stops: its last drawing may make the window follow the
+    // agent again, and that follow's attach comes after this one (the hub ends at the full stream),
+    // its model and source its own, nothing of it taken by this unfollow
+    const detached = this.connection(node).request("agent_attach", { agent: agentId, level: "summary" });
+    source?.stop();
+    await detached;
     this.changed();
   }
 
