@@ -4,7 +4,7 @@
 #   - nix/sources.json (prebuilt release binaries: lightpanda, agent-desktop)
 #   - flake.lock (nixpkgs: gopls, rust-analyzer, nodejs, bun, the fonts,
 #     chromium / google-chrome; uv2nix and its kin, which build telegram-mcp)
-#   - flake.nix's inputs pinned by a release tag (telegram-mcp, tele), then flake.lock
+#   - flake.nix's inputs pinned by a release tag (telegram-mcp), then flake.lock
 # The app's packages (packages/app/package-lock.json) follow its Expo SDK and
 # move with it, by hand (`npx expo install --fix` in packages/app).
 #
@@ -164,7 +164,6 @@ update_flake_tag() {
 
 if ((UPDATE_FLAKE)); then
   update_flake_tag telegram-mcp chigwell/telegram-mcp
-  update_flake_tag tele sorokin-vladimir/tele
   old="$(jq -r '.nodes.nixpkgs.locked.rev // "none"' "$ROOT/flake.lock" 2>/dev/null || echo none)"
   nix flake update --flake "$ROOT" >&2
   new="$(jq -r '.nodes.nixpkgs.locked.rev' "$ROOT/flake.lock")"
