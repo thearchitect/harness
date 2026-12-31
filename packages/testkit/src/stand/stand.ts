@@ -29,6 +29,7 @@ import { unregisterApps } from "./launch-services.ts";
 import { TEST_IDENTIFIERS_ENV } from "./app-identifiers.ts";
 import type { PermissionState } from "#protocol/hub.ts";
 import { PERMISSIONS_ENV, platformPermissions } from "#hub/macos-permissions.ts";
+import { writeAtomic } from "#store/atomic.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
@@ -413,8 +414,9 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     },
     claude(turns, state) {
       // Claude plays turns in order across calls: each call adds the next ones
+      // replaced whole, never rewritten in place: the fake API reads it at every request, maybe meanwhile
       const turnsPath = join(claudeDir, "turns.json");
-      writeFileSync(turnsPath, JSON.stringify([...(JSON.parse(readFileSync(turnsPath, "utf8")) as ClaudeTurn[]), ...turns]));
+      writeAtomic(turnsPath, JSON.stringify([...(JSON.parse(readFileSync(turnsPath, "utf8")) as ClaudeTurn[]), ...turns]));
       const statePath = join(claudeDir, "state.json");
       const before = existsSync(statePath) ? readFileSync(statePath, "utf8") : JSON.stringify({});
       if (state !== undefined && JSON.stringify(state) !== before) {
@@ -435,8 +437,10 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     },
     script(turns) {
       // the model plays turns in order across scripts: each script adds the next ones
+      // replaced whole, never rewritten in place: an agent reads it at every request, maybe meanwhile
+      // (a request that read it truncated failed with "Unexpected end of JSON input" and lost its turn)
       const queued = JSON.parse(readFileSync(scenarioPath, "utf8")) as unknown[];
-      writeFileSync(scenarioPath, JSON.stringify([...queued, ...turns]));
+      writeAtomic(scenarioPath, JSON.stringify([...queued, ...turns]));
     },
     open(gate) {
       const path = gatePath(scenarioPath, gate);
