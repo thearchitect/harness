@@ -569,7 +569,8 @@ export class Workbench {
    * own): the text kept (its whole lines within the last TASK_OUTPUT_KEPT characters), as a
    * terminal's lines would show it (`shown`, terminal-text.ts), and where the next read starts.
    */
-  private readonly taskOutputs = new Map<string, { text: string; shown: string; next: number }>();
+  /** The shown tasks' output as read (`next`: the byte offset in its log to read on from); `failed`: the read refused, its message shown. */
+  private readonly taskOutputs = new Map<string, { text: string; shown: string; next: number; failed?: true }>();
   private taskTimer: unknown;
   /** The task whose output is read: its key and the agent it is read from. */
   private taskShown: string | undefined;
@@ -1630,9 +1631,9 @@ export class Workbench {
         // only what came since the last read: the cost of a long task's output does not grow
         const known = this.taskOutputs.get(target.key) ?? { text: "", shown: "", next: 0 };
         const output = await this.client.connection(target.hub).call<{ text: string; offset: number; next: number }>(target.agentId, { type: "harness_task_output", taskId: target.taskId, offset: known.next, limit: TASK_OUTPUT_KEPT });
-        if (output.text !== "" || output.offset !== known.next) {
-          // an offset past ours: what lay between is no longer kept, the text starts again there
-          const text = (output.offset === known.next ? known.text : "") + output.text;
+        if (output.text !== "" || output.offset !== known.next || known.failed === true) {
+          // an offset other than ours (the log shorter than what was read), or a refusal shown before: the text starts again there
+          const text = (output.offset === known.next && known.failed !== true ? known.text : "") + output.text;
           const kept = text.length > TASK_OUTPUT_KEPT ? keptLines(text.slice(text.length - TASK_OUTPUT_KEPT)) : text;
           this.taskOutputs.set(target.key, { text: kept, shown: stampedTerminalText(kept), next: output.next });
           this.client.changed();
@@ -1641,7 +1642,7 @@ export class Workbench {
         }
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error);
-        this.taskOutputs.set(target.key, { text, shown: text, next: 0 });
+        this.taskOutputs.set(target.key, { text: "", shown: text, next: 0, failed: true });
       }
       if (this.taskShown === shown) {
         this.taskTimer = this.clock.setTimeout(() => void this.pollTask(target), TASK_OUTPUT_MS);

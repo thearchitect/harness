@@ -719,6 +719,35 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a task's output comes from its log: after its agent's restart the window still shows it",
+      async run({ stand, clients: { tui } }) {
+        const output = (): string => {
+          const main = tui.screen().zones.main;
+          return main.kind === "task" ? main.output : "";
+        };
+        await tui.workbench.newTab(tui.client.home ?? "", stand.project);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo gamma-output", timeout_s: 30, expect_s: 30 } } }], on: "operator" }, { text: "started", on: "operator" }]);
+        await tui.type("start it");
+        await tui.submit();
+        await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
+
+        // its agent ends (as a hub's restart ends it), the task never shown: nothing of it is in the window
+        const tab = tui.workbench.activeTab() ?? assert.fail("the session's tab");
+        const hub = tab.hub;
+        const agent = tab.agent ?? assert.fail("the session's agent");
+        await tui.client.connection(hub).request("agent_close", { agent: agent.id });
+        await tui.waitForText(() => tui.workbench.tabs().every((candidate) => candidate.agent?.id !== agent.id));
+        await tui.workbench.openSession(hub, { id: tab.sessionId, path: agent.sessionFile ?? assert.fail("its file"), cwd: stand.project });
+        await tui.waitForText(() => tui.workbench.activeTab()?.agent !== undefined && tui.workbench.activeTab()?.agent?.id !== agent.id && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
+
+        // a new agent, which never ran it: the task's output from its log
+        await tui.press("\x1b[6;3~"); // Alt+PgDn: the task
+        await tui.waitForText(() => output().includes("gamma-output"));
+        await tui.press("\x1b[5;3~");
+        await tui.waitForText(() => tui.screen().selected === "session");
+      },
+    },
+    {
       name: "a process's output as a terminal's lines show it: a progress line written over, a status line erased, colors and titles gone; the strip stays in its place; the model reads the same lines",
       async run({ stand, clients: { tui } }) {
         // what nix, curl and colored tools write for a terminal

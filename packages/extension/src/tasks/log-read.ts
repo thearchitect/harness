@@ -3,7 +3,8 @@
 // unless one line alone is longer: lines are never cut. Logs of any size are read in blocks, never
 // whole. What is read comes as a terminal's lines would show it (terminal-text.ts); a pattern
 // matches those lines after their time stamp (tools/run.ts `stampOf`): `^` is the line's own start;
-// offsets are the log's bytes.
+// offsets are the log's bytes. The operator's view of a task reads the log as it is written
+// (readLogPage): its client draws the lines itself, and a page never holds more than it asked.
 
 import { createReadStream } from "node:fs";
 import { open, stat } from "node:fs/promises";
@@ -24,7 +25,7 @@ const NEWLINE = 10;
 export async function readLog(path: string, query: LogQuery): Promise<LogPage> {
   const size = (await stat(path)).size;
   if (query.offset !== undefined) {
-    const read = await page(path, Math.max(0, Math.min(query.offset, size)), size);
+    const read = await page(path, Math.max(0, Math.min(query.offset, size)), size, PAGE_MAX_BYTES);
     return { text: filterLines(stampedTerminalText(read.text), query.grep), next: read.next };
   } else if (query.grep !== undefined) {
     return { text: (await matchingLines(path, size, query.grep, query.tailLines)).join("\n"), next: size };
@@ -33,8 +34,56 @@ export async function readLog(path: string, query: LogQuery): Promise<LogPage> {
   }
 }
 
-/** Whole lines from `from`: up to PAGE_MAX_BYTES, or the one line that starts there when it is longer. */
-async function page(path: string, from: number, size: number): Promise<LogPage> {
+/**
+ * The log as written from a byte offset (`offset`: where the page starts, the asked one kept within
+ * the log), at most `limit` bytes: whole lines, or — one line longer than `limit` — its first
+ * `limit` bytes, ended at a character's boundary, `next` inside the line so that the next read
+ * goes on with it. Never more than `limit`, however a command writes: the answer travels to a client.
+ */
+export async function readLogPage(path: string, offset: number, limit: number): Promise<LogPage & { offset: number }> {
+  const size = (await stat(path)).size;
+  const from = Math.max(0, Math.min(offset, size));
+  const file = await open(path, "r");
+  try {
+    const head = Buffer.alloc(Math.min(limit, size - from));
+    const { bytesRead } = await file.read(head, 0, head.length, from);
+    const read = head.subarray(0, bytesRead);
+    const lastNewline = read.lastIndexOf(NEWLINE);
+    if (from + read.length >= size) {
+      return { text: read.toString("utf8"), offset: from, next: from + read.length }; // the rest of the log fits
+    } else if (lastNewline !== -1) {
+      return { text: read.subarray(0, lastNewline + 1).toString("utf8"), offset: from, next: from + lastNewline + 1 }; // the page's whole lines
+    } else {
+      // one line longer than the page: its first part, to a character's boundary
+      const boundary = characterBoundary(read);
+      const part = read.subarray(0, boundary > 0 ? boundary : read.length); // a page smaller than one character: its bytes, never no progress
+      return { text: part.toString("utf8"), offset: from, next: from + part.length };
+    }
+  } finally {
+    await file.close();
+  }
+}
+
+/** The bytes of `block` up to its last whole UTF-8 character (a character cut at its end is left for the next read). */
+function characterBoundary(block: Buffer): number {
+  // a character's continuation bytes are 10xxxxxx; its lead tells its length
+  let start = block.length;
+  while (start > 0 && start > block.length - 4 && ((block[start - 1] ?? 0) & 0xc0) === 0x80) {
+    start -= 1;
+  }
+  const lead = start > 0 ? (block[start - 1] ?? 0) : 0;
+  const length = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  if (start === 0) {
+    return block.length; // no lead byte: not UTF-8 to keep whole
+  } else if (start - 1 + length > block.length) {
+    return start - 1; // the last character is cut: it goes to the next read
+  } else {
+    return block.length; // it ends whole
+  }
+}
+
+/** Whole lines from `from`: up to `max` bytes, or the one line that starts there when it is longer. */
+async function page(path: string, from: number, size: number, max: number): Promise<LogPage> {
   const file = await open(path, "r");
   const readAt = async (at: number, length: number): Promise<Buffer> => {
     const block = Buffer.alloc(length);
@@ -42,7 +91,7 @@ async function page(path: string, from: number, size: number): Promise<LogPage> 
     return block.subarray(0, bytesRead);
   };
   try {
-    const head = await readAt(from, Math.min(PAGE_MAX_BYTES, size - from));
+    const head = await readAt(from, Math.min(max, size - from));
     const lastNewline = head.lastIndexOf(NEWLINE);
     if (from + head.length >= size) {
       return { text: head.toString("utf8"), next: from + head.length }; // the rest of the log fits

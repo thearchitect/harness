@@ -593,7 +593,7 @@ export class HapServer {
           throw new HarnessError("not_found", error instanceof Error ? error.message : String(error));
         }
       case "harness_task_output":
-        return this.controller.tasks.output(request.taskId, { offset: request.offset, limit: request.limit });
+        return await this.controller.tasks.output(request.taskId, { offset: request.offset, limit: request.limit });
       case "harness_tree": {
         // flat rows built here: the nested tree of a long session is too deep to send or walk
         const manager = this.session.sessionManager;

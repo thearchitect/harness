@@ -104,7 +104,7 @@ The operator's text for a running task.
 
 ### `harness_task_output`
 
-A command's output from an offset: { text, offset, next, dropped }.
+A command's output from its log as written (stamped lines, the client draws them), from a byte offset: { text, offset, next }.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -112,8 +112,8 @@ A command's output from an offset: { text, offset, next, dropped }.
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `taskId` | string | yes |  |
-| `offset` | integer | yes | Character offset in the command's output (its `next` continues) |
-| `limit` | integer | yes | Characters at most |
+| `offset` | integer | yes | Byte offset in the command's log (combined.log); its `next` continues |
+| `limit` | integer | yes | Bytes at most: whole lines, a longer line in pieces |
 
 ### `harness_complete`
 

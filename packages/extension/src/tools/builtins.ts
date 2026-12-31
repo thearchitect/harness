@@ -139,7 +139,7 @@ function bashStatus(end: RunEnd, verdict: Verdict, timeout: number | undefined):
  * The latest output to the operator's row while the command runs, at most every LIVE_THROTTLE_MS,
  * as a terminal's lines would show it (terminal-text.ts): its escapes never reach the row.
  */
-function liveView(onUpdate: AgentToolUpdateCallback | undefined): { add(text: string): void; latest(lines: number): string; raw(): string; stop(): void } {
+function liveView(onUpdate: AgentToolUpdateCallback | undefined): { add(text: string): void; latest(lines: number): string; stop(): void } {
   let live = "";
   let timer: NodeJS.Timeout | undefined;
   const flush = (): void => {
@@ -158,9 +158,6 @@ function liveView(onUpdate: AgentToolUpdateCallback | undefined): { add(text: st
     latest(lines) {
       const whole = live.length < LIVE_BYTES ? live : live.slice(live.indexOf("\n") + 1); // its first line may be cut
       return terminalText(whole).replace(/\n$/, "").split("\n").slice(-lines).join("\n");
-    },
-    raw() {
-      return live;
     },
     stop() {
       clearTimeout(timer);
@@ -231,7 +228,6 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
               output: end.output,
               startedAt: end.startedAt,
               resultMode: deps.mode(),
-              tail: live.raw(),
             });
             told(adopted.id);
             const seconds = commandSeconds(end.ms);

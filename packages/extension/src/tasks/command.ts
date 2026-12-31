@@ -1,8 +1,9 @@
 // Command tasks: shell commands the model (or the operator, by stopping or writing to them)
 // controls. Each runs as bash's commands do (tools/run.ts: the session's shell with pipefail, its
 // own process group, the session's environment and secrets, recorded: tools/record.ts); its output
-// goes whole to a directory of its own, `<session workspace>/tasks/<time>-<call>/`, and its stamped
-// lines through a bounded in-memory tail for waits, patterns and the operator's view. The executor
+// goes whole to a directory of its own, `<session workspace>/tasks/<time>-<call>/`, its stamped
+// lines past the watched patterns; the operator's view and the model read its log (log-read.ts),
+// whether this process runs it or it ran before a restart. The executor
 // lives as long as the agent process (a reload keeps it). A command's end, its watched lines and its
 // running past the time it was expected to take (1×, 2×, 4×) are events of the journal; each tells
 // the block a bash call's answer tells (tools/command-result.ts), as task_output does.
@@ -17,6 +18,7 @@ import { acksOf, channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, letGo, REC
 import type { ShellLaunch } from "../tools/shell.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
+import { readLogPage } from "./log-read.ts";
 import type { TaskBook } from "./tasks.ts";
 
 export type { OpenLog, Spawner } from "../tools/run.ts";
@@ -38,17 +40,10 @@ function groupAlive(child: ChildProcess): boolean {
   }
 }
 
-/** The in-memory output kept per command for waits and the operator's view (the logs keep everything). */
-const TAIL_BYTES = 256 * 1024;
-
 type Proc = {
   task: CommandTask;
   process: ChildProcess;
   output: CommandOutput;
-  /** The full log's latest lines, stamped. */
-  tail: string;
-  /** Characters dropped from the front of `tail`. */
-  tailStart: number;
   watchers: RegExp[];
   /** Told at each piece of output and at the end (the session's end waits for it). */
   listeners: Set<() => void>;
@@ -94,8 +89,6 @@ export type AdoptOptions = {
   /** When it started (epoch ms): the task's start. */
   startedAt: number;
   resultMode: RunMode;
-  /** Its latest output, as the call kept it: the start of the task's view. */
-  tail: string;
 };
 
 export type CommandsDeps = { book: TaskBook; journal: Journal; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
@@ -132,7 +125,6 @@ export class Commands {
       expectMs: options.expectMs,
       resultMode: options.resultMode,
       watch: options.watch ?? [],
-      tail: "",
     });
   }
 
@@ -146,7 +138,7 @@ export class Commands {
     return this.run({ ...options, name: "moved from bash", watch: [], timeoutMs: undefined, expectMs: undefined });
   }
 
-  private run(options: Omit<AdoptOptions, "tail"> & { name?: string; watch: RegExp[]; tail: string; timeoutMs: number | undefined; expectMs: number | undefined }): CommandTask {
+  private run(options: AdoptOptions & { name?: string; watch: RegExp[]; timeoutMs: number | undefined; expectMs: number | undefined }): CommandTask {
     const id = this.book.nextId();
     const { child, output } = options;
     const sizes = output.sizes();
@@ -178,9 +170,6 @@ export class Commands {
       },
       process: child,
       output,
-      // a call handed over: the view starts with its latest output, the characters before it counted as dropped
-      tail: options.tail === "" || options.tail.endsWith("\n") ? options.tail : `${options.tail}\n`,
-      tailStart: Math.max(0, sizes.combined.bytes - Buffer.byteLength(options.tail)),
       watchers: [...options.watch],
       listeners: new Set(),
       received: 0,
@@ -190,10 +179,10 @@ export class Commands {
     for (const [channel, stream] of channelsOf(child)) {
       stream.on("data", (chunk: Buffer) => this.receive(proc, channel, chunk));
     }
-    // the full log's lines, stamped: the operator's view and the watched patterns
+    // the full log's lines, stamped: against the watched patterns
     output.onLine((line) => {
       if (line.channel !== "view") {
-        this.line(proc, line.stamped, line.text);
+        this.watched(proc, line.stamped, line.text);
       } else {
         // the model's view: its lines are in the full log already, before its filter
       }
@@ -298,17 +287,8 @@ export class Commands {
     }
   }
 
-  /** A line of the full log: into the operator's view, against the watched patterns. */
-  private line(proc: Proc, stamped: string, text: string): void {
-    proc.tail += `${stamped}\n`;
-    if (proc.tail.length > TAIL_BYTES) {
-      const drop = proc.tail.length - TAIL_BYTES;
-      proc.tail = proc.tail.slice(drop);
-      proc.tailStart += drop;
-    } else {
-      // the tail still fits
-    }
-
+  /** A line of the full log, against the watched patterns. */
+  private watched(proc: Proc, stamped: string, text: string): void {
     for (const pattern of [...proc.watchers]) {
       if (pattern.test(text)) {
         proc.watchers = proc.watchers.filter((candidate) => candidate !== pattern);
@@ -411,23 +391,29 @@ export class Commands {
   }
 
   /**
-   * The output kept in memory, for the operator's view of a task (the model reads the logs:
-   * log-read.ts): from a character offset (of the whole stream), at most `limit`
-   * characters (`next` continues after what came), or the last lines; optionally filtered.
+   * The operator's view of a command task: its log as written (stamped lines, drawn by the client),
+   * from a byte offset, at most `limit` bytes (log-read.ts `readLogPage`; `next` continues). Any
+   * command task the session knows — running here, ended, or run before a restart: the log is its
+   * record, this process's memory is not.
    */
-  output(id: string, query: { offset?: number; limit?: number; tailLines?: number; grep?: RegExp }): { text: string; offset: number; next: number; dropped: boolean } {
-    const proc = this.require(id);
-    const end = proc.tailStart + proc.tail.length;
-    if (query.offset !== undefined) {
-      const from = Math.max(query.offset, proc.tailStart);
-      const to = query.limit !== undefined ? Math.min(end, from + query.limit) : end;
-      const text = proc.tail.slice(from - proc.tailStart, to - proc.tailStart);
-      return { text: filterLines(text, query.grep), offset: from, next: Math.max(from, to), dropped: query.offset < proc.tailStart };
+  async output(id: string, query: { offset: number; limit: number }): Promise<{ text: string; offset: number; next: number }> {
+    const task = this.book.get(id);
+    if (task === undefined) {
+      throw new Error(`no task ${id}: task_list lists the tasks of this session`);
+    } else if (task.kind !== "command") {
+      throw new Error(`${id} is a subagent's task: its output is its transcript`);
     } else {
-      const lines = proc.tail.split("\n");
-      const selected = query.grep !== undefined ? lines.filter((line) => query.grep?.test(line)) : lines;
-      const shown = query.tailLines !== undefined ? selected.slice(-query.tailLines) : selected;
-      return { text: shown.join("\n"), offset: proc.tailStart, next: end, dropped: proc.tailStart > 0 };
+      try {
+        return await readLogPage(task.facts.log, query.offset, query.limit);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          throw error;
+        } else if (this.procs.has(id)) {
+          return { text: "", offset: 0, next: 0 }; // run here, its log not opened yet (or never written): nothing to show so far
+        } else {
+          throw new Error("log removed");
+        }
+      }
     }
   }
 
@@ -540,8 +526,4 @@ export class Commands {
       return proc;
     }
   }
-}
-
-function filterLines(text: string, grep: RegExp | undefined): string {
-  return grep === undefined ? text : text.split("\n").filter((line) => grep.test(line)).join("\n");
 }

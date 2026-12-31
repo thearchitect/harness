@@ -158,7 +158,8 @@ export type TaskControl = {
   stop(id: string, by: TaskStopper, force?: boolean): Promise<void>;
   /** A command's stdin as given; a subagent's steering. */
   send(id: string, text: string): Promise<void>;
-  output(id: string, query: { offset: number; limit: number }): { text: string; offset: number; next: number; dropped: boolean };
+  /** A command task's log as written, from a byte offset, at most `limit` bytes: running, ended, or of an agent before a restart. */
+  output(id: string, query: { offset: number; limit: number }): Promise<{ text: string; offset: number; next: number }>;
   stopAll(): Promise<void>;
   /** A subagent's work stopped by the agent that gave it: its run and every task of it, their ends told to nobody. */
   stopWork(): Promise<void>;
@@ -661,8 +662,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
           await subagents.send(id, text, "operator");
         }
       },
-      output(id, query) {
-        return commands.output(id, query);
+      async output(id, query) {
+        return await commands.output(id, query);
       },
       async stopAll() {
         await Promise.all([commands.stopAll(), subagents.stopAll()]);

@@ -1,12 +1,13 @@
 // task_output reads a command's log on disk: pages of whole lines from a byte offset (a line
-// longer than a page comes whole), the last lines, the lines that match.
+// longer than a page comes whole), the last lines, the lines that match; the operator's view reads
+// it as written, never more than it asks (a longer line in pieces, at characters' boundaries).
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { PAGE_MAX_BYTES, readLog } from "./log-read.ts";
+import { PAGE_MAX_BYTES, readLog, readLogPage } from "./log-read.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "log-read-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -47,6 +48,34 @@ test("the last lines, with or without a final newline; the lines that match, all
   assert.equal((await readLog(path, { grep: /^n9999\d$/ })).text, Array.from({ length: 10 }, (_, index) => `n9999${index}`).join("\n"));
   assert.equal((await readLog(path, { grep: /^n9999\d$/, tailLines: 2 })).text, "n99998\nn99999");
   assert.equal((await readLog(log("empty.log", ""), { grep: /x/ })).text, "");
+});
+
+test("the view's page is the log as written: whole lines within its limit, from its offset; past the end nothing", async () => {
+  const written = "+00:00:00.001 fetch 10%\rfetch 100%\n+00:00:00.002 \u001b[33mWARN\u001b[0m\n+00:00:00.003 last\n";
+  const path = log("view.log", written);
+  const whole = await readLogPage(path, 0, 1 << 20);
+  assert.deepEqual(whole, { text: written, offset: 0, next: Buffer.byteLength(written) });
+  const first = await readLogPage(path, 0, Buffer.byteLength(written) - 3);
+  assert.equal(first.text, written.split("\n").slice(0, 2).join("\n") + "\n", "the lines that fit whole");
+  assert.deepEqual(await readLogPage(path, first.next, 1 << 20), { text: "+00:00:00.003 last\n", offset: first.next, next: Buffer.byteLength(written) });
+  assert.deepEqual(await readLogPage(path, 10_000, 100), { text: "", offset: Buffer.byteLength(written), next: Buffer.byteLength(written) });
+});
+
+test("a line longer than the view's limit comes in pieces of at most the limit, each ended at a character's boundary, whole when joined", async () => {
+  const limit = 64;
+  // characters of 1, 2, 3 and 4 bytes: the limit falls inside some of them
+  const line = "aé€𝄞".repeat(Math.ceil((limit * 3) / 10));
+  const path = log("pieces.log", `${line}\nafter\n`);
+  const pieces: string[] = [];
+  let offset = 0;
+  for (let page = await readLogPage(path, offset, limit); page.text !== ""; page = await readLogPage(path, offset, limit)) {
+    assert.ok(Buffer.byteLength(page.text) <= limit, `at most the limit: ${Buffer.byteLength(page.text)}`);
+    assert.ok(!page.text.includes("\ufffd"), "no character cut");
+    pieces.push(page.text);
+    offset = page.next;
+  }
+  assert.ok(pieces.length > 3, "the line came in pieces");
+  assert.equal(pieces.join(""), `${line}\nafter\n`);
 });
 
 test("a pattern matches a stamped line after its stamp: `^` is the line's own start; the line comes stamped", async () => {
