@@ -392,6 +392,10 @@ What it protects: the key lies on the machine next to the ciphertext, so a secre
 agent that uses a secret (`harness secret run`) never sees its value, and moving to a new machine or
 keeping a copy goes through your own recipients and your git.
 
+An agent loads a secret of the store (or of another cage, a file, a command's output) into its
+session and saves one to it with the codemode tools `harness_secrets`, on your request, without
+seeing its value ([tools.md](../extending/tools.md#secrets-of-the-session)).
+
 Not in it: a system's deployment secrets — the NixOS service's proxy credential
 (`providerProxy.file`), the remote image's per-user envs — and the signing password of the Harness
 app, which must work at the first switch, before any store.

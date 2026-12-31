@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { writeSshKey } from "#testkit/stand/stand.ts";
-import { SecretsError, SecretsStore } from "./secrets.ts";
+import { CageRoot, HARNESS_OWN_REFUSAL, SecretsError, SecretsStore } from "./secrets.ts";
 
 /** A user of the machine: its home, and cage's environment there (no key of the machine's own user). */
 function user(name: string, root: string): { home: string; store: SecretsStore } {
@@ -94,6 +94,28 @@ test("a value kept without its plaintext copy, read, listed by name, removed", (
   store.remove("harness:proxy.env");
   assert.deepEqual(store.list().map((file) => file.ref), ["user:token.env"]);
   assert.ok(!readFileSync(join(root, "store", ".cage", "cage.yaml"), "utf8").includes("harness:proxy.env"));
+});
+
+test("keep: the sections' boundary, harness's own refused when the caller says so; a cage's value read by a file or an env, its envs told", () => {
+  const root = place();
+  const { home, store } = user("alice", root);
+  writeSshKey(home);
+  const keep = (ref: string, variable: string, harnessOwn: boolean): void => store.keep(ref, variable, "the-value", { mcpServers: ["github"], harnessOwn });
+  assert.throws(() => keep("token.env", "TOKEN", true), /project's cage/);
+  assert.throws(() => keep("mcp:gitlab.env", "TOKEN", true), /no server gitlab/);
+  assert.throws(() => keep("harness:mine.env", "TOKEN", true), /not a secret of harness's own/);
+  assert.throws(() => keep("harness:proxy.env", "HARNESS_PROVIDER_PROXY", false), new RegExp(HARNESS_OWN_REFUSAL));
+  keep("harness:proxy.env", "HARNESS_PROVIDER_PROXY", true);
+  keep("mcp:github.env", "GITHUB_TOKEN", false);
+  assert.equal(store.get("mcp:github.env", "GITHUB_TOKEN"), "the-value");
+  assert.deepEqual(store.plaintext(), []);
+
+  const cage = new CageRoot({ root: join(root, "store"), env: { ...process.env, HOME: home, CAGE_SSH_IDENTITY: "" } });
+  assert.equal(cage.value("mcp:github.env", "GITHUB_TOKEN"), "the-value");
+  assert.equal(cage.value("@mcp", "GITHUB_TOKEN"), "the-value");
+  assert.equal(cage.value("mcp:github.env", "MISSING"), undefined);
+  assert.deepEqual(cage.envsOf("mcp:github.env"), ["mcp"]);
+  assert.deepEqual(cage.envsOf("user:none.env"), []);
 });
 
 test("a new machine: its key added, it reads after a machine that reads runs reencrypt", () => {

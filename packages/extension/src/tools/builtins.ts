@@ -123,7 +123,7 @@ const SHOWN_LINES = 20;
 type BashShown = { shown: string; fullOutputPath?: string };
 
 /** The status line of a bash call: `done (exit 0) · 2.4 s`, `failed (exit 1) · 0.3 s`, `timed out after 30 s · 30.0 s`. */
-function bashStatus(end: RunEnd, verdict: Verdict, timeout: number | undefined): string {
+export function bashStatus(end: RunEnd, verdict: Verdict, timeout: number | undefined): string {
   const how =
     end.how === "aborted"
       ? "aborted"

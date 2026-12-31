@@ -111,6 +111,18 @@ test("each stream's exact bytes go to its own log, every line stamped to the com
   assert.equal(output.shownStream("stdout"), "one\nthree\n");
 });
 
+test("stdout taken by its caller alone: never in a log or shown; stderr kept as always", async () => {
+  const taken: Buffer[] = [];
+  const shown: string[] = [];
+  const { output, end } = await run("printf 'the-value'; echo 'a note' >&2", { plain: true, stdout: (chunk) => taken.push(chunk), onData: (text) => shown.push(text) });
+  assert.equal((await end).exitCode, 0);
+  assert.equal(Buffer.concat(taken).toString("utf8"), "the-value");
+  assert.equal(readFileSync(output.logs.stdout, "utf8"), "");
+  assert.deepEqual(unstamped(output.logs.combined), ["a note"]);
+  assert.deepEqual(shown, ["a note\n"]);
+  assert.equal(output.shownStream("stdout"), "");
+});
+
 /**
  * Recorded and as it is: what the command shows (its lines, in any order between its streams) and
  * its `$?` the same; the full log holds `full`; the verdict as said.

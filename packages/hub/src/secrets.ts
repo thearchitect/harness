@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { homedir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
-import { cageRunCommand, parseSecretRef, SECRET_SECTIONS, storedSecretFile, type SecretSection, type SecretsStatus } from "#protocol/secrets.ts";
+import { cageRunCommand, parseSecretRef, SECRET_SECTIONS, secretRefProblem, storedSecretFile, type SecretSection, type SecretsStatus } from "#protocol/secrets.ts";
 import { writeAtomic } from "#store/atomic.ts";
 import { withFileLock } from "#store/lock.ts";
 
@@ -52,16 +52,90 @@ function keyOf(line: string): string {
 
 export class SecretsError extends Error {}
 
-export class SecretsStore {
+/** cage's error as one line: the last of its stderr that is not a log line, else its exit. */
+function cageError(result: CageResult): string {
+  const lines = result.stderr.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("time="));
+  return lines.at(-1) ?? `exit ${String(result.status)}`;
+}
+
+/**
+ * Any cage, by its root (the folder that holds `.cage`): cage run there synchronously, a variable's
+ * value read and a value set without either ever being an argument or printed. harness's store is
+ * one (SecretsStore); a project's cage is another (the agent's harness_secrets).
+ */
+export class CageRoot {
   readonly root: string;
+  readonly cage: string;
   private readonly env: NodeJS.ProcessEnv;
-  private readonly cage: string;
 
   /** `env`: the user's environment cage runs in (its HOME, CAGE_SSH_IDENTITY). */
   constructor(options: { root: string; env: NodeJS.ProcessEnv; cage?: string }) {
     this.root = options.root;
     this.env = options.env;
     this.cage = options.cage ?? cageCommand();
+  }
+
+  /** cage in the root: `input` on its stdin; `env` over the user's. */
+  run(args: string[], input?: string, env?: NodeJS.ProcessEnv): CageResult {
+    const result = spawnSync(this.cage, ["-wd", this.root, ...args], { input: input ?? "", env: { ...this.env, ...env }, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    if (result.error !== undefined) {
+      throw new SecretsError(`cage: ${result.error.message}`);
+    } else {
+      return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+    }
+  }
+
+  /** cage that must succeed: its output, else its error's last line. */
+  must(args: string[], input?: string): string {
+    const result = this.run(args, input);
+    if (result.status === 0) {
+      return result.stdout;
+    } else {
+      throw new SecretsError(`cage ${args[0] ?? ""}: ${cageError(result)}`);
+    }
+  }
+
+  /**
+   * A variable's value from what cage run takes (a file's reference, an `@env`), none when it has no
+   * such variable: through a child's stdout, unmasked — never an argument, never the environment's own.
+   */
+  value(item: string, variable: string): string | undefined {
+    const script = "const value = process.env[process.argv[1]]; if (value === undefined) { process.exit(3); } else { process.stdout.write(value); }";
+    const result = this.run(["run", "-no-mask", item, "-", process.execPath, "-e", script, variable], undefined, { [variable]: undefined });
+    if (result.status === 0) {
+      return result.stdout;
+    } else if (result.status === 3) {
+      return undefined;
+    } else {
+      throw new SecretsError(`cage run: ${cageError(result)}`);
+    }
+  }
+
+  /** The envs of cage.yaml that hold a file (none: cage would keep it unencrypted), as cage's inspect tells them. */
+  envsOf(ref: string): string[] {
+    const answer = JSON.parse(this.must(["inspect", "-json"])) as { files: { ref: string; envs?: string[] | null }[] | null };
+    return (answer.files ?? []).find((file) => file.ref === ref)?.envs ?? [];
+  }
+
+  /** A variable of a file set to a value from stdin (`cage set -stdin`), encrypted by cage. */
+  set(ref: string, variable: string, value: string): void {
+    this.must(["set", "-stdin", ref, variable], value);
+  }
+}
+
+/** Why harness's own secrets are not kept by `keep` when the caller refuses them. */
+export const HARNESS_OWN_REFUSAL = "harness's own secrets are written by the program that keeps them";
+
+export class SecretsStore {
+  readonly root: string;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly cage: CageRoot;
+
+  /** `env`: the user's environment cage runs in (its HOME, CAGE_SSH_IDENTITY). */
+  constructor(options: { root: string; env: NodeJS.ProcessEnv; cage?: string }) {
+    this.root = options.root;
+    this.env = options.env;
+    this.cage = new CageRoot(options);
   }
 
   private get dir(): string {
@@ -72,25 +146,8 @@ export class SecretsStore {
     return join(this.dir, "cage.yaml");
   }
 
-  /** cage in the store's root: `input` on its stdin; `env` over the user's. */
-  private run(args: string[], input?: string, env?: NodeJS.ProcessEnv): CageResult {
-    const result = spawnSync(this.cage, ["-wd", this.root, ...args], { input: input ?? "", env: { ...this.env, ...env }, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
-    if (result.error !== undefined) {
-      throw new SecretsError(`cage: ${result.error.message}`);
-    } else {
-      return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-    }
-  }
-
-  /** cage that must succeed: its output, else its error's last line. */
   private must(args: string[], input?: string): string {
-    const result = this.run(args, input);
-    if (result.status === 0) {
-      return result.stdout;
-    } else {
-      const lines = result.stderr.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("time="));
-      throw new SecretsError(`cage ${args[0] ?? ""}: ${lines.at(-1) ?? `exit ${String(result.status)}`}`);
-    }
+    return this.cage.must(args, input);
   }
 
   /** A change of the store, alone among every process of the user's. */
@@ -271,7 +328,7 @@ export class SecretsStore {
             // kept before
           }
           try {
-            this.must(["set", "-stdin", ref, variable], value);
+            this.cage.set(ref, variable, value);
           } catch (error) {
             if (!listed && !this.stored(parsed.section, parsed.file)) {
               // a file listed without its secret stops every later change (cage): it goes again
@@ -288,6 +345,23 @@ export class SecretsStore {
           }
         });
       }
+    }
+  }
+
+  /**
+   * A value kept within the sections' boundary (protocol/secrets.ts `secretRefProblem`; `mcpServers`:
+   * the global mcp.json's), then `set`: `harness secret set`'s way, and the agent's. `harnessOwn`
+   * false: a reference of `harness:` refused too (the agent's: those are its programs' to write).
+   */
+  keep(ref: string, variable: string, value: string, options: { mcpServers: readonly string[]; harnessOwn: boolean }): void {
+    const problem = secretRefProblem(ref, variable, options.mcpServers);
+    const parsed = parseSecretRef(ref);
+    if (problem !== undefined) {
+      throw new SecretsError(problem);
+    } else if (!options.harnessOwn && !("problem" in parsed) && parsed.section === "harness") {
+      throw new SecretsError(`${ref}: ${HARNESS_OWN_REFUSAL}`);
+    } else {
+      this.set(ref, variable, value);
     }
   }
 
@@ -328,23 +402,13 @@ export class SecretsStore {
     if ("problem" in parsed) {
       throw new SecretsError(parsed.problem);
     } else {
-      // the value through a child's stdout, unmasked: never an argument, never the environment's own
-      const script = "const value = process.env[process.argv[1]]; if (value === undefined) { process.exit(3); } else { process.stdout.write(value); }";
-      const result = this.run(["run", "-no-mask", ref, "-", process.execPath, "-e", script, variable], undefined, { [variable]: undefined });
-      if (result.status === 0) {
-        return result.stdout;
-      } else if (result.status === 3) {
-        return undefined;
-      } else {
-        const lines = result.stderr.split("\n").filter((line) => line.trim() !== "" && !line.startsWith("time="));
-        throw new SecretsError(`cage run: ${lines.at(-1) ?? `exit ${String(result.status)}`}`);
-      }
+      return this.cage.value(ref, variable);
     }
   }
 
   /** The arguments of cage that run a command with the references' variables (its output masked, unless `mask` is false), for a caller that runs it itself. */
   runArgs(refs: string[], command: string[], options: { mask: boolean } = { mask: true }): string[] {
-    return cageRunCommand(this.cage, this.root, refs, command, options);
+    return cageRunCommand(this.cage.cage, this.root, refs, command, options);
   }
 
   /** The files and their variables' names (never a value). */

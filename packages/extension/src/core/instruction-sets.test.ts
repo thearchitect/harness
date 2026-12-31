@@ -16,6 +16,7 @@ import { registerBanner } from "../tools/banner.ts";
 import { registerLspTools } from "../tools/lsp/tool_lsp.ts";
 import { registerProjectTree } from "../tools/project_tree.ts";
 import { settingsTools } from "../tools/settings.ts";
+import { registerSecretTools } from "../tools/secret-tools.ts";
 import { registerOwnTool } from "./tool-texts.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { bundledMcpServers } from "../deps.ts";
@@ -53,6 +54,7 @@ function registered(): ToolDefinition[] {
   for (const tool of settingsTools({} as never)) {
     registerOwnTool(pi, tool);
   }
+  registerSecretTools(pi, {} as never);
   return tools;
 }
 

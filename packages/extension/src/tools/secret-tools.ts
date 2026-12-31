@@ -1,0 +1,398 @@
+// The harness_secrets tools: the session's secrets (secrets.ts) as the one place of exchange, for
+// codemode only — exposed as harness_settings' are, never declared to the model, and open without a
+// skill: the prompt's Secrets rule says when to use them. A secret is loaded into the session from
+// harness's store, any cage, a file or a command's stdout; saved from it to harness's store (a user's
+// or an MCP server's, through the same code as `harness secret set`) or a project's cage; and told
+// about (its hash, length, a match, an equality, a file for a tool that takes only a path) — its
+// value never in an argument, a log or an answer. Loading and saving are BUILD's; telling works in
+// both modes.
+
+import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseEnv } from "node:util";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { CageRoot, SecretsStore } from "#hub/secrets.ts";
+import { secretValueProblem } from "#protocol/interactions.ts";
+import { SECRETS_ROOT_ENV } from "#protocol/secrets.ts";
+import type { RunMode } from "#protocol/state.ts";
+import { mcpServersOf } from "#store/pi-files.ts";
+import { scratchWorkspaceRoot } from "../core/authorize.ts";
+import { registerOwnTool } from "../core/tool-texts.ts";
+import type { HubRequests } from "../host.ts";
+import { BASH_MAX_S, bashStatus } from "./builtins.ts";
+import { commandBlockText } from "./command-result.ts";
+import { commandEnv, commandLogDir, CommandOutput, runToEnd, stampOf } from "./run.ts";
+import { secretNameProblem, sessionSecrets } from "./secrets.ts";
+import { shellLaunch } from "./shell.ts";
+
+export type SecretToolsDeps = {
+  /** The run's mode: in PLAN a secret is neither loaded nor saved. */
+  mode(): RunMode;
+  /** The agent's directory: its mcp.json names the servers whose secrets harness's store keeps. */
+  agentDir: string;
+  /** The hub, told when its store changed (`secrets_check`). */
+  hub: HubRequests;
+};
+
+export const SECRETS_NAMESPACE = { name: "harness_secrets" };
+
+export const SECRETS_PLAN_REFUSAL = "Secrets are loaded and saved in BUILD only: in PLAN agree it with the operator, it is done in BUILD.";
+
+/** The refusal of a name the session holds no secret under. */
+export function unknownSecret(name: string): string {
+  return `No secret $${name} in this session: load it with secret_get or ask the operator with ask_secret.`;
+}
+
+/** The longest value a session keeps: every command gets it in its environment, whose strings the system limits. */
+export const SECRET_MAX_BYTES = 64 * 1024;
+
+/** Where `secret_info { file }` puts its files, in the session workspace. */
+const FILES_DIR = "secret-files";
+
+const TOO_LONG = `the value is longer than ${SECRET_MAX_BYTES / 1024} KiB: every command of the session gets it in its environment`;
+
+/** Why a value cannot be a secret of the session, or undefined when it can. */
+function valueProblem(value: string): string | undefined {
+  if (value === "") {
+    return "the value is empty";
+  } else if (value.includes("\0")) {
+    return "the value holds a NUL byte, which no environment variable can";
+  } else if (Buffer.byteLength(value) > SECRET_MAX_BYTES) {
+    return TOO_LONG;
+  } else {
+    const problem = secretValueProblem(value);
+    return problem !== undefined ? `the value must have ${problem}` : undefined;
+  }
+}
+
+/** A text without its last line break: a file's or a command's output as a value. */
+function withoutLastBreak(text: string): string {
+  return text.replace(/\r?\n$/, "");
+}
+
+/** harness's store of secrets, as the hub gives its root to its agents. */
+function harnessStore(): SecretsStore {
+  const root = process.env[SECRETS_ROOT_ENV];
+  if (root === undefined || root === "") {
+    throw new Error(`harness's store of secrets is not set up for this hub (no ${SECRETS_ROOT_ENV})`);
+  } else {
+    return new SecretsStore({ root, env: process.env });
+  }
+}
+
+/** A path as it really is, or as it is given where it does not resolve. */
+function real(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+type From = { secret: string; var: string } | { cage: string; ref: string; var: string } | { file: string; var?: string } | { command: string };
+
+type To = { secret: string; var: string } | { cage: string; ref: string; var: string };
+
+type InfoParams = { name: string; sha256?: true; length?: true; matches?: string; equals?: string; file?: true };
+
+const FromSchema = Type.Union([
+  Type.Object({ secret: Type.String(), var: Type.String() }, { additionalProperties: false }),
+  Type.Object({ cage: Type.String(), ref: Type.String(), var: Type.String() }, { additionalProperties: false }),
+  Type.Object({ file: Type.String(), var: Type.Optional(Type.String()) }, { additionalProperties: false }),
+  Type.Object({ command: Type.String() }, { additionalProperties: false }),
+]);
+
+const ToSchema = Type.Union([
+  Type.Object({ secret: Type.String(), var: Type.String() }, { additionalProperties: false }),
+  Type.Object({ cage: Type.String(), ref: Type.String(), var: Type.String() }, { additionalProperties: false }),
+]);
+
+/** The files `secret_info { file }` made, by the codemode call each goes with; removed when it ends. */
+class HeldFiles {
+  private readonly byCall = new Map<string, string[]>();
+
+  add(call: string, path: string): void {
+    this.byCall.set(call, [...(this.byCall.get(call) ?? []), path]);
+  }
+
+  /** A call's files removed (it ended); none: nothing to do. */
+  end(call: string): void {
+    const paths = this.byCall.get(call);
+    if (paths !== undefined) {
+      this.byCall.delete(call);
+      for (const path of paths) {
+        rmSync(path, { force: true });
+      }
+    } else {
+      // a call that made no file
+    }
+  }
+
+  /** Every file removed (the session ends). */
+  endAll(): void {
+    for (const call of [...this.byCall.keys()]) {
+      this.end(call);
+    }
+  }
+}
+
+/** The value of a source, never shown: from harness's store, a cage, a file or a command's stdout. */
+async function loadedValue(from: From, name: string, call: { toolCallId: string; signal: AbortSignal | undefined; ctx: ExtensionContext; agentDir: string }): Promise<string> {
+  if ("secret" in from) {
+    const value = harnessStore().get(from.secret, from.var);
+    if (value === undefined) {
+      throw new Error(`Not loaded: no ${from.var} in ${from.secret}`);
+    } else {
+      return value;
+    }
+  } else if ("cage" in from) {
+    const value = new CageRoot({ root: resolve(call.ctx.cwd, from.cage), env: process.env }).value(from.ref, from.var);
+    if (value === undefined) {
+      throw new Error(`Not loaded: no ${from.var} in ${from.ref}`);
+    } else {
+      return value;
+    }
+  } else if ("file" in from) {
+    const path = resolve(call.ctx.cwd, from.file);
+    const text = readFileSync(path, "utf8");
+    if (from.var === undefined) {
+      return withoutLastBreak(text);
+    } else {
+      const value = parseEnv(text)[from.var];
+      if (value === undefined) {
+        throw new Error(`Not loaded: no ${from.var} in ${path}`);
+      } else {
+        return value;
+      }
+    }
+  } else {
+    return commandValue(from.command, name, call);
+  }
+}
+
+/**
+ * A command's stdout as a value: run as bash runs it (the session's shell, environment and secrets,
+ * its logs in the session workspace), but not recorded — a value piped or redirected would be in its
+ * log — and its stdout taken here alone: the log has its stderr, its status and a line saying where
+ * its stdout went.
+ */
+async function commandValue(command: string, name: string, call: { toolCallId: string; signal: AbortSignal | undefined; ctx: ExtensionContext; agentDir: string }): Promise<string> {
+  const { ctx, agentDir } = call;
+  const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", call.toolCallId), { command, plain: "its stdout is a secret's value: not recorded" });
+  const taken: Buffer[] = [];
+  let bytes = 0;
+  const end = await runToEnd({
+    command,
+    cwd: ctx.cwd,
+    shell: shellLaunch(ctx.cwd, agentDir),
+    env: commandEnv(ctx, agentDir),
+    output,
+    ...(call.signal !== undefined ? { signal: call.signal } : {}),
+    timeoutMs: BASH_MAX_S * 1000,
+    stdout: (chunk) => {
+      bytes += chunk.length;
+      if (bytes <= SECRET_MAX_BYTES + 2) {
+        taken.push(chunk);
+      } else {
+        // too long to be a value already: its length is all that counts
+      }
+    },
+  });
+  if (end.how === "handed") {
+    throw new Error("Not loaded: the command was handed over"); // no handover is offered: it cannot come
+  } else {
+    const verdict = output.verdict(end.exitCode);
+    if (end.how !== "exit" || end.signal !== undefined || verdict.failed !== undefined) {
+      const block = output.block(bashStatus(end, verdict, BASH_MAX_S), end.how === "exit" && end.signal === undefined ? verdict.failed : undefined);
+      throw new Error(`Not loaded: ${commandBlockText(block)}`);
+    } else if (bytes > SECRET_MAX_BYTES + 2) {
+      throw new Error(`Not loaded: ${TOO_LONG}`);
+    } else {
+      const value = withoutLastBreak(Buffer.concat(taken).toString("utf8"));
+      appendFileSync(output.logs.combined, `${stampOf(Date.now() - output.startedAt)} [secret → $${name}: ${Buffer.byteLength(value)} bytes]\n`);
+      return value;
+    }
+  }
+}
+
+/** A session's secret saved where `to` names; the answer's text and where it went. */
+async function savedTo(to: To, name: string, value: string, deps: SecretToolsDeps, ctx: ExtensionContext): Promise<{ text: string; to: Record<string, string> }> {
+  if ("secret" in to) {
+    const store = harnessStore();
+    const problems: string[] = [];
+    const servers = mcpServersOf(join(deps.agentDir, "mcp.json"), problems);
+    store.keep(to.secret, to.var, value, { mcpServers: servers, harnessOwn: false });
+    let told = "";
+    try {
+      await deps.hub.request("secrets_check", {});
+    } catch (error) {
+      told = ` The running hub takes it at its next start (${error instanceof Error ? error.message : String(error)}).`;
+    }
+    return {
+      text: `Kept $${name} as ${to.secret}:${to.var} in harness's store at ${store.root}; commit its .cage/cage.yaml and .cage/store to carry it to the operator's other machines.${told}`,
+      to: { secret: to.secret, var: to.var, root: store.root },
+    };
+  } else {
+    const dir = resolve(ctx.cwd, to.cage);
+    const storeRoot = process.env[SECRETS_ROOT_ENV];
+    if (storeRoot !== undefined && storeRoot !== "" && real(dir) === real(storeRoot)) {
+      throw new Error(`Not saved: ${dir} is harness's store: save to it with \`secret\` and \`var\``);
+    } else {
+      const cage = new CageRoot({ root: dir, env: process.env });
+      if (cage.envsOf(to.ref).length === 0) {
+        throw new Error(`Not saved: ${to.ref} is in no env of ${join(dir, ".cage", "cage.yaml")}, so cage would keep it unencrypted: it is added to an env there first`);
+      } else {
+        cage.set(to.ref, to.var, value);
+        return { text: `Kept $${name} as ${to.ref}:${to.var} in the cage at ${dir}; commit its .cage/cage.yaml and .cage/store.`, to: { cage: dir, ref: to.ref, var: to.var } };
+      }
+    }
+  }
+}
+
+/** The codemode call a nested call belongs to: its id up to the last `/` (pi's `<parent>/<n>`). */
+function parentCall(toolCallId: string): string | undefined {
+  const at = toolCallId.lastIndexOf("/");
+  return at > 0 ? toolCallId.slice(0, at) : undefined;
+}
+
+/** What `secret_info` tells of a value, a form at a time; its text and its field. */
+async function told(params: InfoParams, value: string, call: { sessionId: string; toolCallId: string; ctx: ExtensionContext; files: HeldFiles }): Promise<{ text: string; field: Record<string, string | number | boolean> }> {
+  const name = params.name;
+  if (params.sha256 === true) {
+    const sha256 = createHash("sha256").update(value).digest("hex");
+    return { text: `$${name} sha256: ${sha256}`, field: { sha256 } };
+  } else if (params.length === true) {
+    const length = [...value].length;
+    return { text: `$${name} length: ${length} characters`, field: { length } };
+  } else if (params.matches !== undefined) {
+    const matches = new RegExp(params.matches).test(value);
+    return { text: `$${name} matches /${params.matches}/: ${String(matches)}`, field: { matches } };
+  } else if (params.equals !== undefined) {
+    const other = params.equals;
+    if (!sessionSecrets.has(call.sessionId, other)) {
+      throw new Error(unknownSecret(other));
+    } else {
+      const equals = sessionSecrets.values(call.sessionId, [other])[other] === value;
+      return { text: `$${name} equals $${other}: ${String(equals)}`, field: { equals } };
+    }
+  } else if (params.file === true) {
+    const parent = parentCall(call.toolCallId);
+    if (parent === undefined) {
+      throw new Error("file works only inside a codemode call: its file is removed when that call ends");
+    } else {
+      const dir = join(await scratchWorkspaceRoot(call.ctx), FILES_DIR);
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const file = join(dir, `${name}-${randomUUID()}`);
+      writeFileSync(file, value, { mode: 0o600, flag: "wx" });
+      call.files.add(parent, file);
+      return { text: `$${name} in ${file} (mode 0600), removed when this codemode call ends`, field: { file } };
+    }
+  } else {
+    throw new Error("secret_info tells one of sha256, length, matches, equals or file");
+  }
+}
+
+/** The three tools of the namespace, their texts the instruction set's; every agent has them, subagents too. */
+export function registerSecretTools(pi: ExtensionAPI, deps: SecretToolsDeps): void {
+  const files = new HeldFiles();
+  pi.on("tool_execution_end", (event) => {
+    files.end(event.toolCallId);
+  });
+  pi.on("session_shutdown", () => {
+    files.endAll();
+  });
+
+  registerOwnTool(pi, {
+    name: "secret_get",
+    label: "Load secret",
+    parameters: Type.Object({ from: FromSchema, name: Type.String() }),
+    outputSchema: Type.Object({ name: Type.String() }),
+    exposure: "codemode",
+    namespace: SECRETS_NAMESPACE,
+    executionMode: "sequential",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    async execute(toolCallId, params: { from: From; name: string }, signal, _onUpdate, ctx) {
+      const nameProblem = secretNameProblem(params.name);
+      if (deps.mode() === "plan") {
+        throw new Error(SECRETS_PLAN_REFUSAL);
+      } else if (nameProblem !== undefined) {
+        throw new Error(nameProblem);
+      } else {
+        const value = await loadedValue(params.from, params.name, { toolCallId, signal, ctx, agentDir: deps.agentDir });
+        const problem = valueProblem(value);
+        if (problem !== undefined) {
+          throw new Error(`Not loaded: ${problem}`);
+        } else {
+          sessionSecrets.set(ctx.sessionManager.getSessionId(), params.name, value);
+          return {
+            content: [{ type: "text", text: `Loaded $${params.name}: every bash command of this session gets it.` }],
+            details: undefined,
+            structuredContent: { name: params.name } as never,
+          };
+        }
+      }
+    },
+  });
+
+  registerOwnTool(pi, {
+    name: "secret_set",
+    label: "Save secret",
+    parameters: Type.Object({ name: Type.String(), to: ToSchema }),
+    outputSchema: Type.Object({ name: Type.String(), to: Type.Record(Type.String(), Type.String()) }),
+    exposure: "codemode",
+    namespace: SECRETS_NAMESPACE,
+    executionMode: "sequential",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    async execute(_toolCallId, params: { name: string; to: To }, _signal, _onUpdate, ctx) {
+      const sessionId = ctx.sessionManager.getSessionId();
+      if (deps.mode() === "plan") {
+        throw new Error(SECRETS_PLAN_REFUSAL);
+      } else if (!sessionSecrets.has(sessionId, params.name)) {
+        throw new Error(unknownSecret(params.name));
+      } else {
+        const value = sessionSecrets.values(sessionId, [params.name])[params.name] ?? "";
+        const saved = await savedTo(params.to, params.name, value, deps, ctx);
+        return { content: [{ type: "text", text: saved.text }], details: undefined, structuredContent: { name: params.name, to: saved.to } as never };
+      }
+    },
+  });
+
+  registerOwnTool(pi, {
+    name: "secret_info",
+    label: "About a secret",
+    parameters: Type.Object({
+      name: Type.String(),
+      sha256: Type.Optional(Type.Literal(true)),
+      length: Type.Optional(Type.Literal(true)),
+      matches: Type.Optional(Type.String()),
+      equals: Type.Optional(Type.String()),
+      file: Type.Optional(Type.Literal(true)),
+    }),
+    outputSchema: Type.Object({
+      name: Type.String(),
+      sha256: Type.Optional(Type.String()),
+      length: Type.Optional(Type.Number()),
+      matches: Type.Optional(Type.Boolean()),
+      equals: Type.Optional(Type.Boolean()),
+      file: Type.Optional(Type.String()),
+    }),
+    exposure: "codemode",
+    namespace: SECRETS_NAMESPACE,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    async execute(toolCallId, params: InfoParams, _signal, _onUpdate, ctx) {
+      const sessionId = ctx.sessionManager.getSessionId();
+      const forms = (["sha256", "length", "matches", "equals", "file"] as const).filter((form) => params[form] !== undefined);
+      if (forms.length !== 1) {
+        throw new Error(`secret_info tells exactly one of sha256, length, matches, equals or file; this call names ${forms.length === 0 ? "none" : forms.join(", ")}`);
+      } else if (!sessionSecrets.has(sessionId, params.name)) {
+        throw new Error(unknownSecret(params.name));
+      } else {
+        const value = sessionSecrets.values(sessionId, [params.name])[params.name] ?? "";
+        const answer = await told(params, value, { sessionId, toolCallId, ctx, files });
+        return { content: [{ type: "text", text: answer.text }], details: undefined, structuredContent: { name: params.name, ...answer.field } as never };
+      }
+    },
+  });
+}

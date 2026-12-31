@@ -651,6 +651,8 @@ export type RunOptions = {
   timeoutMs?: number;
   /** Each piece of output as it comes. */
   onData?: (text: string) => void;
+  /** The command's stdout, taken here alone: never in its logs or shown (a secret's value, harness_secrets). */
+  stdout?: (chunk: Buffer) => void;
   spawner?: Spawner;
   /**
    * The command is handed over, still running, once this resolves (the operator's /background):
@@ -716,11 +718,15 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
     };
     const receive = (channel: Channel, chunk: Buffer): void => {
       received += 1;
-      const shown = options.output.write(channel, chunk);
-      if (SHOWN.has(channel) && shown !== "") {
-        options.onData?.(shown);
+      if (channel === "stdout" && options.stdout !== undefined) {
+        options.stdout(chunk); // its caller's alone: neither kept nor shown
       } else {
-        // kept, not shown
+        const shown = options.output.write(channel, chunk);
+        if (SHOWN.has(channel) && shown !== "") {
+          options.onData?.(shown);
+        } else {
+          // kept, not shown
+        }
       }
       if (exited !== undefined) {
         quiet(); // output after the shell's exit: read on

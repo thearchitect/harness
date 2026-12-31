@@ -106,7 +106,8 @@ export async function secretCommand(home: string, args: string[], options: { std
         } else if (value === "") {
           throw new Error("no value on stdin");
         } else {
-          store.set(ref, variable, value);
+          // harness's own too: the operator's command writes them (harness telegram login, the proxy)
+          store.keep(ref, variable, value, { mcpServers: servers, harnessOwn: true });
           print(`kept ${ref}:${variable} in ${store.root}; commit its .cage/cage.yaml and .cage/store to carry it to your other machines`);
           await tellHub(home);
         }

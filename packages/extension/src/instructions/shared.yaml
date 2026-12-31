@@ -404,8 +404,9 @@ tools:
           - If the work needs a secret the agreed plan did not list, first say in chat which secret and why, then call ask_secret.
           - Never ask for a secret for work the operator did not ask for. Never ask for a secret's value in chat.
           - Use a secret only as `$NAME` inside bash commands; never print it.
-          - When it must outlive the session, store it without reading it: give it to the program that keeps it (`printf '%s' "$NAME" | harness hub proxy on --stdin`); the operator's own secret, for work beyond one project, to harness's store as `user:<name>.env`, and a secret of an MCP server of `~/.harness/agent/mcp.json` as `mcp:<server>.env` (`printf '%s' "$NAME" | harness secret set user:<name>.env NAME --stdin`); a project's secret to the project's own cage (the cage skill), never to harness's store.
-          - Use a secret of harness's store through `harness secret run <ref>... - <command>`; never `harness secret get` in a command of yours: it prints the value. A stdio server of `~/.harness/agent/mcp.json` gets its secret the same way: its `command` is `harness`, its `args` `["secret", "run", "--no-mask", "mcp:<server>.env", "-", "<its command>"]`; never a `!harness secret get` value.
+          - When it must outlive the session, store it without reading it: give it to the program that keeps it (`printf '%s' "$NAME" | harness hub proxy on --stdin`); the operator's own secret, for work beyond one project, to harness's store as `user:<name>.env`, and a secret of an MCP server of `~/.harness/agent/mcp.json` as `mcp:<server>.env`, with `tools.secret_set` in codemode; a project's secret to the project's own cage, the same way, never to harness's store.
+          - To use a secret of harness's store or of a cage, load it into the session with `tools.secret_get` in codemode, then use it as `$NAME`; to run a program with a store's secrets in its environment, `harness secret run <ref>... - <command>`. Never `harness secret get` in a command of yours: it prints the value. A stdio server of `~/.harness/agent/mcp.json` gets its secret the same way: its `command` is `harness`, its `args` `["secret", "run", "--no-mask", "mcp:<server>.env", "-", "<its command>"]`; never a `!harness secret get` value.
+          - Load or save a secret (`secret_get`, `secret_set`) only when the operator asked for it or agreed to it beforehand, in so many words; `secret_info` tells about a loaded one without its value.
           - When cage finds no usable key, offer to create one and create it only with the operator's consent: `~/.ssh/id_ed25519` when the operator has no key at all, `~/.ssh/id_ed25519_cage` when every key has a passphrase; then `harness doctor --fix`.
     parameters:
       name: "The environment variable for bash commands: A-Z, 0-9 and _, e.g. GITHUB_TOKEN"
@@ -476,6 +477,12 @@ tools:
       outcomes[].client: "applied in a client's store: that client"
       outcomes[].value: "applied: the value now; conflict: the value changed meanwhile"
       outcomes[].reason: "refused: why"
+  secret_get:
+    description: "Load a secret into this session's secrets under `name`, without its value reaching you: from harness's store (`secret` and `var`), a cage (`cage`, its folder, with `ref` and `var`), a file (`file`, whole or its `.env` variable `var`) or a command's output (`command`). Every bash command then gets it as `$NAME`. Returns the name."
+  secret_set:
+    description: "Save a secret of this session, without its value reaching you: to harness's store (`secret` and `var`; a user's or an MCP server's secret only, never a project's) or to a project's cage (`cage`, its folder, with `ref` and `var`). Returns where it went."
+  secret_info:
+    description: "Learn about a secret of this session without its value: its SHA-256, its length, whether it matches a regular expression, whether it equals another secret of the session; or a file holding it (mode 0600, removed when this codemode call ends) for a tool that takes only a path."
   ask_user:
     guidelines:
       - |-
@@ -535,6 +542,9 @@ schemas:
   symbol_occurrence:
     "": Which occurrence of the identifier on the line (1-based), when it occurs more than once
 namespaces:
+  harness_secrets:
+    description: "Secrets of the session for codemode: load one from harness's store, a cage, a file or a command into this session, save one to harness's store or a cage, learn about one — never its value. Only when the operator asked for it or agreed to it beforehand, as the Secrets rule says."
+    instructions: ""
   harness_settings:
     description: "harness's settings — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's, this session's name: read and changed by their owners. Only on the operator's explicit request (the harness-settings skill)"
     instructions: |-

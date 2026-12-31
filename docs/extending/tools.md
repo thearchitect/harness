@@ -163,6 +163,35 @@ default is started in its form that prints, and no flag that makes a command qui
 subagent's task has its `expect_s` too: its event tells how long it has run, its cost, its last
 line and its own tasks with their logs ([subagents.md](subagents.md)).
 
+## Secrets of the session
+
+A session's secrets (`packages/extension/src/tools/secrets.ts`) live in its agent's memory: `ask_secret`
+and the browser's `secrets.take` put them there, every command gets them as environment variables,
+every tool result has them masked. The codemode namespace `harness_secrets`
+(`packages/extension/src/tools/secret-tools.ts`) makes them the one place of exchange, for scripts
+only (exposed as `harness_settings`' tools are, never declared to the model) and without a skill to
+open them: the prompt's Secrets rule says when to use them. Every agent has them, subagents too.
+
+- `secret_get { from, name }` loads a value under `name` and answers the name only. `from` is harness's
+  store (`{ secret, var }`, read as `harness secret` reads it: through a child's stdout under
+  `cage run -no-mask`), any cage (`{ cage, ref, var }`, its folder, a file's reference or an `@env`),
+  a file (`{ file, var? }`, whole or one variable of a `.env`) or a command's stdout (`{ command }`).
+  The command runs as bash runs it, its log in the session workspace, but it is not recorded (a value
+  piped or redirected would be in the log) and its stdout goes into the value alone: the log has its
+  stderr, its status and the line `[secret → $NAME: N bytes]`.
+- `secret_set { name, to }` saves one: to harness's store (`{ secret, var }`, through
+  `SecretsStore.keep`, the boundary of `harness secret set`; `harness:` refused, its programs write
+  those) or to a project's cage (`{ cage, ref, var }`, `cage set -stdin`; a file in no env of its
+  `cage.yaml` is refused, cage would keep it unencrypted).
+- `secret_info { name, … }` tells one thing about a loaded secret, never its value: `sha256`,
+  `length`, `matches` (a regular expression), `equals` (another name), or `file` — a 0600 file in
+  the session workspace for a tool that takes only a path, removed when the codemode call that made
+  it ends.
+
+In PLAN `secret_get` and `secret_set` are refused; `secret_info` works in both modes. A value is
+refused when it is empty, shorter than `ask_secret` allows, holds a NUL byte or is longer than
+64 KiB (every command's environment carries it).
+
 ## The desktop of this machine
 
 A desktop bundle gives the agents its machine's desktop through

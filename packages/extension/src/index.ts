@@ -61,6 +61,7 @@ import { Subagents } from "./tasks/subagent.ts";
 import { TaskBook } from "./tasks/tasks.ts";
 import { registerTaskTools } from "./tasks/tools.ts";
 import { registerAskSecret } from "./tools/ask_secret.ts";
+import { registerSecretTools } from "./tools/secret-tools.ts";
 import { registerAskUser } from "./tools/ask_user.ts";
 import { BashCalls, registerBuiltins, type BuiltinsDeps } from "./tools/builtins.ts";
 import { registerPackages } from "./packages/command.ts";
@@ -1295,6 +1296,8 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   registerPackages(pi, layoutOf(host.dataDir).agent);
   registerProjectTree(pi);
   registerAskSecret(pi, host.interactions);
+  // the session's secrets for codemode, no skill to open them: the prompt's Secrets rule says when
+  registerSecretTools(pi, { mode: builtins.mode, agentDir: builtins.agentDir, hub: host.hub });
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);
   registerBanner(pi, bannerKitOf(bundle), authorize);
