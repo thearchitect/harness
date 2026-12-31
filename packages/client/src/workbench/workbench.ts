@@ -11,7 +11,6 @@ import type { CompletionSource } from "../input/completion.ts";
 import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/model-ref.ts";
 import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
-import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { BrowserItem, BundleNews, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import { pastesAsFile } from "../input/paste.ts";
@@ -28,7 +27,8 @@ import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
 import { deviceRows, networkRows, permissionRows, PROXY_WITH_CREDENTIALS, proxyRows, secretsRow } from "./hub-section.ts";
 import { permissionRowId, requestWay } from "#protocol/permissions.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
-import { INSTRUCTIONS_ROW, LEND_ROW, PANEL_ROWS, PERMISSIONS_ROW, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
+import { ownUiRows, uiSections, type UiRow } from "./ui-section.ts";
+import { CHOICE_SECTIONS, INSTRUCTIONS_ROW, LEND_ROW, PANEL_ROWS, PERMISSIONS_ROW, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelRowId, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
 import { thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { lentTo, WITHHELD_SETTING, withheldSetting } from "../model/mcp-lending.ts";
@@ -425,7 +425,6 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "panel", description: "The panel, on a row of it (/panel proxy)" },
   { name: "tree", description: "Move to another point of the session's tree" },
   { name: "fork", description: "Copy this session into a folder you choose (its own first): its whole history in a new tab beside it" },
-  { name: "settings", description: "Theme, keys, thinking titles" },
   { name: "cfg:keys", description: "Your keys for the actions and commands: press one on a row to set it" },
   { name: "browser", description: "This machine's browser: opened, or brought to the front" },
   { name: "bash", description: "Run a command yourself; the model sees it and its output" },
@@ -492,8 +491,8 @@ export type WorkbenchOptions = {
   update?: UpdateHook;
   /** The themes this UI can draw (`ui.theme` names). */
   themes?: () => string[];
-  /** Settings only this kind of UI has (the app's fonts and notifications): rows of /settings. */
-  uiSettings?: () => UiSetting[];
+  /** The rows of the panel's UI tab only this kind of UI has (the TUI's images, the app's fonts and notifications): ui-section.ts. */
+  uiRows?: () => UiRow[];
   /** Brings a file of a hub to this device (the app downloads it); without it the path is shown. */
   offerFile?: (node: string, path: string) => void;
   /** What this client does with the files shown in its sessions (client/files/): their rows' actions, `/files`; none: no actions. */
@@ -512,8 +511,6 @@ export type WorkbenchOptions = {
   relays?: boolean;
 };
 
-/** A row of /settings a UI adds: choosing it runs `choose` (which may open its own list). */
-export type UiSetting = { value: string; label: string; description?: string; choose(): void | Promise<void> };
 
 export class Workbench {
   readonly client: ClientModel;
@@ -553,7 +550,7 @@ export class Workbench {
   private readonly clock: Clock;
   private readonly update: UpdateHook | undefined;
   private readonly themes: () => string[];
-  private readonly uiSettings: () => UiSetting[];
+  private readonly uiRows: () => UiRow[];
   private readonly offerFile: ((node: string, path: string) => void) | undefined;
   /** The files shown in the window's sessions and what this client does with them (none: no actions). */
   readonly files: ClientFiles | undefined;
@@ -612,7 +609,7 @@ export class Workbench {
     });
     this.update = options.update;
     this.themes = options.themes ?? (() => []);
-    this.uiSettings = options.uiSettings ?? (() => []);
+    this.uiRows = options.uiRows ?? (() => []);
     this.offerFile = options.offerFile;
     this.holdsHome = options.holdsHome ?? (() => false);
     this.addHub = options.addHub;
@@ -820,7 +817,6 @@ export class Workbench {
    * the changes they make themselves end; what may fail is attempted once (pursuit.ts).
    */
   private react(): void {
-    this.refreshSettings();
     this.joinTalked();
     this.followDrafts();
     this.followShown();
@@ -1411,9 +1407,6 @@ export class Workbench {
       case "/fork":
         this.forkActive();
         return true;
-      case "/settings":
-        await this.settingsPicker();
-        return true;
       case "/cfg:keys":
         this.openKeysDialog();
         return true;
@@ -1575,74 +1568,6 @@ export class Workbench {
     this.prefillCounter += 1;
     this.prefill = { key: String(this.prefillCounter), text };
     this.client.changed();
-  }
-
-  /**
-   * Settings as a list in the editor's place: the theme (the user's UI settings, shared by their
-   * clients) and the hub's thinking titles. Context is magic-context's: no compaction to switch.
-   */
-  async settingsPicker(): Promise<void> {
-    const tab = this.activeTab();
-    const api = tab !== undefined ? this.client.connections.get(tab.hub) : undefined;
-    const own = this.uiSettings();
-    const titles = (): boolean | undefined => {
-      const settings = tab !== undefined ? this.client.hubStatus(tab.hub)?.settings : undefined;
-      return settings !== undefined ? thinkingTitlesOn(settings) : undefined;
-    };
-    this.openPicker({
-      id: "settings",
-      title: "Settings",
-      items: this.settingsItems(own, titles()),
-      choose: async (value) => {
-        if (value === "keys") {
-          this.openKeysDialog();
-        } else if (value === "theme") {
-          this.openPicker({
-            id: "theme",
-            title: "Theme",
-            items: this.themes().map((name) => ({ value: name, label: name })),
-            choose: (name) => this.client.ui.set("ui.theme", name),
-          });
-        } else if (value.startsWith("ui:")) {
-          await own.find((setting) => `ui:${setting.value}` === value)?.choose();
-        } else if (value === "thinkingTitles") {
-          const on = titles();
-          await api?.request("settings_set", { key: "agents.thinkingTitles", value: on !== true });
-          this.notify("info", `thinking titles: ${on === true ? "off" : "on"}, from the next request`);
-        } else {
-          throw new Error(`no such setting: ${value}`);
-        }
-      },
-    });
-  }
-
-  /** The rows of /settings as the settings are now: drawn again at every change of them, whoever made it (refreshSettings). */
-  private settingsItems(own: UiSetting[], titles: boolean | undefined): PickerItem[] {
-    const theme = uiTheme(this.client.ui.values);
-    return [
-      { value: "theme", label: `theme: ${theme}`, description: "this client" },
-      { value: "keys", label: "keys…", description: "this client's keys for the actions (/cfg:keys)" },
-      ...own.map((setting) => ({ value: `ui:${setting.value}`, label: setting.label, ...(setting.description !== undefined ? { description: setting.description } : {}) })),
-      ...(titles !== undefined ? [{ value: "thinkingTitles", label: `thinking titles: ${titles ? "on" : "off"}`, description: "Claude's: short titles live, in place of the summary; this hub's sessions" }] : []),
-    ];
-  }
-
-  /** /settings open: its rows follow the settings (the hub's status, this client's store), whoever changed them. */
-  private refreshSettings(): void {
-    const picker = this.picker;
-    const tab = this.activeTab();
-    if (picker?.id !== "settings") {
-      return; // not open
-    } else {
-      const settings = tab !== undefined ? this.client.hubStatus(tab.hub)?.settings : undefined;
-      const items = this.settingsItems(this.uiSettings(), settings !== undefined ? thinkingTitlesOn(settings) : undefined);
-      if (JSON.stringify(items) !== JSON.stringify(picker.items)) {
-        this.picker = { ...picker, items };
-        this.client.changed();
-      } else {
-        // as drawn
-      }
-    }
   }
 
   /**
@@ -2081,11 +2006,11 @@ export class Workbench {
     const row = name === "" ? "madness" : panelRowNamed(name);
     if (name === "" && this.panelState.remembered) {
       this.reopenPanel();
-    } else if (row === "instructions") {
-      // on the session's set
-      const tab = this.activeTab();
-      const state = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id))?.state : undefined;
-      this.openPanel(state !== undefined ? `${INSTRUCTIONS_ROW}${state.instructions}` : row);
+    } else if (row !== undefined && CHOICE_SECTIONS.has(row as PanelRowId)) {
+      // on the choice made (the session's set, the theme, ...); none made: the section's first, told
+      const section = this.panel().find((candidate) => candidate.id === sectionOf(row));
+      const chosen = section?.items.find((item) => item.kind === "radio" && item.on)?.id;
+      this.openPanel(chosen ?? row);
     } else if (row !== undefined && row.startsWith(PERMISSIONS_ROW)) {
       void this.openPermissionRow(row);
     } else if (row !== undefined) {
@@ -2240,6 +2165,7 @@ export class Workbench {
         items: [{ kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder: tab?.title ?? "", ...session }],
       },
       { id: "instructions", tab: "session", title: "instructions", items: instructionRows(state, session) },
+      ...uiSections(this.ownUiRows(), this.uiRows()),
       {
         id: "hub",
         tab: "hub",
@@ -2257,7 +2183,7 @@ export class Workbench {
       this.magicContextSection(state !== undefined ? tab : undefined),
       // the hub's machine's macOS permissions: only where it tells them (macOS)
       ...(status?.permissions !== undefined ? [{ id: "permissions" as const, tab: "hub" as const, title: "permissions", items: permissionRows(status.permissions) }] : []),
-      { id: "advanced", tab: "hub", title: "advanced", items: [this.lspRow(), secretsRow(status)] },
+      { id: "advanced", tab: "hub", title: "advanced", items: [this.lspRow(), this.thinkingTitlesRow(), secretsRow(status)] },
       this.updateSection(state !== undefined),
     ];
     const said = this.panelState.said;
@@ -2543,9 +2469,18 @@ export class Workbench {
     }
   }
 
-  /** Enter in a field of the panel: what it holds goes to the hub; refused, why shows under it. */
+  /** Enter in a field of the panel: what it holds goes to this client's settings or to the hub; refused, why shows under it. */
   async submitPanelField(id: PanelId, typed: string): Promise<void> {
-    const value = typed.trim();
+    const ui = this.uiRow(id);
+    if (ui !== undefined) {
+      await this.changeUi(id, () => ui.apply(typed));
+    } else {
+      await this.submitHubField(id, typed.trim());
+    }
+  }
+
+  /** A field of the hub's settings applied. */
+  private async submitHubField(id: PanelId, value: string): Promise<void> {
     await this.changeHub(id, async (hub) => {
       switch (id) {
         case "network.listen":
@@ -2586,6 +2521,27 @@ export class Workbench {
     await this.client.askStatus(hub, "hub_provider_proxy_set", { direct: change });
     const added = this.client.hubStatus(hub)?.providerProxy.direct?.find((host) => !before.includes(host));
     this.panelState.select(added !== undefined ? `direct:${added}` : "proxy.direct");
+  }
+
+  /** The rows of the UI tab: every client's, then this kind of client's own. */
+  private ownUiRows(): UiRow[] {
+    return ownUiRows({ ui: this.client.ui, themes: this.themes(), openKeys: () => this.openKeysDialog() });
+  }
+
+  /** A row of the UI tab by its id, as the settings are now. */
+  private uiRow(id: PanelId): UiRow | undefined {
+    return [...this.ownUiRows(), ...this.uiRows()].find((row) => row.item.id === id);
+  }
+
+  /** A change of this client's settings from the UI tab: refused, why shows under its row. */
+  private async changeUi(id: PanelId, change: () => void | Promise<void>): Promise<void> {
+    this.panelState.said = undefined;
+    try {
+      await change();
+    } catch (error) {
+      this.panelState.said = { id, note: { text: error instanceof Error ? error.message : String(error), tone: "error" } };
+    }
+    this.client.changed();
   }
 
   /** A change of the panel hub's settings: refused, why shows under its row; what it says (where it opened), too. */
@@ -2753,6 +2709,18 @@ export class Workbench {
     }
   }
 
+  /** The panel hub's Claude's thinking titles (`agents.thinkingTitles`): on or off, from each session's next request. */
+  private thinkingTitlesRow(): PanelItem {
+    const hub = this.panelHub();
+    const settings = hub !== undefined ? this.client.hubStatus(hub)?.settings : undefined;
+    const row = { kind: "toggle", id: "thinking.titles", label: "thinking titles", tone: "success" } as const;
+    if (settings === undefined) {
+      return { ...row, on: false, disabled: true, note: "unknown", why: "its hub does not tell it" };
+    } else {
+      return { ...row, on: thinkingTitlesOn(settings) };
+    }
+  }
+
   /** /cfg:keys in the editor's place: the actions' keys, the client's own set by a press. */
   openKeysDialog(): void {
     this.picker = undefined;
@@ -2816,7 +2784,11 @@ export class Workbench {
   async choosePanel(value: PanelId): Promise<void> {
     const tab = this.activeTab();
     const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    if (value === "update" || value.startsWith("update.")) {
+    const ui = this.uiRow(value);
+    if (ui !== undefined) {
+      // this client's own: an action opens what it names (the panel closed), the rest applies here
+      await (ui.item.kind === "action" ? ui.apply() : this.changeUi(value, () => ui.apply()));
+    } else if (value === "update" || value.startsWith("update.")) {
       await this.applyUpdateRow(value as UpdateRowId);
     } else if (value.startsWith(PERMISSIONS_ROW)) {
       await this.requestPermission(value);
@@ -2849,6 +2821,14 @@ export class Workbench {
         await this.client.connection(hub).request("settings_set", { key: "agents.lsp", value: !on });
       } else {
         this.notify("info", "lsp: this hub does not tell it");
+      }
+    } else if (value === "thinking.titles") {
+      const hub = this.panelHub();
+      const settings = hub !== undefined ? this.client.hubStatus(hub)?.settings : undefined;
+      if (hub !== undefined && settings !== undefined) {
+        await this.client.connection(hub).request("settings_set", { key: "agents.thinkingTitles", value: !thinkingTitlesOn(settings) });
+      } else {
+        this.notify("info", "thinking titles: this hub does not tell it");
       }
     } else if (value.startsWith(LEND_ROW)) {
       // a server of this machine lent to the panel's hub, or withheld from it from now on

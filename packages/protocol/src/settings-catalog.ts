@@ -1,6 +1,6 @@
 // Every setting harness knows, in one place: its key, its group (whose it is), the schema of its
 // value, its default, what it does, and whether it is a secret or changed by hand only. Every write
-// path checks a change here — the panel and /settings through the hub, /cfg:keys and the store of a
+// path checks a change here — the panel through the hub, its UI tab, /cfg:keys and the store of a
 // client, the agent's harness_settings tools — and docs/operations/settings.md lists the same keys
 // with the same defaults (settings-catalog.test.ts).
 //

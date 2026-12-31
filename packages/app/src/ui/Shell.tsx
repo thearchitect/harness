@@ -452,8 +452,8 @@ function PanelValue({ item }: { item: PanelItem }) {
 
 /**
  * A field of the panel. The session's name applies as it is typed (Workbench.editSessionName) and at
- * once when left; a field of the hub's settings applies with Enter alone, and left without it shows
- * the hub's value again. ↑/↓ move on to the next rows as on every row.
+ * once when left; a field of the hub's settings or of this client's (the UI tab) applies with Enter
+ * alone, and left without it shows the setting's value again. ↑/↓ move on to the next rows as on every row.
  */
 function PanelField({ item, workbench }: { item: Extract<PanelItem, { kind: "text" | "field" }>; workbench: Workbench }) {
   const field =

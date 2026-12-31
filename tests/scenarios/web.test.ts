@@ -247,10 +247,15 @@ export const scenario = defineScenario({
           return files.length === 1 ? (JSON.parse(readFileSync(files[0] ?? "", "utf8")) as Record<string, unknown>) : {};
         };
         const field = web.page.getByRole("textbox", { name: "Message" });
-        await field.fill("/settings");
+        await field.fill("/panel font.chat");
         await web.submit();
-        // unless chosen: Terminus 22 (a wide window)
-        await web.page.getByRole("button", { name: /^chat font: terminus 22/ }).click();
+        // the UI tab's FONTS; unless chosen: Terminus 22 (a wide window)
+        const panel = web.page.getByRole("menu", { name: "harness panel" });
+        const chat = panel.getByRole("button", { name: "chat font", exact: true });
+        await chat.getByText("terminus 22").waitFor();
+        await panel.getByRole("button", { name: "panels font", exact: true }).waitFor();
+        await chat.click();
+        await panel.waitFor({ state: "detached" });
         await web.page.getByRole("button", { name: "iosevka-term", exact: true }).click();
         await web.page.getByRole("button", { name: "16px", exact: true }).click();
         await web.waitForScreen((screen) => screen.editor === "editor");
@@ -511,7 +516,12 @@ export const scenario = defineScenario({
           await until(async () => (await focused()) === row, `the keyboard on ${row}`);
         };
         await focusedOn("madness");
-        // → shows the tab beside, the keyboard on its first row, never on the tabs
+        // → shows the tab beside, the keyboard on its row (UI's: where it was left), never on the tabs
+        await web.page.keyboard.press("ArrowRight");
+        await panel.getByText("THEME", { exact: true }).waitFor();
+        await until(async () => (await focused()) !== undefined, "the keyboard on a row of UI");
+        const ui = (await focused()) ?? "";
+        assert.equal(await tab("UI").evaluate((node) => node === document.activeElement), false, "the tab bar is no row");
         await web.page.keyboard.press("ArrowRight");
         await panel.getByText("NETWORK", { exact: true }).waitFor();
         await until(async () => (await focused()) !== undefined, "the keyboard on a row of HUB");
@@ -522,7 +532,7 @@ export const scenario = defineScenario({
         await until(async () => (await focused()) !== first, "the keyboard on the next row");
         const second = (await focused()) ?? "";
         await web.page.keyboard.press("ArrowLeft");
-        await focusedOn("madness");
+        await focusedOn(ui);
         await web.page.keyboard.press("ArrowRight");
         await focusedOn(second);
         // a click shows a tab, on its row
@@ -542,7 +552,9 @@ export const scenario = defineScenario({
         await web.page.keyboard.press("Control+Backslash");
         await panel.getByText("MAGIC CONTEXT", { exact: true }).waitFor();
         await focusedOn(second);
-        // ← to SESSION: its row, madness, has the focus
+        // ← to UI, ← to SESSION: its row, madness, has the focus
+        await web.page.keyboard.press("ArrowLeft");
+        await focusedOn(ui);
         await web.page.keyboard.press("ArrowLeft");
         await panel.getByText("MODE", { exact: true }).waitFor();
         await focusedOn("madness");

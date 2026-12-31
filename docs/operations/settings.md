@@ -79,7 +79,9 @@ window's state, its other hubs with their credentials. One store per client:
 
 ## Interface settings
 
-A client's own (its store); one set of keys for every client, each drawing those it has.
+A client's own (its store); one set of keys for every client, each drawing those it has. The
+panel's UI tab sets them, a row each (`/panel <row>`: [app.md](app.md)), all but `ui.panes` (the
+strip's edge dragged), `mcp.withheldFrom` (HUB's LENDING) and the keys (`/cfg:keys`).
 
 | Key | Default | Meaning |
 |---|---|---|

@@ -46,7 +46,7 @@ import { viewStoreOf } from "#client/settings/stores.ts";
 import { addNetworkRemote, networkRemotes, type NetworkRemote } from "#client/settings/remotes.ts";
 import { keymapOf } from "#client/input/policy.ts";
 import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
-import { appSettings } from "./settings.ts";
+import { appUiRows } from "./settings.ts";
 import { sessionStore } from "./sql";
 import { diagramDrawer } from "./diagrams";
 import { mermaidModeOf } from "#client/diagrams/block.ts";
@@ -109,7 +109,7 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
     addHub: async (url, code) => {
       await openRemote(await addNetworkRemote(store, url, code, `${Platform.OS} app`));
     },
-    uiSettings: () => appSettings(client, workbench, { supported: NOTIFICATIONS_SUPPORTED, request: requestNotifications }),
+    uiRows: () => appUiRows(client, workbench, { supported: NOTIFICATIONS_SUPPORTED, request: requestNotifications }),
     // an exported session comes to this device
     copyText: (text) => void Clipboard.setStringAsync(text),
     // in pieces (files_get): a file never comes in one frame

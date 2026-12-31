@@ -150,6 +150,15 @@ The same in the TUI and the app:
     choice), SESSION (its name — a field that takes typing as soon as it is selected and names
     the session as you type, no enter) and INSTRUCTIONS (a radio row for each instruction set, the
     session's on: enter chooses another, [settings](settings.md#instruction-sets));
+  - UI, this client's own settings ([settings.md](settings.md#interface-settings)) — THEME (a radio
+    row for each theme); DIAGRAMS (Mermaid blocks `off` as code, `final` when the reply ends,
+    `streaming` while streaming; `as images` in the TUI; `with source`); IMAGES, the TUI's (`images`,
+    `image width` in cells); FONTS, the app's (`chat font`, `panels font`, each opening the list of
+    families, then of sizes); WINDOW (`notifications` in the web app, `scroll margin` and
+    `scroll margin ↔`, `keys...` — /cfg:keys); PREFETCH (`all` every session, `tabs` open tabs,
+    `off` what is shown); UI ADVANCED, the TUI's (`code indent` in spaces, `output padding`);
+    CLIENT LOG (its level, a radio row each, and `log days`). A section a client has no row of is
+    not there;
   - HUB, the active session's hub — keep awake (the hub's machine kept from idle sleep while one of
     its agents works, `held` while it does, dim `unavailable` where its machine cannot), logs,
     restart hub; LENDING — a row for each MCP server of this machine, by its name (the browser, the
@@ -165,15 +174,17 @@ The same in the TUI and the app:
     (`System Settings opened on <machine>` under the row); checked again as the tab opens
     ([install.md](install.md#permissions)); ADVANCED —
     `lsp`, the agents' language servers (the `lsp_*` tools), off until turned on, from each
-    session's next run ([settings.md](settings.md));
+    session's next run, and `thinking titles`, Claude's thinking as titles, on until turned off,
+    from each session's next request ([settings.md](settings.md));
   - UPDATE — dependencies, the hub's update in its configuration: its phases, the switch red when
     ready, cancel, rollback ([install.md](install.md#updating-harness)); the tab takes the colour
     of the line over the field while the update waits for you: orange ready for its switch, red
     failed.
 
   The panel is never narrower than 32 columns of its font, in every client, and no row is wider;
-  what a value does not say (the way the proxy goes, why it fails) is under its row, whole. A hub's
-  field applies with `enter`; left without it, it has the hub's value again. A radio row marks
+  what a value does not say (the way the proxy goes, why it fails) is under its row, whole. A
+  field of the hub's or of the UI tab applies with `enter` (empty, a setting of UI takes its default
+  again; a wrong value is refused, why under it); left without it, it has its value again. A radio row marks
   the chosen `●`, the others `○`. A row that cannot
   change now is never hidden: it is dim, noted why (`no session`, `system`, `project`), and `enter`
   on it says more.
@@ -184,7 +195,7 @@ The same in the TUI and the app:
   nobody chose one, harness takes the junior model of the first provider you signed in to (Claude
   Haiku, GPT Luna, Gemini Flash-Lite, …), at the level `low`, and says so. A model the project's
   `.cortexkit/magic-context.jsonc` has is the project's: marked `project` and dim.
-- Lists in the editor's place (`ctrl+l` models, sessions, `/tree`, `/settings`) name each key in
+- Lists in the editor's place (`ctrl+l` models, sessions, `/tree`, the fonts) name each key in
   their hint line; the model list has Favorites (pi's `enabledModels`) and All, `tab` switches;
   every row has its thinking level (`←`/`→`, or a click on `‹`/`›`) and its star (`space`, or
   a click on it) ([models.md](../extending/models.md#the-model-list)).
@@ -257,7 +268,7 @@ editor); when the editor exits, the file's text is the draft — on the hub, so 
   elsewhere) is the browser's; harness's paste key (`ctrl+v` on a Mac, `alt+v` everywhere) reads
   the clipboard itself — a picture as a file, text as the browser's paste (a large one kept as a
   file, its path in the message); a browser that keeps the clipboard says so.
-- Notifications (off by default, `/settings`) when a session starts waiting or finishes and the
+- Notifications (off by default, the panel's UI tab) when a session starts waiting or finishes and the
   window is not in front.
 - The strip's width changes by dragging its edge (`ui.panes`); tabs reorder by dragging (for
   every client of yours): dropped onto a session, it takes its place; onto a separator, it goes
@@ -272,7 +283,7 @@ editor); when the editor exits, the file's text is the draft — on the hub, so 
 
 ## Settings
 
-`/settings` in the app has the theme (shared with the TUI), the fonts of its two zones —
+The panel's UI tab in the app has the theme (shared with the TUI), the fonts of its two zones —
 `ui.font.chat` (transcript and editor) and `ui.font.chrome` (strips, lists, footer, dialogs), each
 JetBrains Mono, Iosevka Term, Terminus or the system's monospace font with a size; unset, Terminus
 22, or 16 on a window too narrow for the strip at 22 — and the notifications. They live in your settings on the hub you came in through

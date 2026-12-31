@@ -128,6 +128,20 @@ const STATES: State[] = [
   // the panel's tabs; HUB's magic context rows wait disabled until the agent tells them: drawn as the always enabled `logs` then
   { name: "panel", action: "panel.toggle", shows: "SESSION", leave: "panel.toggle" },
   { name: "panel-hub", command: "/panel lend.browser", shows: "PROVIDERS PROXY", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "escape" },
+  // HUB's last section, ADVANCED: lsp, thinking titles once the hub told its settings, the store of secrets
+  {
+    name: "panel-hub-advanced",
+    command: "/panel thinking.titles",
+    shows: "ADVANCED",
+    ready: {
+      tui: (cells) => cells.some((row) => /thinking titles +●━━  on/.test(row.map((cell) => cell.chars || " ").join(""))),
+      web: (page) => page.getByRole("button", { name: "thinking titles", exact: true }).getByText("●━━  on").waitFor(),
+    },
+    leave: "escape",
+  },
+  // the UI tab, this client's settings: its first sections, then its last
+  { name: "panel-ui", command: "/panel theme", shows: "DIAGRAMS", leave: "escape" },
+  { name: "panel-ui-end", command: "/panel log.days", shows: "CLIENT LOG", leave: "escape" },
   // the macOS permissions of the hub's machine (the stand's file: the same on every system), each state in its tone, why under it
   {
     name: "panel-permissions",

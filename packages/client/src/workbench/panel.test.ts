@@ -6,7 +6,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PANEL_ROWS, panelRowNamed, PanelState, sectionOf, type PanelId, type PanelRowId, type PanelSection, type PanelSectionId, type PanelTab } from "./panel.ts";
 
-const TAB: Record<PanelSectionId, PanelTab> = { mode: "session", session: "session", instructions: "session", hub: "hub", lending: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", permissions: "hub", advanced: "hub", update: "update" };
+const TAB: Record<PanelSectionId, PanelTab> = {
+  mode: "session",
+  session: "session",
+  instructions: "session",
+  theme: "ui",
+  diagrams: "ui",
+  images: "ui",
+  fonts: "ui",
+  window: "ui",
+  prefetch: "ui",
+  "ui-advanced": "ui",
+  "client-log": "ui",
+  hub: "hub", lending: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", permissions: "hub", advanced: "hub", update: "update" };
 
 /** The panel's sections with every row known by name, these devices, and the servers lent `browser` and `desktop`. */
 function sections(devices: string[] = []): PanelSection[] {
@@ -62,11 +74,11 @@ test("←/→: the tabs in a circle, each on its own row; first opened, on its f
   const all = sections();
   const state = new PanelState();
   state.open("name", all);
-  const turned = [1, 1, 1, -1].map((delta) => {
+  const turned = [1, 1, 1, 1, -1].map((delta) => {
     state.turn(delta as 1 | -1);
     return [state.tab, state.cursor(all)];
   });
-  assert.deepEqual(turned, [["hub", "keep.awake"], ["update", "dependencies"], ["session", "name"], ["update", "dependencies"]]);
+  assert.deepEqual(turned, [["ui", "theme"], ["hub", "keep.awake"], ["update", "dependencies"], ["session", "name"], ["update", "dependencies"]]);
 });
 
 test("each tab keeps its row: ←/→ and a click go back to it", () => {
@@ -76,8 +88,13 @@ test("each tab keeps its row: ←/→ and a click go back to it", () => {
   state.move(1, all);
   state.turn(1);
   state.move(1, all);
+  assert.deepEqual([state.tab, state.cursor(all)], ["ui", "diagrams"]);
+  state.turn(1);
+  state.move(1, all);
   state.move(1, all);
   assert.deepEqual([state.tab, state.cursor(all)], ["hub", "restart"]);
+  state.turn(-1);
+  assert.deepEqual([state.tab, state.cursor(all)], ["ui", "diagrams"]);
   state.turn(-1);
   assert.deepEqual([state.tab, state.cursor(all)], ["session", "name"]);
   state.show("hub");
@@ -125,6 +142,20 @@ test("what failed under a row goes as the cursor leaves it", () => {
   assert.ok(state.said !== undefined);
   state.move(1, all);
   assert.equal(state.said, undefined);
+});
+
+test("the UI tab's choices: each in its section by its prefix; /panel names the section and its rows, never a choice", () => {
+  assert.deepEqual(
+    ["theme:light", "diagrams:final", "prefetch:tabs", "log:debug", "instructions:current-points", "diagrams.images", "log.days", "thinking.titles"].map((id) => sectionOf(id as PanelId)),
+    ["theme", "diagrams", "prefetch", "client-log", "instructions", "diagrams", "client-log", "advanced"],
+  );
+  assert.deepEqual(
+    ["theme", "diagrams", "scroll.margin.horizontal", "keys", "code.indent", "client.log", "thinking.titles", "theme:light", "settings"].map(panelRowNamed),
+    ["theme", "diagrams", "scroll.margin.horizontal", "keys", "code.indent", "client.log", "thinking.titles", undefined, undefined],
+  );
+  const state = new PanelState();
+  assert.ok(state.open("log.days", sections()));
+  assert.deepEqual([state.tab, state.cursor(sections())], ["ui", "log.days"]);
 });
 
 test("/panel <item>: the rows by name, the update's own ones, the permissions'; nothing else", () => {

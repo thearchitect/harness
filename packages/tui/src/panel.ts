@@ -8,8 +8,8 @@
 // Keys: ↑/↓ go round the open tab's rows, ←/→ show the tab beside on its own row (each tab keeps
 // its row), Space/Enter apply, Esc or Ctrl+\ close. The mouse: a click applies a row or shows a
 // tab, the pointer over a row selects it. In a field ←/→, Home/End and words move its cursor: a text
-// field (the session's name) applies as it is typed; a field of the hub's settings applies with Enter,
-// and left without it shows the hub's value again.
+// field (the session's name) applies as it is typed; a field of the hub's settings or of this client's
+// (the UI tab) applies with Enter, and left without it shows the setting's value again.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { cut } from "#extension/presentation/tui/cut.ts";
@@ -222,7 +222,7 @@ export class HarnessPanel implements Component, Focusable {
         // typing here: the field's own text stands, its cursor in it
         return field.render(room)[0] ?? "";
       } else {
-        // the hub's value (another client's change too) while nobody types here
+        // the setting's value (another client's change too) while nobody types here
         field.value = item.value;
         return item.value !== "" ? truncateToWidth(item.value, room, "…") : theme.fg("dim", truncateToWidth(item.placeholder, room, "…"));
       }

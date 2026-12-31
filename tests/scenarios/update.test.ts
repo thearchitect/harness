@@ -99,9 +99,11 @@ async function tabInLineColour(stand: Stand): Promise<void> {
     const cells = tui.terminal.cells();
     const at = (row: number, text: string): { fg: string | undefined } => ({ fg: cells[row]?.[(lines[row] ?? "").indexOf(text)]?.fg });
     const told = lines.findIndex((line) => line.includes("● hub local: update ready"));
-    const bar = lines.findIndex((line) => line.includes("SESSION") && line.includes("UPDATE"));
+    // the tabs' grid: UPDATE on its first row or under it (a narrow panel)
+    const bar = lines.findIndex((line) => line.includes("SESSION") && line.includes("HUB"));
+    const update = lines.findIndex((line, row) => row >= bar && line.includes("UPDATE"));
     const colour = at(told, "● hub local").fg;
-    assert.deepEqual(at(bar, "UPDATE"), { fg: colour }, "the tab in the line's colour");
+    assert.deepEqual(at(update, "UPDATE"), { fg: colour }, "the tab in the line's colour");
     assert.notEqual(at(bar, "HUB").fg, colour, "the other tabs in their own");
     await tui.press("\x1b");
   } finally {

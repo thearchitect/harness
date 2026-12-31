@@ -152,7 +152,7 @@ keys (its windows, the shell's tabs and splits) take ctrl+shift+t, w, o, e, ← 
 
 ## Your own keys: /cfg:keys
 
-`/cfg:keys` (or `keys…` in `/settings`) lists the global actions in the field's place, each with
+`/cfg:keys` (or `keys...` on the panel's UI tab) lists the global actions in the field's place, each with
 its keys as chips: its default first, then the client's own keys for it, then an empty slot. Under
 them the commands: the client's (but those that are actions already, and those that need an
 argument) and the active session's — its extensions', prompts' and skills', each with whose it is;

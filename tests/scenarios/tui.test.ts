@@ -121,37 +121,87 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "settings: the theme is the user's setting; no queue modes (the queue reaches the model whole); no compaction (magic-context keeps the context)",
+      name: "the UI tab: the interface's settings in the panel, /settings no command; a radio applies at once, a field with Enter, a wrong value refused under it, left without Enter its value again; thinking titles on HUB; no queue modes, no compaction",
       async run({ clients: { tui } }) {
-        const pick = async (label: string): Promise<void> => {
-          const zone = tui.screen().zones.editor;
-          const item = zone.kind === "picker" ? zone.picker.items.find((candidate) => candidate.label.startsWith(label)) : undefined;
-          assert.ok(zone.kind === "picker" && item !== undefined, label);
-          await zone.picker.choose(item.value);
+        const cursor = (): string | undefined => tui.workbench.panelView().cursor;
+        const open = async (row: string): Promise<void> => {
+          await tui.type(`/panel ${row}`);
+          await tui.submit();
+          assert.deepEqual(tui.screen().zones.overlays, ["panel"]);
         };
-        // a fresh client names no theme: dark, as drawn
+        assert.ok(!CLIENT_COMMANDS.some((command) => command.name === "settings"), "/settings is no command: the panel's UI tab is");
+        // a fresh client names no theme: dark, its radio on; /panel theme opens on it
         assert.equal(tui.client.ui.get("ui.theme"), undefined);
-        await tui.workbench.settingsPicker();
-        const fresh = tui.screen().zones.editor;
-        assert.ok(fresh.kind === "picker" && fresh.picker.items.some((item) => item.label === "theme: dark"), "theme: dark");
-        await pick("theme");
-        await pick("light");
-        assert.equal(tui.client.ui.get("ui.theme"), "light");
-        await tui.workbench.settingsPicker();
-        const zone = tui.screen().zones.editor;
-        assert.ok(zone.kind === "picker" && !zone.picker.items.some((item) => /compaction/.test(item.label)), "nothing of compaction");
-        assert.ok(zone.kind === "picker" && !zone.picker.items.some((item) => /steering|follow-up/.test(item.label)), "nothing of the queue's modes");
-        // Claude's thinking titles: the hub's, on until turned off
+        await open("theme");
+        await tui.waitForText((screen) => screen.includes("THEME") && screen.includes("DIAGRAMS"));
+        assert.equal(cursor(), "theme:dark");
+        await tui.press("\x1b[B");
+        await tui.press("\r");
+        await until(() => tui.client.ui.get("ui.theme") === "light", "the theme light");
+        assert.deepEqual([tui.screen().zones.overlays, cursor()], [["panel"], "theme:light"], "the panel stays open on the radio");
+        await tui.press("\x1b[A");
+        await tui.press("\r");
+        await until(() => tui.client.ui.get("ui.theme") === "dark", "the theme dark again");
+        const labels = tui.workbench
+          .panel()
+          .filter((section) => section.tab === "ui")
+          .flatMap((section) => section.items.map((item) => item.label));
+        assert.ok(!labels.some((label) => /compaction|steering|follow-up/.test(label)), "nothing of compaction or the queue's modes");
+        await tui.press("\x1b");
+
+        // a field: a wrong value refused, why under it; a whole number applied with Enter; typed and left, its value again
+        await open("scroll.margin");
+        await tui.waitForText((screen) => /scroll margin +2/.test(screen));
+        await tui.press("\x7f");
+        await tui.type("x");
+        await tui.press("\r");
+        await tui.waitForText((screen) => screen.includes("x: not a whole number"));
+        assert.equal(tui.client.ui.get("ui.scrollOff.vertical"), undefined);
+        await tui.press("\x7f");
+        await tui.type("5");
+        await tui.press("\r");
+        await until(() => tui.client.ui.get("ui.scrollOff.vertical") === 5, "the margin applied");
+        await tui.waitForText((screen) => !screen.includes("not a whole number"));
+        await tui.type("9");
+        await tui.waitForText((screen) => /scroll margin +59/.test(screen));
+        await tui.press("\x1b[B");
+        await tui.press("\x1b[A");
+        await tui.waitForText((screen) => /scroll margin +5 /.test(screen));
+        assert.equal(tui.client.ui.get("ui.scrollOff.vertical"), 5);
+        // nothing typed: its default again
+        await tui.press("\x7f");
+        await tui.press("\r");
+        await until(() => tui.client.ui.get("ui.scrollOff.vertical") === undefined, "the margin's default");
+        await tui.press("\x1b");
+
+        // loading ahead: open tabs only, then every session again
+        await open("prefetch");
+        assert.equal(cursor(), "prefetch:all");
+        await tui.press("\x1b[B");
+        await tui.press("\r");
+        await until(() => tui.client.ui.get("ui.prefetch") === "tabs", "open tabs loaded ahead");
+        await tui.press("\x1b[A");
+        await tui.press("\r");
+        await until(() => tui.client.ui.get("ui.prefetch") === "all", "every session loaded ahead");
+        await tui.press("\x1b");
+
+        // the TUI's own rows, each by its name; the tab left on a row that is no field (a field keeps ←/→)
+        for (const row of ["diagrams.images", "images.width", "code.indent", "output.padding", "log.days", "keys"]) {
+          await open(row);
+          assert.equal(cursor(), row);
+          await tui.press("\x1b");
+        }
+
+        // Claude's thinking titles: the hub's, on until turned off, on HUB's advanced
         const titles = async (): Promise<unknown> => (await tui.client.connection(tui.workbench.hub() ?? "").request("settings_get", {})).settings["agents.thinkingTitles"];
-        await tui.workbench.settingsPicker();
-        await pick("thinking titles: on");
-        assert.equal(await titles(), false);
-        await tui.workbench.settingsPicker();
-        await pick("thinking titles: off");
-        assert.equal(await titles(), true);
-        await tui.workbench.settingsPicker();
-        await pick("theme");
-        await pick("dark");
+        await open("thinking.titles");
+        await tui.waitForText((screen) => screen.includes("ADVANCED") && /thinking titles +●━━  on/.test(screen));
+        await tui.press("\r");
+        await until(async () => (await titles()) === false, "thinking titles off");
+        await tui.waitForText((screen) => /thinking titles +━━○ off/.test(screen));
+        await tui.press("\r");
+        await until(async () => (await titles()) === true, "thinking titles on");
+        await tui.press("\x1b");
       },
     },
     {
@@ -374,6 +424,12 @@ export const scenario = defineScenario({
         assert.deepEqual(tui.screen().zones.overlays, ["panel"]);
         assert.deepEqual(at(), ["session", "madness"]);
         await tui.waitForText((screen) => screen.includes("MODE") && screen.includes("SESSION") && screen.includes("UPDATE") && screen.includes("━━○ off"));
+        // the tabs' grid: SESSION, UI, HUB on its first row, UPDATE under them on a narrow panel
+        const tabRows = (): number[] =>
+          tui
+            .text()
+            .split("\n")
+            .flatMap((line, row) => (/┃.*\b(SESSION|UPDATE)\b/.test(line) ? [row] : []));
         // madness is the first row: Space turns it on, the panel stays
         await tui.press(" ");
         await tui.waitForText((screen) => screen.includes("●━━  on"));
@@ -381,21 +437,30 @@ export const scenario = defineScenario({
         assert.equal(tui.screen().agent?.state.madness, true);
         await tui.press(" ");
         await tui.waitForText(() => tui.screen().agent?.state.madness === false);
-        // → shows the tab beside on its own row: the historian; the tab bar never lit
+        // → shows the tab beside on its own row: UI on its first, then HUB on the historian; the tab bar never lit
         await tui.press("\x1b[C");
-        await tui.waitForText((screen) => screen.includes("HUB · ") && !screen.includes("MODE") && !screen.includes("INSTRUCTIONS"));
+        await tui.waitForText((screen) => screen.includes("PREFETCH"));
+        // the row it was left on (the UI tab's scenario's), its own
+        const uiRow = at();
+        assert.equal(uiRow[0], "ui");
+        await tui.press("\x1b[C");
+        // HUB scrolled to its row: its title above it, out of sight
+        await tui.waitForText((screen) => screen.includes("MAGIC CONTEXT") && !screen.includes("PREFETCH"));
         assert.deepEqual(at(), ["hub", "mc.historian"]);
-        const bar = tui.text().split("\n").find((line) => line.includes("SESSION") && line.includes("UPDATE")) ?? "";
-        assert.ok(!bar.includes("▌"), `the tab bar is no row: ${bar}`);
-        // ↓ to its last section, ADVANCED (lsp, then the store of secrets, read-only); ← and back → returns to each tab's row
+        for (const bar of tabRows().map((row) => tui.text().split("\n")[row] ?? "")) {
+          assert.ok(!bar.includes("▌"), `the tab bar is no row: ${bar}`);
+        }
+        // ↓ to its last section, ADVANCED (lsp, thinking titles, then the store of secrets, read-only); ← and back → returns to each tab's row
         await tui.press("\x1b[B");
         assert.deepEqual(at(), ["hub", "lsp"]);
         await tui.waitForText((screen) => screen.includes("ADVANCED"));
         await tui.press("\x1b[D");
-        assert.deepEqual(at(), ["session", "madness"]);
+        assert.deepEqual(at(), uiRow);
         await tui.press("\x1b[C");
         assert.deepEqual(at(), ["hub", "lsp"]);
         // ↓ goes round the tab's rows alone: from its last to its first, ↑ back
+        await tui.press("\x1b[B");
+        assert.deepEqual(at(), ["hub", "thinking.titles"]);
         await tui.press("\x1b[B");
         assert.deepEqual(at(), ["hub", "secrets"]);
         const first = tui.workbench.panel().find((section) => section.tab === "hub")?.items[0]?.id;
@@ -403,6 +468,8 @@ export const scenario = defineScenario({
         assert.deepEqual(at(), ["hub", first]);
         await tui.press("\x1b[A");
         assert.deepEqual(at(), ["hub", "secrets"]);
+        await tui.press("\x1b[A");
+        assert.deepEqual(at(), ["hub", "thinking.titles"]);
         await tui.press("\x1b[A");
         assert.deepEqual(at(), ["hub", "lsp"]);
         await tui.press("\x1b[A");
@@ -419,8 +486,8 @@ export const scenario = defineScenario({
         await tui.act("panel.toggle");
         assert.deepEqual(at(), ["hub", "mc.historian"]);
         // a click on a tab shows it, on its row; one between the tabs nothing
-        const row = tui.text().split("\n").findIndex((line) => line.includes("SESSION") && line.includes("UPDATE"));
-        const column = (tui.text().split("\n")[row] ?? "").indexOf("UPDATE");
+        const row = tabRows().find((at) => /┃.*\bUPDATE\b/.test(tui.text().split("\n")[at] ?? "")) ?? -1;
+        const column = (tui.text().split("\n")[row] ?? "").lastIndexOf("UPDATE");
         await tui.press(`\x1b[<0;${column + 1};${row + 1}M`);
         await tui.press(`\x1b[<0;${column + 1};${row + 1}m`);
         await tui.waitForText((screen) => screen.includes("dependencies"));

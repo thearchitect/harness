@@ -126,7 +126,7 @@ GitHub nor the installed harness).
   the panel's HUB tab there (browsers and phones too, behind a TLS proxy): [docs/operations/hub.md](docs/operations/hub.md).
 - Provider accounts: `/login` in any client (the login runs on the session's hub; its steps show in
   the editor's place: open the sign-in link in this machine's browser or copy it, ← goes back a
-  step, esc cancels). MCP servers: `/mcp`; settings: `/settings`; pi packages: `/packages`.
+  step, esc cancels). MCP servers: `/mcp`; the interface's settings: the panel's UI tab; pi packages: `/packages`.
 
 ## Code intelligence
 

@@ -21,6 +21,7 @@ import { fileCopies } from "#tui/file-copies.ts";
 import { downloadsDir, saveInto, systemFileEffects, type FileEffects } from "#tui/file-desk.ts";
 import { isLogLevel } from "#protocol/log.ts";
 import { App, clientThemes } from "#tui/app.ts";
+import { tuiUiRows } from "#tui/ui-settings.ts";
 import type { Clipboard } from "#tui/clipboard.ts";
 import { copyToClipboard } from "#tui/pi-internals.ts";
 import { loadRenderers } from "#tui/presentation.ts";
@@ -158,6 +159,8 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
       await client.addEndpoint(() => options.connectRemote(remote), { home: false, name }).first;
     },
     themes: () => clientThemes(options.home),
+    // the UI tab's rows of a terminal: its images, its transcript's drawing
+    uiRows: () => tuiUiRows(client.ui),
     // the TUI listens on this machine for sign-ins of other machines' hubs
     relays: true,
     ...(options.viewStore !== undefined ? { viewStore: options.viewStore } : {}),

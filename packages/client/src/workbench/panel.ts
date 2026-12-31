@@ -12,15 +12,19 @@
 
 import type { UpdateRowId } from "./update-section.ts";
 
-export type PanelTab = "session" | "hub" | "update";
+export type PanelTab = "session" | "ui" | "hub" | "update";
 
 export const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
   { id: "session", label: "SESSION" },
+  { id: "ui", label: "UI" },
   { id: "hub", label: "HUB" },
   { id: "update", label: "UPDATE" },
 ];
 
-export type PanelSectionId = "mode" | "session" | "instructions" | "hub" | "lending" | "proxy" | "network" | "devices" | "mc" | "permissions" | "advanced" | "update";
+/** The UI tab's sections: this client's interface settings (ui-section.ts). */
+export type UiSectionId = "theme" | "diagrams" | "images" | "fonts" | "window" | "prefetch" | "ui-advanced" | "client-log";
+
+export type PanelSectionId = "mode" | "session" | "instructions" | UiSectionId | "hub" | "lending" | "proxy" | "network" | "devices" | "mc" | "permissions" | "advanced" | "update";
 
 /** A row of the macOS permissions of the hub's machine: `permissions.<service>`, `permissions.automation[.<bundle id>]` (protocol/permissions.ts). */
 export const PERMISSIONS_ROW = "permissions.";
@@ -31,11 +35,43 @@ export const LEND_ROW = "lend.";
 /** An instruction set's row: `instructions:<set>`. */
 export const INSTRUCTIONS_ROW = "instructions:";
 
+/** A choice of the UI tab, one radio row each: `theme:<name>`, `diagrams:<mode>`, `prefetch:<what>`, `log:<level>`. */
+export const THEME_ROW = "theme:";
+export const DIAGRAMS_ROW = "diagrams:";
+export const PREFETCH_ROW = "prefetch:";
+export const LOG_ROW = "log:";
+
+/** The radio rows' prefixes, by their section. */
+const CHOICE_ROWS: readonly [string, PanelSectionId][] = [
+  [INSTRUCTIONS_ROW, "instructions"],
+  [THEME_ROW, "theme"],
+  [DIAGRAMS_ROW, "diagrams"],
+  [PREFETCH_ROW, "prefetch"],
+  [LOG_ROW, "client-log"],
+];
+
 /** The rows known by name: what each opens on, for `/panel <item>` and its keys (/cfg:keys). */
 export const PANEL_ROWS = {
   madness: { section: "mode", description: "Madness: no gate asks" },
   name: { section: "session", description: "The session's name" },
   instructions: { section: "instructions", description: "The session's instruction set, remembered for new sessions" },
+  theme: { section: "theme", description: "The theme of this client" },
+  diagrams: { section: "diagrams", description: "Mermaid blocks: as code, drawn when the reply ends, or while it streams" },
+  "diagrams.images": { section: "diagrams", description: "Mermaid blocks as images in a terminal that shows them" },
+  "diagrams.source": { section: "diagrams", description: "The code of a Mermaid block above its diagram" },
+  images: { section: "images", description: "Images in a terminal" },
+  "images.width": { section: "images", description: "How wide images are in a terminal, in cells" },
+  "font.chat": { section: "fonts", description: "The app's font of the chat" },
+  "font.panels": { section: "fonts", description: "The app's font of its strip and panels" },
+  notifications: { section: "window", description: "The app's notifications when a session waits" },
+  "scroll.margin": { section: "window", description: "Lines the chat field's cursor stays from its edges" },
+  "scroll.margin.horizontal": { section: "window", description: "Characters a single-line field's cursor stays from its edges" },
+  keys: { section: "window", description: "Your keys for the actions and commands (/cfg:keys)" },
+  prefetch: { section: "prefetch", description: "What this client loads ahead in the background" },
+  "code.indent": { section: "ui-advanced", description: "The indent of code blocks in the transcript, in spaces" },
+  "output.padding": { section: "ui-advanced", description: "The padding of tool output" },
+  "client.log": { section: "client-log", description: "What this client's log writes from" },
+  "log.days": { section: "client-log", description: "Days this client's own copy of its log is kept" },
   "keep.awake": { section: "hub", description: "Keep the hub's machine awake while an agent works" },
   logs: { section: "hub", description: "The hub's log" },
   restart: { section: "hub", description: "Restart the hub" },
@@ -51,6 +87,7 @@ export const PANEL_ROWS = {
   "devices.add": { section: "devices", description: "Add a device" },
   "mc.historian": { section: "mc", description: "magic-context's historian model" },
   lsp: { section: "advanced", description: "The agents' language servers (the lsp_* tools), from each session's next run" },
+  "thinking.titles": { section: "advanced", description: "Claude's thinking shown as titles in place of its summary, from each session's next request" },
   secrets: { section: "advanced", description: "The hub's store of secrets: its place, and whether this machine's key opens it" },
   dependencies: { section: "update", description: "Versions of what harness runs" },
   update: { section: "update", description: "harness's update" },
@@ -58,8 +95,22 @@ export const PANEL_ROWS = {
 
 export type PanelRowId = keyof typeof PANEL_ROWS;
 
-/** A row of a list: a paired device, by its name; a host of the proxy's direct list; an instruction set; a permission; a server lent. */
-export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}` | `${typeof INSTRUCTIONS_ROW}${string}` | `${typeof PERMISSIONS_ROW}${string}` | `${typeof LEND_ROW}${string}`;
+/** The rows `/panel <item>` opens on the choice made in their section (its radio on). */
+export const CHOICE_SECTIONS: ReadonlySet<PanelRowId> = new Set(["instructions", "theme", "diagrams", "prefetch", "client.log"]);
+
+/** A row of a list: a paired device, by its name; a host of the proxy's direct list; a choice of a radio section; a permission; a server lent. */
+export type PanelId =
+  | PanelRowId
+  | UpdateRowId
+  | `device:${string}`
+  | `direct:${string}`
+  | `${typeof INSTRUCTIONS_ROW}${string}`
+  | `${typeof THEME_ROW}${string}`
+  | `${typeof DIAGRAMS_ROW}${string}`
+  | `${typeof PREFETCH_ROW}${string}`
+  | `${typeof LOG_ROW}${string}`
+  | `${typeof PERMISSIONS_ROW}${string}`
+  | `${typeof LEND_ROW}${string}`;
 
 /** A line under a row: what its value does not say (which way, why it fails), wrapped whole. */
 export type PanelNote = { text: string; tone?: "error" | "warning" };
@@ -79,8 +130,8 @@ type RowBase = {
  * A row: a toggle (its tone when on), a value and a radio keep the panel open; a radio is one of
  * the choices of its section, the one on marked (`hint`: a word on the right); an action (a hint on
  * the right) closes it when what it shows is not under the panel; a text field applies as it is
- * typed (the session's name); a field applies with Enter alone, and left without it has the hub's
- * value again (`below`: a long value, on the line under its label); a state is what something is,
+ * typed (the session's name); a field applies with Enter alone, and left without it has its
+ * setting's value again (`below`: a long value, on the line under its label); a state is what something is,
  * in its tone, and Enter acts on it with the panel kept open (a permission: asked for).
  */
 export type PanelItem = RowBase &
@@ -115,14 +166,15 @@ export function radioMark(on: boolean): string {
 
 /** The section a row is in, whether the row is there now or not. */
 export function sectionOf(id: PanelId): PanelSectionId {
-  if (id.startsWith("device:")) {
+  const choice = CHOICE_ROWS.find(([prefix]) => id.startsWith(prefix));
+  if (choice !== undefined) {
+    return choice[1];
+  } else if (id.startsWith("device:")) {
     return "devices";
   } else if (id.startsWith("direct:")) {
     return "proxy";
   } else if (id.startsWith("update.")) {
     return "update";
-  } else if (id.startsWith(INSTRUCTIONS_ROW)) {
-    return "instructions";
   } else if (id.startsWith(PERMISSIONS_ROW)) {
     return "permissions";
   } else if (id.startsWith(LEND_ROW)) {
