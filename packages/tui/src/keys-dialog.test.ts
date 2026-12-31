@@ -21,7 +21,7 @@ test("the dialog's height: the same with the slot or an own key selected, before
 
   const reading = height();
   dialog.select("tabs.new", 1);
-  assert.equal(dialog.line()?.text, "reading the session's commands…");
+  assert.equal(dialog.line()?.text, "reading the session's commands...");
   assert.equal(height(), reading, "an own key selected while the commands are read");
 
   list([]);

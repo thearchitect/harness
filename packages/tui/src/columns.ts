@@ -22,14 +22,15 @@ import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import { cut } from "#extension/presentation/tui/cut.ts";
+import { cut, cutName } from "#extension/presentation/tui/cut.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
 import type { Item, HubRow, SessionRow, Tab } from "#client/workbench/workbench.ts";
 import { modeColor } from "#extension/presentation/modes.ts";
 
+// a row of the strip, its name cut with `…`; the action lines come here cut to their width already
 function pad(line: string, width: number): string {
   const used = visibleWidth(line);
-  return used >= width ? cut(line, width) : line + " ".repeat(width - used);
+  return used >= width ? cutName(line, width) : line + " ".repeat(width - used);
 }
 
 function glyphColor(theme: Theme, glyph: string): string {
@@ -217,7 +218,7 @@ export class SideStrip implements Component {
     } else if (row.name === undefined) {
       return theme.fg("border", "─".repeat(width));
     } else {
-      const name = cut(row.name, Math.max(1, width - 2));
+      const name = cutName(row.name, Math.max(1, width - 2));
       return theme.fg("border", "─") + theme.fg("muted", name) + theme.fg("border", "─".repeat(Math.max(0, width - 1 - visibleWidth(name))));
     }
   }
@@ -246,7 +247,7 @@ export class SideStrip implements Component {
         const detail = item.kind !== "session" && item.detail !== "" ? ` ${theme.fg("dim", item.detail)}` : "";
         // the name cut or padded to its width: the detail (a task's exit code, its state) at the right edge
         const labelWidth = Math.max(4, width - 2 - visibleWidth(detail));
-        text = `${glyphColor(theme, item.glyph)} ${detail !== "" ? pad(cut(label, labelWidth), labelWidth) : cut(label, labelWidth)}${detail}`;
+        text = `${glyphColor(theme, item.glyph)} ${detail !== "" ? pad(cutName(label, labelWidth), labelWidth) : cutName(label, labelWidth)}${detail}`;
         break;
       }
       default:

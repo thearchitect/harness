@@ -83,7 +83,7 @@ export function serviceLog(harnessHome: string): string {
  */
 export function stableHarness(executable: string | undefined): string {
   if (executable === undefined) {
-    throw new Error("harness hub service: run it through your profile's harness (…/bin/harness): this harness is not a bundle's");
+    throw new Error("harness hub service: run it through your profile's harness (.../bin/harness): this harness is not a bundle's");
   } else {
     const path = resolve(executable);
     let real: string;
@@ -100,7 +100,7 @@ export function stableHarness(executable: string | undefined): string {
       ancestors.push(dir);
     }
     if (!lstatSync(path).isSymbolicLink() || ancestors.some((dir) => realpathSync(dir) === store)) {
-      throw new Error(`harness hub service: run it through your profile's harness (…/bin/harness), not ${path}: the service must reach the next update`);
+      throw new Error(`harness hub service: run it through your profile's harness (.../bin/harness), not ${path}: the service must reach the next update`);
     } else {
       return path;
     }

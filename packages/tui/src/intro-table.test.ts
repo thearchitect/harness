@@ -1,5 +1,5 @@
 // The intro's tables in the TUI: no frame, 70% of a wide line (all of a narrow one), columns where
-// the intro puts them, a value cut with … but the wrapping column's, which goes on under its start.
+// the intro puts them, a value cut with ... but the wrapping column's, which goes on under its start.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -33,7 +33,7 @@ test("a narrow line: the table takes all of it; the wrapping column goes on unde
     "              agents: list,",
     "              add, update,",
     "              remove",
-    "/a-very-lon…  short              harness",
+    "/a-very-l...  short              harness",
   ]);
 });
 

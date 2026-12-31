@@ -1087,7 +1087,7 @@ export class Workbench {
     } else {
       this.openPicker({
         id: "add-hub",
-        title: "Add a hub: its address (wss://…)",
+        title: "Add a hub: its address (wss://...)",
         items: [],
         custom: "the hub's address",
         choose: (url) =>
@@ -3898,7 +3898,7 @@ export class Workbench {
 
   /**
    * A new session on the hub, in `cwd`: its id from the hub at once, its tab of this window alone (a
-   * draft) at once, its agent starting meanwhile as any tab's does (`starting…`). The tab joins the
+   * draft) at once, its agent starting meanwhile as any tab's does (`starting...`). The tab joins the
    * shared tab set with its first message; closed before that, nothing of it remains. Done when its
    * agent runs.
    */
@@ -3926,7 +3926,7 @@ export class Workbench {
 
   /**
    * The agent of a tab just opened: waited for, or (a window's start: its first frame waits for no
-   * agent) started in the background, the tab saying `starting…` meanwhile.
+   * agent) started in the background, the tab saying `starting...` meanwhile.
    */
   private async agentFor(record: TabRecord, agent: AgentWait): Promise<void> {
     const started = this.ensureAgent(this.tabs().find((tab) => sameTab(tab, record)));
@@ -3961,7 +3961,7 @@ export class Workbench {
     }
   }
 
-  /** Tabs whose agent is starting now (`hub/sessionId`), with the start: `starting…` shows only for them. */
+  /** Tabs whose agent is starting now (`hub/sessionId`), with the start: `starting...` shows only for them. */
   private readonly starting = new Map<string, Promise<void>>();
 
   /**
@@ -3977,7 +3977,7 @@ export class Workbench {
     } else if (tab === undefined || tab.agent !== undefined || tab.unavailable !== undefined) {
       return; // nothing to start
     } else {
-      // known as starting before it begins: the screen shows `starting…` from the first frame
+      // known as starting before it begins: the screen shows `starting...` from the first frame
       const started = Promise.resolve().then(() => this.startAgent(tab, key));
       this.starting.set(key, started);
       await started;

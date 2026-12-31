@@ -316,7 +316,7 @@ export const scenario = defineScenario({
         await field.fill("/cfg:keys");
         await web.submit();
         // the pointer on the × selects its chip: the dialog keeps its height, the × stays under it
-        await web.page.getByText("reading the session's commands…").waitFor({ state: "detached" });
+        await web.page.getByText("reading the session's commands...").waitFor({ state: "detached" });
         await web.page.getByText("press a key with ctrl or alt to add it").waitFor();
         const remove = web.page.getByRole("button", { name: "remove ctrl+t" });
         const before = await remove.boundingBox();

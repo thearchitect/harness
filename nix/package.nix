@@ -745,7 +745,8 @@ let
     '';
   };
 
-  # Read through protocol/src/manifest.ts (deps.ts, the CLI, the diagrams' rasterizing): absolute
+  # Read through extension/src/manifest.ts (deps.ts, the CLI, the diagrams' rasterizing in
+  # tui/src/diagram-raster.ts): absolute
   # paths and versions of everything harness registers, reports or reads at run time. The bundle's
   # names its commit; the development shell's (devManifest) names `dev`, so that the shell is made
   # of Nix's inputs alone and a change of the sources leaves it built.

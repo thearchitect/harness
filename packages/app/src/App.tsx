@@ -478,7 +478,7 @@ function WorkbenchApp() {
         .catch((reason: unknown) => connected.workbench.notify("error", `microphone: ${String(reason)}`));
     } else {
       setStopRecording(undefined);
-      connected.workbench.notify("info", "transcribing…");
+      connected.workbench.notify("info", "transcribing...");
       void stopRecording()
         .then((audio) => connected.client.connection(tab.hub).request("transcribe", audio))
         .then(({ text }) => addToDraft(tab, text))
@@ -637,7 +637,7 @@ function WorkbenchApp() {
     />
   ) : screen === undefined || connected === undefined ? (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.pageBg }}>
-      <T color={error !== undefined ? "error" : "muted"}>{error ?? "connecting…"}</T>
+      <T color={error !== undefined ? "error" : "muted"}>{error ?? "connecting..."}</T>
     </View>
   ) : (
     // a press on an image shows it over the window: the workbench's (the window's view)

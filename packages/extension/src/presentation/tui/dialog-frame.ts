@@ -28,7 +28,7 @@ export function frameTop(theme: Theme, width: number, title: string, right = "")
   if (title === "") {
     return theme.fg("border", "─".repeat(width));
   } else {
-    const label = truncateToWidth(` ${title} `, Math.max(0, width - 2), "…");
+    const label = truncateToWidth(` ${title} `, Math.max(0, width - 2), "...");
     const rest = Math.max(0, width - 2 - visibleWidth(label));
     const tail = right !== "" && visibleWidth(right) + 4 <= rest ? ` ${right} ` : "";
     const fill = Math.max(0, rest - visibleWidth(tail) - (tail !== "" ? 2 : 0));

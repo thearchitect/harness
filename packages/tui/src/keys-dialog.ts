@@ -2,7 +2,7 @@
 // per action, its description, then the commands under their heading (whose each is, dim; one not
 // in this session marked), each with its keys as chips — the default (struck while another action has
 // its key), its own, the slot; the selected chip on the selection's background. The rows scroll with
-// the selection as a list does; a row's chips that do not fit are cut (`…`), the selected row's slide
+// the selection as a list does; a row's chips that do not fit are cut (`...`), the selected row's slide
 // to keep the selected chip in sight (`‹ ›`). Esc, ↑↓, ←→, Enter and Backspace alone are the dialog's;
 // any other key is set on the selected chip. The mouse: the pointer lights a chip, a click selects it;
 // the line under the rows keeps its place, so a chip lit moves no row from under the pointer.
@@ -129,13 +129,15 @@ export class KeysDialogView implements Component, Focusable {
         while (selectedRow && first < dialog.chip && span(first, dialog.chip) > room - 2) {
           first += 1;
         }
+        // what stands for the chips that do not fit: the selected row's `›`, any other's three dots
+        const more = selectedRow ? "›" : "...";
         let line = prefix + (first > 0 ? theme.fg("dim", "‹ ") : "");
         let column = visibleWidth(line);
         const placed: { chip: number; from: number; to: number }[] = [];
         for (const chip of chips.slice(first)) {
           const rest = chips.length - 1 > chip.at;
-          if (column + chip.width + (rest ? 2 : 0) > width) {
-            line += theme.fg("dim", selectedRow ? "›" : "…");
+          if (column + chip.width + (rest ? 1 + visibleWidth(more) : 0) > width) {
+            line += theme.fg("dim", more);
             break;
           } else {
             placed.push({ chip: chip.at, from: column, to: column + chip.width });

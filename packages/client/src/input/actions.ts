@@ -23,7 +23,7 @@ export const GLOBAL_ACTIONS = {
   "hubs.next": { key: "shift+pageDown", description: "Next hub (its last session)" },
   "hubs.prev": { key: "shift+pageUp", description: "Previous hub (its last session)" },
   "model.select": { key: "l", description: "Choose the model" },
-  "resources.reload": { key: "r", description: "Reload what the session loaded (AGENTS.md, skills, settings…); a change reloads by itself" },
+  "resources.reload": { key: "r", description: "Reload what the session loaded (AGENTS.md, skills, settings...); a change reloads by itself" },
   "queue.edit": { key: "u", description: "The queued messages back into the field" },
   "tools.expand": { key: "e", description: "Expand tool output" },
   "transcript.search": { key: "f", description: "Search" },

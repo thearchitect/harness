@@ -12,8 +12,8 @@
 // (the UI tab) applies with Enter, and left without it shows the setting's value again.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { cut } from "#extension/presentation/tui/cut.ts";
-import { getKeybindings, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { cutName } from "#extension/presentation/tui/cut.ts";
+import { getKeybindings, matchesKey, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { radioMark, type PanelCursor, type PanelId, type PanelTabView, type PanelItem, type PanelTab, type PanelView } from "#client/workbench/panel.ts";
 import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { tabGrid } from "#client/workbench/panel-tabs.ts";
@@ -214,7 +214,7 @@ export class HarnessPanel implements Component, Focusable {
   private fieldText(item: Extract<PanelItem, { kind: "text" | "field" }>, selected: boolean, room: number): string {
     const theme = this.options.theme();
     if (item.disabled === true) {
-      return theme.fg("dim", truncateToWidth(item.value !== "" ? item.value : (item.note ?? item.placeholder), room, "…"));
+      return theme.fg("dim", cutName(item.value !== "" ? item.value : (item.note ?? item.placeholder), room));
     } else {
       const field = this.field(item);
       field.focused = this.focused && selected;
@@ -224,7 +224,7 @@ export class HarnessPanel implements Component, Focusable {
       } else {
         // the setting's value (another client's change too) while nobody types here
         field.value = item.value;
-        return item.value !== "" ? truncateToWidth(item.value, room, "…") : theme.fg("dim", truncateToWidth(item.placeholder, room, "…"));
+        return item.value !== "" ? cutName(item.value, room) : theme.fg("dim", cutName(item.placeholder, room));
       }
     }
   }
@@ -276,9 +276,9 @@ export class HarnessPanel implements Component, Focusable {
     const label = selected ? theme.fg(disabled ? "muted" : (tone ?? "accent"), item.label) : disabled ? theme.fg("dim", item.label) : tone !== undefined ? theme.fg(tone, item.label) : item.label;
     // a value wider than the row's room is cut at its end (a model's reference with its level)
     const room = contentWidth - visibleWidth(item.label) - 1;
-    const shown = visibleWidth(value) <= room ? value : room >= 2 ? truncateToWidth(value, room, "…") : "";
+    const shown = visibleWidth(value) <= room ? value : room >= 2 ? cutName(value, room) : "";
     const gap = contentWidth - visibleWidth(item.label) - visibleWidth(shown);
-    const content = gap >= 1 ? `${label}${" ".repeat(gap)}${shown}` : cut(label, contentWidth);
+    const content = gap >= 1 ? `${label}${" ".repeat(gap)}${shown}` : cutName(label, contentWidth);
     return { line: this.frame(content, width, selected), cut: shown !== value };
   }
 
@@ -290,7 +290,7 @@ export class HarnessPanel implements Component, Focusable {
     const theme = this.options.theme();
     const border = theme.fg("borderAccent", "┃");
     const marker = selected ? theme.fg("accent", "▌") : " ";
-    const inner = cut(`${marker} ${content}`, Math.max(0, width - 1));
+    const inner = cutName(`${marker} ${content}`, Math.max(0, width - 1));
     const padded = inner + " ".repeat(Math.max(0, width - 1 - visibleWidth(inner)));
     return border + (selected ? theme.bg("selectedBg", padded) : padded);
   }

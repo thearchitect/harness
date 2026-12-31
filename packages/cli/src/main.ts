@@ -128,7 +128,7 @@ function providerProxyUrl(file: string | undefined): string {
     const line = text.split(/\r?\n/).find((candidate) => candidate.startsWith(`${PROVIDER_PROXY_ENV}=`));
     const url = line?.slice(PROVIDER_PROXY_ENV.length + 1).trim().replace(/^(["'])(.*)\1$/, "$2");
     if (url === undefined || url === "") {
-      throw new Error(`${file}: no ${PROVIDER_PROXY_ENV}=… line`);
+      throw new Error(`${file}: no ${PROVIDER_PROXY_ENV}=... line`);
     } else {
       return url;
     }

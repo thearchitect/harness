@@ -189,11 +189,11 @@ test("the line under the rows: what the last key did first, the session's comman
     close: () => undefined,
   });
 
-  assert.deepEqual(dialog.line(), { level: "info", text: "reading the session's commands…" });
+  assert.deepEqual(dialog.line(), { level: "info", text: "reading the session's commands..." });
   await dialog.press({ character: "k" });
   assert.deepEqual(dialog.line(), { level: "warning", text: "a key is set with ctrl or alt" }, "a refusal said while they are read");
   dialog.toSlot();
-  assert.deepEqual(dialog.line(), { level: "info", text: "reading the session's commands…" });
+  assert.deepEqual(dialog.line(), { level: "info", text: "reading the session's commands..." });
 
   list([]);
   await dialog.loaded;

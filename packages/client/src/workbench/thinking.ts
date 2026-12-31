@@ -5,7 +5,7 @@
 import type { Message } from "../model/agent-model.ts";
 
 /** What stands in place of the thinking until its first words. */
-export const THINKING = "thinking…";
+export const THINKING = "thinking...";
 
 type Block = { type: string; thinking?: string };
 

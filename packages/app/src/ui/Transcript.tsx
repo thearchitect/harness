@@ -290,7 +290,7 @@ export function ToolRow({ call, result, live, expanded }: { call: Block; result:
         <FileCode text={text} path={path} whole={shown} first={10} />
       ) : text !== "" && !quiet ? (
         <T zone="chat" color="toolOutput" selectable>
-          {!shown && lines.length > 6 ? `… ${lines.length - 6} more lines\n` : ""}
+          {!shown && lines.length > 6 ? `... ${lines.length - 6} more lines\n` : ""}
           {preview}
         </T>
       ) : null}

@@ -148,6 +148,11 @@ rollout are its part, never the operator's.
   task file of this task and of every other task they concern; then the
   same subagent (its name) runs in BUILD ("the task file is updated:
   implement it"); then acceptance.
+- An accepted plan is kept beside its task file as it is
+  (`tasks/<NN>-<slug>.plan.md`): the subagent's output, never edited.
+  The subagent's prompt names, after its task file, the task files and
+  plan files of the tasks it depends on — their links only, no word on
+  how to use them; the task's decisions stay in its task file alone.
 - One name ties a task together: its file, its subagent, its branch
   `work/<NN>-<slug>` from the current master, its worktree
   `<session workspace>/worktrees/<NN>-<slug>` (the subagent's cwd).
@@ -158,12 +163,14 @@ rollout are its part, never the operator's.
   its mark on the left: `[ ]` not started; `[✎]` in PLAN; `[▷]` its plan
   accepted, waiting for BUILD (and for the tasks named in brackets after
   it, if any); `[▶]` in BUILD; `[●]` in acceptance, or accepted and waiting
-  to be merged; `[✓]` merged. The steps after the tasks follow in the same
-  list (the long run and the gate, the push, the rollout's steps); the
-  marks' meanings are not printed with it. A line of text stands before
-  the list (`Tasks:` in the report's language): a list right after
-  another list, with only a blank line between them, is read as one list
-  and drawn with blank lines between its items.
+  to be merged; `[✓]` merged, its commit in brackets after it. A line
+  holds the task's number in bold and the commit as code, as the
+  report's text does (``[✓] **70** … (`3272244e`)``). The steps after the
+  tasks follow in the same list (the long run and the gate, the push, the
+  rollout's steps); the marks' meanings are not printed with it. A line
+  of text stands before the list (`Tasks:` in the report's language): a
+  list right after another list, with only a blank line between them, is
+  read as one list and drawn with blank lines between its items.
 - Tasks run in waves by the plan's dependencies and the files they share:
   at most six subagents at once in PLAN, at most three in BUILD, fewer
   where they meet. Golden files and baselines are made again on the
@@ -215,6 +222,9 @@ rollout are its part, never the operator's.
 - Then the long run before the push, the Linux gate, the push and the
   rollout are the orchestrator's; a red run goes back to the task it
   names.
+- With the push, every file the plan made — its plans and task files —
+  goes into one new secret gist (`gh gist create`, gh's current login);
+  its link goes into the final report only, never into the repository.
 - No subagent of its own reviews the work, and a task file has no
   template beyond the parts above: review and acceptance are the
   orchestrator's.
@@ -355,6 +365,9 @@ rollout are its part, never the operator's.
   end, no padding.
 - Text the operator copies (links, codes, output) has no padding; links are
   clickable and have open and copy actions.
+- Text the UI shows marks something cut or still going with three dots,
+  `...`; the one-character ellipsis `…` is only for a name cut to fit in a
+  row of the left lane or of the panel.
 - Things happen where the operator is: links open on the client's machine; a
   browser's callback reaches a remote node through the client.
 - Sessions live on disk: the hub indexes their journals, each client keeps

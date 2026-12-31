@@ -96,7 +96,7 @@ export function NewSessionView({ choice }: { choice: NewSession }) {
             </ListRow>
           );
         })}
-        {choice.loading() ? <T color="dim">loading…</T> : null}
+        {choice.loading() ? <T color="dim">loading...</T> : null}
       </Scrollable>
     </View>
   );

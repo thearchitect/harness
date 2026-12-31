@@ -469,7 +469,7 @@ function statusLinesOf(w: WindowData, tabs: readonly Tab[], tab: Tab | undefined
   if (tab?.unavailable !== undefined) {
     lines.push({ level: "warning", text: `⊘ ${tab.unavailable}` });
   } else if (tab !== undefined && tab.agent === undefined && w.starting.has(`${tab.hub}/${tab.sessionId}`)) {
-    lines.push({ level: "info", text: "starting…" }); // shown from its file meanwhile
+    lines.push({ level: "info", text: "starting..." }); // shown from its file meanwhile
   } else {
     // available, its agent up
   }

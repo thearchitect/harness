@@ -112,7 +112,7 @@ export function groupColor(caller: string): GroupColor {
 /** A group's title: a session's name, as Chrome's tab strip has room for it. */
 export function groupTitle(name: string): string {
   const line = name.replace(/\s+/g, " ").trim();
-  return line.length > 30 ? `${line.slice(0, 29)}…` : line;
+  return line.length > 30 ? `${line.slice(0, 27)}...` : line;
 }
 
 /** The way in force: the hub's, with the operator's choice made without it over it. */

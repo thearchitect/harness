@@ -36,7 +36,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { tui } }) {
         await tui.type("/packages");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("+ add…"));
+        await tui.waitForText((text) => text.includes("+ add..."));
         await tui.press("\r");
         await tui.waitForText((text) => text.includes("npm:<name>"));
         await tui.type(join(stand.project, "pkgs", "hello"));

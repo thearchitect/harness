@@ -97,7 +97,7 @@ export class NewSessionView implements Component, Focusable {
     }
     this.top = Math.max(0, Math.min(this.top, Math.max(0, rows.length - room)));
     const filter = choice.filter !== "" ? `${theme.fg("muted", "filter ")}${choice.filter}${theme.fg("accent", "▏")}` : theme.fg("dim", "type to filter");
-    const head = [theme.fg("accent", theme.bold(` ${choice.title()}`)), ` ${filter}${choice.loading() ? theme.fg("dim", "  loading…") : ""}`, ""];
+    const head = [theme.fg("accent", theme.bold(` ${choice.title()}`)), ` ${filter}${choice.loading() ? theme.fg("dim", "  loading...") : ""}`, ""];
     const shown = rows.slice(this.top, this.top + room);
     this.lineRows = [undefined, undefined, undefined, ...shown.map((_, index) => this.top + index)];
     const lines = shown.map((row, index) => {

@@ -77,8 +77,8 @@ class ModelList implements Component {
         const selected = start + offset === this.selected;
         const row = this.models.row(item.value);
         const star = row === undefined ? " " : row.default ? t.fg("accent", "◉") : row.favorite ? t.fg("warning", "★") : t.fg("dim", "☆");
-        const name = truncateToWidth(item.label, label, "…", true);
-        const about = truncateToWidth(item.description ?? "", description, "…", true);
+        const name = truncateToWidth(item.label, label, "...", true);
+        const about = truncateToWidth(item.description ?? "", description, "...", true);
         const level = row === undefined ? "" : row.level === undefined ? "—" : selected ? `‹ ${row.level} ›` : row.level;
         const cell = truncateToWidth(row?.level !== undefined && selected ? level : `  ${level}`, levelWidth, "", true);
         return `${selected ? t.fg("accent", "→ ") : "  "}${star} ${selected ? t.fg("accent", name) : name}  ${t.fg("muted", about)}  ${selected ? t.fg("accent", cell) : t.fg("dim", cell)}`;

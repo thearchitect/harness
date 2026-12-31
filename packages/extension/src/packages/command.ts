@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { piSettings } from "#store/pi-files.ts";
 import { DefaultPackageManager, type SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ProgressEvent } from "@earendil-works/pi-coding-agent";
 
-const ADD = "+ add…";
+const ADD = "+ add...";
 const UPDATE_ALL = "update all";
 const STATUS = "packages";
 
@@ -78,7 +78,7 @@ async function chooseChange(ctx: ExtensionCommandContext, { manager, settings }:
   if (chosen === undefined) {
     return false;
   } else if (chosen === ADD) {
-    const source = (await ctx.ui.input("A package: npm:<name>, git:<url> or a path", "npm:…"))?.trim();
+    const source = (await ctx.ui.input("A package: npm:<name>, git:<url> or a path", "npm:..."))?.trim();
     if (source === undefined || source === "") {
       return false;
     } else {

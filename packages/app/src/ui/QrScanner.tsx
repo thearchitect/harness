@@ -10,7 +10,7 @@ export function QrScanner({ onText, onClose }: { onText: (text: string) => void;
   const [permission, ask] = useCameraPermissions();
   const last = useRef<string | undefined>(undefined);
   return permission === null ? (
-    <T color="muted">asking for the camera…</T>
+    <T color="muted">asking for the camera...</T>
   ) : !permission.granted ? (
     <View style={{ gap: 8 }}>
       <T color="muted">{permission.canAskAgain ? "The camera reads the QR code of the panel's HUB tab, add device." : "The camera is not allowed for harness: allow it in the system's settings, or type the code."}</T>

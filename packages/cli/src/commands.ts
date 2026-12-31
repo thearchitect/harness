@@ -105,7 +105,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     path: ["keys"],
-    usage: "[--list|--check [--wait s] [--skip k,…] [--out f]] [--json]",
+    usage: "[--list|--check [--wait s] [--skip k,...] [--out f]] [--json]",
     help: "what harness receives from this terminal, key by key; --list: the keys it expects; --check: each asked for in turn",
     flags: [
       { name: "list", help: "the keys harness expects" },
@@ -184,7 +184,7 @@ export const COMMANDS: readonly Command[] = [
   { path: ["completions"], usage: "bash|zsh|fish", help: "the shell's completions of harness, to install by hand", args: [{ kind: "words", words: ["bash", "zsh", "fish"] }] },
   { path: ["claude-bridge"], usage: "mcp", help: "run by Claude Code for harness (claude-code models)", hidden: true },
   { path: ["mcp", "bridge"], usage: "<machine> <server>", help: "an MCP server another machine lends, over stdio (run by a session)", hidden: true },
-  { path: ["__complete"], usage: "<shell> <word> <words…>", help: "the completions of a command line (run by the shell's script)", hidden: true },
+  { path: ["__complete"], usage: "<shell> <word> <words...>", help: "the completions of a command line (run by the shell's script)", hidden: true },
   { path: ["__apps"], usage: "", help: "the Harness app and Harness Browser among the system's apps (run by an install)", hidden: true },
 ];
 

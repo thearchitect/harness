@@ -1,4 +1,4 @@
-// The live message as drawn: a thinking that began and has no words yet reads `thinking…`; its first
+// The live message as drawn: a thinking that began and has no words yet reads `thinking...`; its first
 // words take the place; an empty one that ended (another block follows) is not drawn as going on.
 
 import assert from "node:assert/strict";

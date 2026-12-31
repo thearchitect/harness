@@ -680,7 +680,7 @@ function Main({ screen, workbench }: { screen: Screen; workbench: Workbench }) {
       ) : (
         // a session starting (its tab is there, its agent not yet)
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-          <T color="muted">starting…</T>
+          <T color="muted">starting...</T>
         </View>
       );
     case "task":

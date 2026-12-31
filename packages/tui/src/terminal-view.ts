@@ -103,7 +103,7 @@ export class TerminalView implements Component, Focusable {
 
     const border = (text: string): string => theme.fg("borderAccent", text);
     const title = model.program.kind === "prompt" ? " message · the editor's exit puts it back " : ` terminal · ${model.cwd} · ${this.hideKey()} hide `;
-    const shown = truncateToWidth(title, Math.max(0, inner - 2), "…");
+    const shown = truncateToWidth(title, Math.max(0, inner - 2), "...");
     const top = border(`╭─${shown}${"─".repeat(Math.max(0, inner - 1 - visibleWidth(shown)))}╮`);
     const bottom = border(`╰${"─".repeat(inner)}╯`);
 
@@ -112,7 +112,7 @@ export class TerminalView implements Component, Focusable {
     if (model.state === "exited") {
       body[rows - 1] = theme.fg("warning", `[exited ${model.exitCode ?? "?"}] · enter restarts · ${this.hideKey()} hides`);
     } else if (model.state === "opening") {
-      body[0] = theme.fg("dim", "starting…");
+      body[0] = theme.fg("dim", "starting...");
     } else {
       // the shell's screen
     }

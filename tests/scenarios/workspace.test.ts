@@ -2,7 +2,7 @@
 // draft typed in one window is the other's too (not over the one being typed in); wiped back, the
 // session is its window's again; after a restart a tab with a draft and no message comes back as a
 // new session in its folder with the draft, and a tab whose session file is gone is removed and
-// said so — no `starting…` forever. Blocks of sessions: a new session moved out of a new one's place
+// said so — no `starting...` forever. Blocks of sessions: a new session moved out of a new one's place
 // joins the hub's sessions (its file written at once), moved back it is its window's again; a new
 // block by Ctrl+Shift+↓ on the very last, moving across a separator, an emptied block gone; a moved
 // and a named new session come back after a restart. Named separators: a click opens the field in its
@@ -116,7 +116,7 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   await fourth.told("its session file is gone, the tab was removed");
   assert.ok(!shared(fourth).some((tab) => tab.sessionId === talked.sessionId));
   // the tab shown in its place starts its agent (the window waits for none): nothing stays starting
-  await fourth.waitForText((screen) => !screen.includes("starting…"));
+  await fourth.waitForText((screen) => !screen.includes("starting..."));
 });
 
 test("a tab without an agent shows its tasks, its mode and its footer from its file before it is opened; a tab whose file is gone goes as the window reads ahead", async () => {

@@ -53,7 +53,7 @@ export type TranscriptItem =
       widths: number[];
       /** The column that takes what the table's width leaves (the others keep `widths`). */
       flex: number;
-      /** The column whose values wrap within its width (the others are cut with `…`). */
+      /** The column whose values wrap within its width (the others are cut with `...`). */
       wrap: number | undefined;
     }
   /**

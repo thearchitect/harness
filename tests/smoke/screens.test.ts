@@ -165,7 +165,7 @@ const STATES: State[] = [
     // the session's commands listed
     ready: {
       tui: (cells) => !cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("reading the session's commands")),
-      web: (page) => page.getByText("reading the session's commands…").waitFor({ state: "detached" }),
+      web: (page) => page.getByText("reading the session's commands...").waitFor({ state: "detached" }),
     },
     leave: "escape",
   },

@@ -32,7 +32,7 @@ export function updateLines(state: UpdateState, installed: boolean, now: number)
 function masterLines(state: UpdateState, now: number): string[] {
   switch (state.kind) {
     case "checking":
-      return ["Update: checking…"];
+      return ["Update: checking..."];
     case "dev":
       return ["Update: dev build, not checked"];
     case "off":

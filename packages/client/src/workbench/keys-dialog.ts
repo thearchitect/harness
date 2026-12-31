@@ -140,7 +140,7 @@ export class KeysDialog {
     if (this.message !== undefined) {
       return this.message;
     } else if (this.commands === undefined) {
-      return { level: "info", text: "reading the session's commands…" };
+      return { level: "info", text: "reading the session's commands..." };
     } else if (chip?.kind === "default" && chip.takenBy !== undefined) {
       return { level: "info", text: `${hintOf(chip.key)} is ${targetLabel(chip.takenBy)}'s now: remove it there to have it back` };
     } else if (row?.kind === "command" && !row.present) {

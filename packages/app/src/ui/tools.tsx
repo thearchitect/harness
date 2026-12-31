@@ -169,7 +169,7 @@ export function FileCode({ text, path, whole, first }: { text: string; path: str
       <Code text={cut ? lines.slice(0, first).join("\n") : text} language={languageOf(path)} />
       {cut ? (
         <T zone="chat" color="muted">
-          {`… ${lines.length - first} more lines`}
+          {`... ${lines.length - first} more lines`}
         </T>
       ) : null}
     </View>

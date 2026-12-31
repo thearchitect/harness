@@ -72,11 +72,11 @@ export const scenario = defineScenario({
         stand.script([{ thinking: "weighing the two ways", text: "thought it over", mulling: "words" }]);
         await tui.type("think about it");
         await tui.submit();
-        await tui.waitForText((screen) => screen.includes("thinking…"));
-        await web.waitForText((text) => text.includes("thinking…"));
+        await tui.waitForText((screen) => screen.includes("thinking..."));
+        await web.waitForText((text) => text.includes("thinking..."));
         stand.open("words");
-        await tui.waitForText((screen) => screen.includes("weighing the two ways") && screen.includes("thought it over") && !screen.includes("thinking…"));
-        await web.waitForText((text) => text.includes("weighing the two ways") && text.includes("thought it over") && !text.includes("thinking…"));
+        await tui.waitForText((screen) => screen.includes("weighing the two ways") && screen.includes("thought it over") && !screen.includes("thinking..."));
+        await web.waitForText((text) => text.includes("weighing the two ways") && text.includes("thought it over") && !text.includes("thinking..."));
       },
     },
     {

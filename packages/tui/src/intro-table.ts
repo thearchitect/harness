@@ -1,6 +1,6 @@
 // A table of a transcript (client/model/tables.ts: the help, what the session loaded) in the TUI:
 // no frame, columns two spaces apart, as wide as `columnWidths` says (the table 70% of the line, all
-// of a narrow one; its columns shared by the tables shown with it, so they start alike). A value cut with `…` where it
+// of a narrow one; its columns shared by the tables shown with it, so they start alike). A value cut with `...` where it
 // does not fit, but in the wrapping column (a command's description): its words go on under its
 // start. Its head bold.
 
