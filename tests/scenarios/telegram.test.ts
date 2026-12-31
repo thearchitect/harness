@@ -3,8 +3,9 @@
  * Telegram): with this machine's session in the store the server is there, its tools closed — a
  * script cannot call them, and a read of the operator's `telegram` skill while he has not written it
  * says which skill writes it; once he has, reading it whole opens the tools for the run, the
- * server run with its secrets from the store by cage itself (its command line: deps.test.ts); the
- * next run finds them closed again.
+ * server run with its secrets from the store by cage itself (its command line: deps.test.ts), a file
+ * under the user's home outside the project sent and one outside both refused; the next run finds
+ * them closed again.
  *   nix/check.sh tests/scenarios/telegram.test.ts
  */
 
@@ -89,6 +90,10 @@ const CLOSED = (label: string): RegExp => new RegExp(`${label}: (TypeError: tool
 /** A script calling get_me: its answer, or `<label>: <its error>` (each run's its own label: the model is sent every run's results). */
 const getMe = (label: string): string => `try { text(await tools.mcp__telegram__get_me({})); } catch (error) { text("${label}: " + String(error)); }`;
 
+/** A script calling send_file to Saved Messages: `<label>: <its answer's text>`, or `<label>: <its error>`. */
+const sendFile = (label: string, path: string): string =>
+  `try { const answer = await tools.mcp__telegram__send_file({ chat_id: "me", file_path: ${JSON.stringify(path)} }); text("${label}: " + answer.content[0].text); } catch (error) { text("${label}: " + String(error)); }`;
+
 test("closed until the operator's skill is read whole in the run, its secrets from the store, closed again in the next run", async () => {
   const stand = await createStand({ sshKey: true, manifest: testManifest() });
   stands.push(stand);
@@ -119,6 +124,17 @@ test("closed until the operator's skill is read whole in the run, its secrets fr
   stand.script([{ toolCalls: [{ name: "read", args: { path: skill } }] }, { toolCalls: [script(getMe("open"))] }, { text: "after the skill" }]);
   await ask(client, workbench, "who am I on Telegram, by your rules", "after the skill");
   assert.match(sent(stand), /session the-session; app 12345\/the-hash; device harness \(alice@harness\); lock shared/);
+
+  // a file under the user's home, outside the project: sent; one outside both: refused
+  const inHome = join(stand.userHome, "Downloads", "report.txt");
+  mkdirSync(join(inHome, ".."), { recursive: true });
+  writeFileSync(inHome, "the report\n");
+  const outside = join(place, "elsewhere.txt");
+  writeFileSync(outside, "elsewhere\n");
+  stand.script([{ toolCalls: [{ name: "read", args: { path: skill } }] }, { toolCalls: [script(sendFile("home", inHome)), script(sendFile("outside", outside))] }, { text: "files sent" }]);
+  await ask(client, workbench, "send me the report", "files sent");
+  assert.match(sent(stand), new RegExp(`home: sent ${inHome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} to me`));
+  assert.match(sent(stand), /outside: Path is outside allowed roots\./);
 
   // the next run: closed again
   stand.script([{ toolCalls: [script(getMe("closed again"))] }, { text: "answered again" }]);

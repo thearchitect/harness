@@ -1,8 +1,12 @@
 // A stdio MCP server standing in for telegram-mcp (no Telegram): `get_me` answers with what its
 // environment gave it — the session, the application's keys, the device, the lock — so a test sees
-// the values cage read from the store reach the server. A stand's agents run it through a test
+// the values cage read from the store reach the server; `send_file` keeps telegram-mcp's rule of its
+// files — a file under one of the roots its arguments name, with TELEGRAM_SERVER_ROOTS_ONLY=1 (no
+// roots/list asked), is sent, any other refused in its words. A stand's agents run it through a test
 // manifest's `bin.telegram-mcp`.
 
+import { realpathSync } from "node:fs";
+import { sep } from "node:path";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod";
@@ -24,6 +28,19 @@ serveStdio(() => {
         `lock ${env.TELEGRAM_SESSION_LOCK ?? "-"}`,
       ];
       return { content: [{ type: "text", text: told.join("; ") }] };
+    },
+  );
+  server.registerTool(
+    "send_file",
+    {
+      description: "Sends a file to a chat",
+      inputSchema: z.object({ chat_id: z.string(), file_path: z.string() }),
+    },
+    async ({ chat_id, file_path }) => {
+      const roots = process.env.TELEGRAM_SERVER_ROOTS_ONLY === "1" ? process.argv.slice(2).map((root) => realpathSync(root)) : [];
+      const file = realpathSync(file_path);
+      const allowed = roots.some((root) => file === root || file.startsWith(`${root}${sep}`));
+      return { content: [{ type: "text", text: allowed ? `sent ${file_path} to ${chat_id}` : "Path is outside allowed roots." }] };
     },
   );
   return server;

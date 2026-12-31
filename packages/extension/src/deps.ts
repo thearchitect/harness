@@ -111,17 +111,22 @@ export function bundledMcpServers(manifest: Pick<Manifest, "bin" | "bundled" | "
 }
 
 /**
- * What the bundled servers depend on beyond the bundle: the hub's machine, and the root of the store
- * of secrets when it holds this machine's Telegram session (none: no session).
+ * What the bundled servers depend on beyond the bundle: the hub's machine, the root of the store
+ * of secrets when it holds this machine's Telegram session (none: no session), the home of the hub's
+ * user, and the directory the process stands in (an agent's: its session's folder).
  */
-export type Here = { machine: string; telegramStore: string | undefined };
+export type Here = { machine: string; telegramStore: string | undefined; home: string; cwd: string };
 
-/** Here as a process the hub started knows it: HARNESS_MACHINE, the store's root (HARNESS_SECRETS_ROOT; none: no session). */
-export function hereOf(env: NodeJS.ProcessEnv = process.env): Here {
+/**
+ * Here as a process the hub started knows it: HARNESS_MACHINE, the store's root (HARNESS_SECRETS_ROOT;
+ * none: no session), HOME (the hub's, which its children inherit: on Fly /data/home/<name>), its cwd.
+ */
+export function hereOf(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Here {
   const machine = hubMachine(env);
   const root = env[SECRETS_ROOT_ENV];
   const session = root !== undefined && root !== "" && existsSync(join(root, storedSecretFile("harness", `${HARNESS_SECRETS.telegram.name}.${machine}.env`)));
-  return { machine, telegramStore: session ? root : undefined };
+  const home = env.HOME !== undefined && env.HOME !== "" ? env.HOME : homedir();
+  return { machine, telegramStore: session ? root : undefined, home, cwd };
 }
 
 /**
@@ -133,6 +138,12 @@ export function hereOf(env: NodeJS.ProcessEnv = process.env): Here {
  * runs those synchronously in the agent's process at every connection, and seconds of an agent's
  * stopped event loop make a run's start miss its deadlines (magic-context refuses the turn and
  * aborts the run).
+ *
+ * Its files (send_file and the other senders, downloads) may be anywhere under the user's home and
+ * the session's folder: the server's own roots, never pi's `roots/list` (the folder alone). The
+ * folder first: the base of relative paths and of downloads without a path, as before (telegram-mcp
+ * keeps one of two equal roots). Given as its arguments, not TELEGRAM_ALLOWED_ROOTS: the variable is
+ * split at `,`, `;` and `:`, and each piece that does not exist is created.
  */
 function telegramServer(manifest: Pick<Manifest, "bin" | "versions">, here: Here): Record<string, HarnessMcpServerConfig> {
   const server = manifest.bin["telegram-mcp"];
@@ -141,7 +152,7 @@ function telegramServer(manifest: Pick<Manifest, "bin" | "versions">, here: Here
     return {}; // no session of this machine (`harness telegram login`), or a bundle from before it
   } else {
     // TELEGRAM_API_ID and TELEGRAM_API_HASH, TELEGRAM_SESSION_STRING
-    const [command = cage, ...args] = cageRunCommand(cage, here.telegramStore, [harnessSecretRef(HARNESS_SECRETS.telegramApp), harnessSecretRef(HARNESS_SECRETS.telegram, here.machine)], [server], { mask: false });
+    const [command = cage, ...args] = cageRunCommand(cage, here.telegramStore, [harnessSecretRef(HARNESS_SECRETS.telegramApp), harnessSecretRef(HARNESS_SECRETS.telegram, here.machine)], [server, here.cwd, here.home], { mask: false });
     return {
       [TELEGRAM_SERVER]: {
         lend: false,
@@ -151,6 +162,8 @@ function telegramServer(manifest: Pick<Manifest, "bin" | "versions">, here: Here
         env: {
           // every session runs a server of its own: they share this machine's Telegram session, safely
           TELEGRAM_SESSION_LOCK: "shared",
+          // its roots are its arguments alone: no roots/list asked
+          TELEGRAM_SERVER_ROOTS_ONLY: "1",
           ...telegramDevice(here.machine, manifest.versions["telegram-mcp"] ?? ""),
         },
         timeout: 120,
