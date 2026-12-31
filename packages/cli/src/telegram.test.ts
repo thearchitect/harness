@@ -15,7 +15,7 @@ import { after, before, test } from "node:test";
 import { SecretsStore } from "#hub/secrets.ts";
 import { entry } from "#protocol/app-root.ts";
 import { SECRETS_ROOT_ENV, storedSecretFile } from "#protocol/secrets.ts";
-import { readManifest } from "#protocol/manifest.ts";
+import { readManifest } from "#extension/manifest.ts";
 import { writeSshKey } from "#testkit/stand/stand.ts";
 
 /** Telethon as the login uses it: a QR login that passes (or asks for the password: FAKE_TELEGRAM=2fa), the user, a session string made of what the client was given. */

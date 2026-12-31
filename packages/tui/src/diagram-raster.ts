@@ -1,10 +1,12 @@
 // A diagram's SVG as PNG: resvg in WebAssembly (no native module), its fonts Liberation Sans — the
 // metrics of Arial, which mermaid measures with — both from the bundle's manifest. Synchronous once
-// initialized; for the CLI and the TUI's diagram worker, never a window's main thread.
+// initialized; for the CLI and the TUI's diagram worker, never a window's main thread. Node's side of
+// the diagrams (it reads files): the engine it rasterizes for (client/diagrams/mermaid.ts) is every
+// client's.
 
 import { readFileSync } from "node:fs";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
-import { readManifest } from "#protocol/manifest.ts";
+import { readManifest } from "#extension/manifest.ts";
 
 const FONT = "Liberation Sans";
 

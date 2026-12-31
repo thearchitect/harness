@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readManifest } from "#protocol/manifest.ts";
+import { readManifest } from "../manifest.ts";
 import { prepareCommand, verdict, type Recording, type Role, type Unit } from "./record.ts";
 
 function tools(): { shfmt: string; tee: string } {

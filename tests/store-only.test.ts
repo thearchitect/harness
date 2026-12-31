@@ -17,6 +17,7 @@ const ALLOWED: Record<string, string> = {
   "packages/hub/src/client-states.ts": "a device's directory renamed with it",
   "packages/hub/src/hub.ts": "the idle marker: an empty file whose presence is the signal",
   "packages/cli/src/keys.ts": "harness keys --out: the operator's report file",
+  "packages/cli/src/diagram.ts": "harness diagram -o: the operator's drawing, a file of theirs",
   "packages/hub/src/browser-import.ts": "the system's browser's data, Chrome's own files: copied beside the profile, renamed into place whole",
   "packages/extension/src/core/instruction-sets.ts": "the instruction set's skills laid out for pi: a directory named by its content's hash, its files written by writeAtomic, renamed into place whole",
   "packages/hub/src/magic-context.ts": "magic-context's data and configuration, its own files in its own format: copied once beside harness's directory for it, renamed into place whole",

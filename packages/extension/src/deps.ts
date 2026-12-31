@@ -1,7 +1,7 @@
 /**
  * harness - bundled dependencies.
  *
- * The bundle's manifest (#protocol/manifest.ts) read for the agents. This module describes the
+ * The bundle's manifest (manifest.ts) read for the agents. This module describes the
  * bundle and registers nothing:
  *
  * - bundledMcpServers: the bundled MCP servers and their exposure policy (an mcp.json entry with
@@ -16,7 +16,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { entry } from "#protocol/app-root.ts";
-import type { Manifest } from "#protocol/manifest.ts";
+import type { Manifest } from "./manifest.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
 import { cageRunCommand, HARNESS_SECRETS, harnessSecretRef, SECRETS_ROOT_ENV, storedSecretFile } from "#protocol/secrets.ts";

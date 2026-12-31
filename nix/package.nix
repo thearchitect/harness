@@ -829,7 +829,7 @@ let
       }) agentPackages;
       agentPath = lib.makeBinPath agentPackages;
       # Files read at run time: resvg's WebAssembly and the fonts Mermaid's diagrams are measured
-      # with (Arial's metrics) and rasterized in (client/src/diagrams/raster.ts)
+      # with (Arial's metrics) and rasterized in (tui/src/diagram-raster.ts)
       files = {
         resvgWasm = "${nodeModules}/@resvg/resvg-wasm/index_bg.wasm";
         diagramFonts = map (style: "${liberation_ttf}/share/fonts/truetype/LiberationSans-${style}.ttf") [

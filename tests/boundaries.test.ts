@@ -29,8 +29,11 @@ const ALLOWED: Record<Package, readonly Package[]> = {
   testkit: PACKAGES,
 };
 
-/** npm packages the isomorphic packages may use (pure JS: the app bundles them too). */
-const ISOMORPHIC_NPM = ["typebox", "@xterm/headless", "partial-json"];
+/**
+ * npm packages the isomorphic packages may use (pure JS: the app bundles them too). mermaid: the
+ * diagrams' one engine (client/diagrams/mermaid.ts), no DOM; the web's diagram worker bundles it.
+ */
+const ISOMORPHIC_NPM = ["typebox", "@xterm/headless", "partial-json", "mermaid"];
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true, recursive: true })

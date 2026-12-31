@@ -15,7 +15,7 @@ import { basename, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { lspToolchain } from "../../../deps.ts";
-import type { Manifest } from "#protocol/manifest.ts";
+import type { Manifest } from "../../../manifest.ts";
 import type { LockPaths } from "../edits.ts";
 import { Facade, type Place } from "../facade.ts";
 import { readPlan, runRefactor, writePlan, type Operation } from "../refactor.ts";

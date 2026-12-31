@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PNG } from "pngjs";
-import { prepare, svg } from "./mermaid.ts";
-import { initRaster, png } from "./raster.ts";
+import { prepare, svg } from "#client/diagrams/mermaid.ts";
+import { initRaster, png } from "./diagram-raster.ts";
 
 const FLOW = "flowchart TD\n  A[Клиент] -->|ws| B{Hub}\n  B --> C[Agent]";
 

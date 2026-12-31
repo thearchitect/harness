@@ -1,6 +1,6 @@
 // A TUI window's Mermaid diagrams, on their own thread (diagram-client.ts starts it at the first
 // diagram): the one engine of every client (client/diagrams/mermaid.ts) answers each fence's
-// source with text, or with SVG rasterized to PNG (client/diagrams/raster.ts, loaded at the first
+// source with text, or with SVG rasterized to PNG (diagram-raster.ts, loaded at the first
 // PNG). One diagram at a time, one per turn of the thread's loop, so that what came meanwhile
 // replaces what is not started yet: for one fence the last change wins (client/diagrams/queue.ts).
 // A fence's last SVG and its PNG are kept until it is dropped: the same SVG is not rasterized again.
@@ -8,8 +8,8 @@
 
 import { parentPort } from "node:worker_threads";
 import { isDarkBackground, prepare, svg, text, type DiagramFailure } from "#client/diagrams/mermaid.ts";
-import { initRaster, png } from "#client/diagrams/raster.ts";
 import { DiagramQueue } from "#client/diagrams/queue.ts";
+import { initRaster, png } from "./diagram-raster.ts";
 import type { DiagramAnswer, DiagramDrawing, DiagramRequest, ToDiagrams } from "./diagram-client.ts";
 
 const port = parentPort;

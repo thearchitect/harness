@@ -46,7 +46,7 @@ export type Manifest = {
   /** The operator's packages for harness (nix/package.nix `agentPackages`): on its PATH, not on the user's. */
   agentPackages?: { name: string; version: string }[];
   agentPath?: string;
-  /** Files read at run time (client/src/diagrams/raster.ts): resvg's WebAssembly, the diagrams' fonts (Liberation Sans). */
+  /** Files read at run time (tui/src/diagram-raster.ts): resvg's WebAssembly, the diagrams' fonts (Liberation Sans). */
   files?: { resvgWasm: string; diagramFonts: string[] };
 };
 

@@ -28,7 +28,7 @@ import { browserExecutable, screenNow, ScriptSecrets, type Content, type Runtime
 import { SessionBrowser } from "./session.ts";
 import { SharedBrowser } from "./shared.ts";
 import { holderExecutable } from "./holder.ts";
-import { readManifest } from "#protocol/manifest.ts";
+import { readManifest } from "../manifest.ts";
 
 /** Forces the machine's browsers headless (the tests' stands, which show no windows). */
 export const HEADLESS_ENV = "HARNESS_BROWSER_HEADLESS";

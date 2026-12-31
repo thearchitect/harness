@@ -19,7 +19,7 @@ import { systemClock, type Clock } from "#protocol/clock.ts";
 import { OUTPUT_STAMP, stampedTerminalText } from "#protocol/terminal-text.ts";
 import { ANSWER_CHARS, ANSWER_LINES, STRUCTURED_STREAM_MAX_BYTES, type CommandBlock } from "./command-result.ts";
 import { operatorEnv } from "../core/provider-gate.ts";
-import { readManifest } from "#protocol/manifest.ts";
+import { readManifest } from "../manifest.ts";
 import { FileTaps } from "./file-taps.ts";
 import { fileRecord, prepareCommand, RECORD_PRELUDE, verdict, type Prepared, type Verdict } from "./record.ts";
 import { sessionSecrets } from "./secrets.ts";
