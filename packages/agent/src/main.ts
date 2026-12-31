@@ -21,7 +21,7 @@ import type { AgentSettingGroup } from "#protocol/hub.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
 import { agentLogger } from "./agent-log.ts";
-import { SUBAGENT_ENV, type HarnessState, type SubagentLaunch } from "#protocol/state.ts";
+import { SUBAGENT_ENV, type HarnessState, type StartedSubagent } from "#protocol/state.ts";
 import { HubChildren } from "./children.ts";
 import { createHarnessExtension } from "#extension/index.ts";
 import { HapServer } from "./hap-server.ts";
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
   });
   const launched = process.env[SUBAGENT_ENV];
   delete process.env[SUBAGENT_ENV];
-  const subagent = launched !== undefined ? (JSON.parse(launched) as SubagentLaunch) : undefined;
+  const subagent = launched !== undefined ? (JSON.parse(launched) as StartedSubagent) : undefined;
   const cwd = values.cwd ?? process.cwd();
   const home = dataDir();
   const layout = layoutOf(home);

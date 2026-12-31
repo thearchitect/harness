@@ -1765,7 +1765,8 @@ export class Hub {
         sessionFile,
         sessionId: newId,
         parentSession: child?.parent.info.sessionFile,
-        subagent: child?.launch,
+        // its launch with the session of the agent that started it: the hub's record of that agent, which its selector names
+        subagent: child !== undefined ? { ...child.launch, parent: child.parent.info.sessionId } : undefined,
         // HARNESS_CALLER: who the agent's browser and lent MCP servers are working for
         // HARNESS_PROVIDER_GATE, …_POLICY: the gateway its connections go through, and which may go past it (the agent takes both out of its environment)
         env: {

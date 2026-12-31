@@ -19,7 +19,7 @@ import type { Duplex } from "node:stream";
 import { BoundedWriter, streamSink } from "#protocol/bounded-writer.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import { hubToAgentKey } from "#protocol/hub.ts";
-import { SUBAGENT_ENV, type SubagentLaunch } from "#protocol/state.ts";
+import { SUBAGENT_ENV, type StartedSubagent } from "#protocol/state.ts";
 import { crashReason, readTail } from "./agent-crash.ts";
 
 export type AgentRecord = { type?: unknown; id?: unknown; [key: string]: unknown };
@@ -35,9 +35,10 @@ export type AgentLaunch = {
   /**
    * The child's subagent launch, passed as JSON in its environment (SUBAGENT_ENV), never on its
    * command line: its role is any text, and process scanners read command lines (magic-context's
-   * migration guard takes one with `pi-coding-agent` in it for a Pi harness).
+   * migration guard takes one with `pi-coding-agent` in it for a Pi harness). It names the session
+   * of the agent that started it (`parent`), which its selector names.
    */
-  subagent?: SubagentLaunch;
+  subagent?: StartedSubagent;
   env: Record<string, string | undefined>;
   logPath: string;
 };

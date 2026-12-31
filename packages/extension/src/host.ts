@@ -4,7 +4,7 @@
 // `children`; the host turns these into HAP records and hub requests.
 
 import type { InteractionKind, InteractionMap } from "#protocol/interactions.ts";
-import type { HarnessState, SubagentLaunch } from "#protocol/state.ts";
+import type { HarnessState, StartedSubagent, SubagentLaunch } from "#protocol/state.ts";
 import type { Lane } from "#protocol/state.ts";
 import type { LimitedProvider, Limits } from "#protocol/limits.ts";
 import type { AgentSettingGroup, HubOp, HubOps } from "#protocol/hub.ts";
@@ -93,8 +93,8 @@ export interface ExtensionHost {
   readonly hub: HubRequests;
   /** This agent wrote settings of a group it writes itself: the hub tells every client and agent (settings_changed); a failure is logged. */
   settingsChanged(group: AgentSettingGroup, keys: string[]): void;
-  /** This agent's own launch when it runs as a subagent. */
-  readonly subagent: SubagentLaunch | undefined;
+  /** This agent's own launch when it runs as a subagent, with the session of the agent that started it. */
+  readonly subagent: StartedSubagent | undefined;
   /** The session file of the agent that started this subagent: its launch's `--parent-session`. */
   readonly parentSession?: string;
   /**

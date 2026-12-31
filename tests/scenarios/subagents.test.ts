@@ -1,5 +1,6 @@
 // Tasks and their events (commands and subagents): `task_start` answers at once, and a subagent's
-// report reaches the agent as its task's end, an event that starts a run; a subagent in PLAN cannot
+// report reaches the agent as its task's end, an event that starts a run; a subagent's selector names
+// its agent's session, and task_send with that id reaches the agent; a subagent in PLAN cannot
 // change the project; in BUILD its change asks the operator, signed with its name; the operator
 // writes to a running subagent; a later task of the same name continues its session, and the same
 // name while it works is refused; a subagent starts no subagents; a subagent in the foreground goes
@@ -133,6 +134,36 @@ export const scenario = defineScenario({
         assert.match(agent, /agent\/src\/main\.ts/, "the subagent's own command line");
         assert.doesNotMatch(agent, /--subagent|pi-coding-agent/);
         assert.match(JSON.stringify(requests.find((request) => request.agent === "probe")?.context.messages), /role=\\"subagent\\" name=\\"probe\\"/, "its selector says who it is");
+      },
+    },
+    {
+      name: "a subagent's selector names its agent's session; task_send with that id reaches the agent",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel; info: AgentInfo };
+        stand.script([
+          { toolCalls: [subagent("courier", "Tell the agent you are on it.")], on: "operator" },
+          { text: "delegated to courier", on: "operator" },
+          { agent: "courier", toolCalls: [{ name: "task_send", args: { id: main.info.sessionId, text: "courier: on it" } }], until: "courier delegated" },
+          // its end held: the agent's run the message starts is over before it
+          { agent: "courier", text: "courier report: done", until: "courier heard" },
+          // a run another session's message starts names no task or event: the operator's kind
+          { text: "heard the courier", on: "operator" },
+          { text: "got the courier's report", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to courier", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "delegated to courier") && !main.model.running, "the agent's run over");
+        stand.open("courier delegated");
+        await until(main.model, () => says(main.model, "assistant", "heard the courier") && !main.model.running, "the courier's message answered");
+
+        const requests = stand.requests() as { agent: string; context: { messages: { content: unknown }[] } }[];
+        const courier = JSON.stringify(requests.find((request) => request.agent === "courier")?.context.messages);
+        assert.ok(courier.includes(`role=\\"subagent\\" name=\\"courier\\" parent-session=\\"${main.info.sessionId}\\"`), "its selector names its agent's session");
+        const heard = requests.find((request) => request.agent === "main" && JSON.stringify(request.context.messages).includes("courier: on it"));
+        assert.ok(heard !== undefined, "the message reached the agent");
+        assert.match(lastSelector([heard]), /from="@courier"/, "its run names the subagent that wrote");
+
+        stand.open("courier heard");
+        await until(main.model, () => says(main.model, "assistant", "got the courier's report") && !main.model.running, "its end told");
       },
     },
     {
@@ -513,7 +544,7 @@ export const scenario = defineScenario({
     {
       name: "orchestration: an agent planning gives a subagent work in BUILD; the subagent's end comes back in PLAN",
       async run({ stand, clients: { raw }, memo }) {
-        const main = memo.main as { id: string; model: AgentModel };
+        const main = memo.main as { id: string; model: AgentModel; info: AgentInfo };
         stand.script([
           { toolCalls: [subagent("implementer", "Implement the agreed plan.")], on: "operator" },
           { text: "handed it over", on: "operator" },
@@ -526,7 +557,7 @@ export const scenario = defineScenario({
         stand.open("handed over");
         await until(main.model, () => says(main.model, "assistant", "reviewing the implementation") && !main.model.running);
         const requests = stand.requests() as { agent: string }[];
-        assert.match(JSON.stringify(requests.filter((request) => request.agent === "implementer").at(-1)), /<active-mode mode=\\"build\\" role=\\"subagent\\" name=\\"implementer\\" machine=\\"alice@harness\\"/, "the subagent works in BUILD, from its agent's operator's machine");
+        assert.match(JSON.stringify(requests.filter((request) => request.agent === "implementer").at(-1)), new RegExp(`<active-mode mode=\\\\"build\\\\" role=\\\\"subagent\\\\" name=\\\\"implementer\\\\" parent-session=\\\\"${main.info.sessionId}\\\\" machine=\\\\"alice@harness\\\\"`), "the subagent works in BUILD, from its agent's operator's machine");
         assert.equal(lastSelector(stand.requests()), `<active-mode mode="plan" machine="alice@harness" result-of="${taskId(main.model, "implementer")}" />`, "its end in the mode it was started in");
       },
     },

@@ -365,7 +365,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     const mode = store.current.mode;
     return {
       customType: ENTRY.modeSelector,
-      content: modeSelector(mode, launch !== undefined ? { kind: "subagent", name: launch.name } : { kind: "agent" }, runCause, operatorMachine, from?.name),
+      content: modeSelector(mode, launch !== undefined ? { kind: "subagent", name: launch.name, parent: launch.parent } : { kind: "agent" }, runCause, operatorMachine, from?.name),
       display: false,
       details: { mode, ...(runCause !== undefined ? { cause: runCause } : {}), ...(operatorMachine !== undefined ? { machine: operatorMachine } : {}) },
     };

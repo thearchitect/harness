@@ -5,7 +5,8 @@ started, or one an agent started for the workspace, `subagent: false`, as if the
 a **subagent** (a session an agent started as its task). A subagent is a session like any — on
 the same hub, with the same system prompt, tools, MCP servers and skills as its agent. What tells
 them apart is the selector that opens each run: a subagent's says `role="subagent"` with its
-name (`<active-mode mode="build" role="subagent" name="legal-xlsx" />`), and the prompt's subagent
+name and the session of the agent that started it (`parent-session`, the id `task_send` takes:
+`<active-mode mode="build" role="subagent" name="legal-xlsx" parent-session="<the agent's session id>" />`), and the prompt's subagent
 rule says what that means: the agent's request stands for the operator's, its final answer is its
 report, it starts no subagents of its own. A run another session's message starts or steers says
 so by its selector's `from="<name>"` ([below](#sessions-one-kind-of-thing)): that session's request,

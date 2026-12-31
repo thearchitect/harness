@@ -18,8 +18,8 @@ export function readRunMode(value: unknown): RunMode | undefined {
   return value === "plan" ? "plan" : value === "build" || value === "simple" ? "build" : undefined;
 }
 
-/** Who a session is: the operator's (an agent), or an agent's (a subagent, by its name). */
-export type SessionRole = { kind: "agent" } | { kind: "subagent"; name: string };
+/** Who a session is: the operator's (an agent), or an agent's (a subagent, by its name; `parent`, the session id of the agent that started it). */
+export type SessionRole = { kind: "agent" } | { kind: "subagent"; name: string; parent: string };
 
 /** What started a run that no message of the operator's started: a task's end (or watched line), an extension's event. */
 export type RunCause = { task: string } | { event: string };
@@ -66,7 +66,7 @@ function escapedAttribute(value: string): string {
 
 /**
  * The selector message that opens each run: the system prompt applies the named mode policy, a
- * subagent's role with it, the machine the operator writes from (a subagent's: its agent's
+ * subagent's role with it (its name and its agent's session, `parent-session`), the machine the operator writes from (a subagent's: its agent's
  * operator's), what started the run, and the session whose message started or steered it (`from`:
  * another session's words, never the operator's).
  */
@@ -75,7 +75,7 @@ export function modeSelector(mode: RunMode, role: SessionRole, cause?: RunCause,
     case "agent":
       return `<active-mode mode="${mode}"${machineAttribute(machine)}${fromAttribute(from)}${causeAttribute(cause)} />`;
     case "subagent":
-      return `<active-mode mode="${mode}" role="subagent" name="${role.name}"${machineAttribute(machine)}${fromAttribute(from)}${causeAttribute(cause)} />`;
+      return `<active-mode mode="${mode}" role="subagent" name="${role.name}" parent-session="${escapedAttribute(role.parent)}"${machineAttribute(machine)}${fromAttribute(from)}${causeAttribute(cause)} />`;
     default:
       throw new Error(`unknown session role: ${JSON.stringify(role satisfies never)}`);
   }

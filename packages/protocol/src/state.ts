@@ -38,6 +38,12 @@ export type SubagentLaunch = {
   instructions?: string;
 };
 
+/**
+ * A subagent's launch as the hub gives it to the subagent's agent: `parent`, the session id of the
+ * agent that started it (the hub's own record of that agent, whatever the request said).
+ */
+export type StartedSubagent = SubagentLaunch & { parent: string };
+
 /** A subagent whose transcript is drawn in the agent's (foreground): whose it is. */
 export type Lane = { session: string; name: string };
 
