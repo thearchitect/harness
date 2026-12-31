@@ -25,6 +25,7 @@ import { registerOwnTool } from "../core/tool-texts.ts";
 import { toYaml } from "../core/yaml.ts";
 import { commandLogDir } from "#store/session-workspace.ts";
 import { commandEnv, prepareRun } from "../tools/run.ts";
+import { sessionSecrets } from "../tools/secrets.ts";
 import { shellLaunch } from "../tools/shell.ts";
 import type { Commands } from "./command.ts";
 import type { BashCalls } from "../tools/builtins.ts";
@@ -351,6 +352,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           resultMode,
           env: commandEnv(ctx, deps.agentDir),
           logDir: commandLogDir(workspace, "tasks", toolCallId),
+          mask: (text) => sessionSecrets.maskText(ctx.sessionManager.getSessionId(), text),
           watch: (params.command.watch ?? []).map(regex),
           ...(typeof params.command.timeout_s === "number" ? { timeoutMs: params.command.timeout_s * 1000 } : {}),
           ...(typeof params.command.timeout_s === "number" && typeof params.command.expect_s === "number" ? { expectMs: params.command.expect_s * 1000 } : {}),

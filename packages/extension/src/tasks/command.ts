@@ -79,6 +79,8 @@ export type StartOptions = {
   expectMs?: number;
   /** How it runs (tools/record.ts). */
   prepared: Prepared;
+  /** Its lines' text as kept and shown: the session's secrets masked (tools/secrets.ts `maskText`). */
+  mask?: (text: string) => string;
 };
 
 /** A command a bash call ran and the operator moved still running (tools/run.ts `Handed`), to run on as a task. */
@@ -121,7 +123,11 @@ export class Commands {
   }
 
   start(options: StartOptions): CommandTask {
-    const output = new CommandOutput(options.logDir, options.prepared, { ...(this.openLog !== undefined ? { openLog: this.openLog } : {}), clock: this.clock });
+    const output = new CommandOutput(options.logDir, options.prepared, {
+      ...(this.openLog !== undefined ? { openLog: this.openLog } : {}),
+      ...(options.mask !== undefined ? { mask: options.mask } : {}),
+      clock: this.clock,
+    });
     const child = this.spawner(options.command, { cwd: options.cwd, env: options.env, shell: options.shell, prepared: options.prepared });
     output.answerOn(acksOf(child));
     const name = options.name?.trim();

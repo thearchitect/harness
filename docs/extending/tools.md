@@ -192,6 +192,25 @@ In PLAN `secret_get` and `secret_set` are refused; `secret_info` works in both m
 refused when it is empty, shorter than `ask_secret` allows, holds a NUL byte or is longer than
 64 KiB (every command's environment carries it).
 
+A secret goes into any tool's argument as `$NAME` (`packages/extension/src/tools/secret-substitution.ts`):
+the last of harness's `tool_call` handlers replaces `$NAME` in every string of a call's input, nested
+codemode calls included, when the session holds `NAME`; any other `$…` stays as written (`$HOME`,
+`$1`, `${NAME}`, a name it does not hold). The gates and their dialogs see `$NAME`, and pi runs the
+handlers on a copy of the arguments, so the transcript, the journal and the record of nested calls
+keep `$NAME`: only the tool gets the value. Some fields are never substituted: a shell's command
+(`bash`'s `command`, `task_start`'s `command.command`, `secret_get`'s `from.command`) expands
+`$NAME` from its environment itself; `codemode`'s `code` has its nested calls substituted each on
+its own; a browser's `script` names the secrets it fills in (`secrets.fill`); a text for another
+session (`task_start`'s `session.prompt`, `task_send`'s `text`) would reach another model, where
+this session's masks do not apply.
+
+Every value the session holds is masked in what the agent writes: tool results, the session's
+journal (each entry as pi writes it, `packages/agent/src/journal.ts`), commands' output and logs
+(`stdout.log`, `stderr.log`, `combined.log`, the view, the answer's lines: `CommandOutput`'s
+`mask`) and the agent's log. The live output of a running command is masked piece by piece, so a
+value cut between two pieces may show there; its lines and logs are masked whole. Masking guards
+against an accident, not intent: a transformed value (base64, split) is not recognised.
+
 ## The desktop of this machine
 
 A desktop bundle gives the agents its machine's desktop through

@@ -71,7 +71,10 @@ function setup(clock?: Clock, openLog?: OpenLog) {
   const commands = new Commands({ book, journal, ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
   let n = 0;
   const runs = mkdtempSync(join(dir, "runs-"));
-  const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string; timeoutMs?: number; expectMs?: number; prepared?: Prepared } = {}): CommandTask =>
+  const start = (
+    command: string,
+    options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string; timeoutMs?: number; expectMs?: number; prepared?: Prepared; mask?: (text: string) => string } = {},
+  ): CommandTask =>
     commands.start({
       command,
       prepared: options.prepared ?? { command, plain: "a test's: as it is" },
@@ -84,6 +87,7 @@ function setup(clock?: Clock, openLog?: OpenLog) {
       ...(options.name !== undefined ? { name: options.name } : {}),
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
       ...(options.expectMs !== undefined ? { expectMs: options.expectMs } : {}),
+      ...(options.mask !== undefined ? { mask: options.mask } : {}),
     });
   /** The task at its end, with the event that told it. */
   const end = async (id: string): Promise<{ task: CommandTask; event: HarnessEvent }> => {
@@ -122,6 +126,19 @@ describe("command tasks", () => {
     assert.equal(readFileSync(task.facts.stderrLog ?? "", "utf8"), "two\n");
     assert.deepEqual(told.map(({ delivery }) => delivery), ["told in build"]);
     assert.equal(published.at(-1)?.[0]?.state, "failed");
+  });
+
+  test("masked: its logs, its view and its end's lines hold the mask in place of a secret", async () => {
+    const { start, end, viewOf } = setup();
+    // the value made by the command, never in its text: its title and event name the command
+    const task = start("printf 'out %s-%s\\n' task secret-1; printf 'err %s-%s\\n' task secret-1 >&2", { mask: (text) => text.replaceAll("task-secret-1", "***") });
+    const ended = await end(task.id);
+    for (const path of [ended.task.facts.log, ended.task.facts.stdoutLog ?? "", ended.task.facts.stderrLog ?? ""]) {
+      assert.ok(!readFileSync(path, "utf8").includes("task-secret-1"), path);
+    }
+    assert.equal(readFileSync(ended.task.facts.stdoutLog ?? "", "utf8"), "out ***\n");
+    assert.ok(!(await viewOf(task.id)).includes("task-secret-1"), "the operator's view");
+    assert.ok(!JSON.stringify(ended.event).includes("task-secret-1"), "its end's event");
   });
 
   test("its end tells a bash call's block: the verdict, the command that failed, the log always, the last lines of what it showed, stamped", async () => {

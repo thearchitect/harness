@@ -25,6 +25,7 @@ import { ANSWER_CHARS, ANSWER_LINES, commandBlockText, commandSeconds, STRUCTURE
 import type { Verdict } from "./record.ts";
 import { commandLogDir } from "#store/session-workspace.ts";
 import { commandEnv, CommandOutput, prepareRun, runToEnd, type RunEnd } from "./run.ts";
+import { sessionSecrets } from "./secrets.ts";
 import { shellLaunch } from "./shell.ts";
 import type { Commands } from "../tasks/command.ts";
 import type { RunMode } from "#protocol/state.ts";
@@ -207,7 +208,9 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
           );
         } else {
           const shell = shellLaunch(ctx.cwd, agentDir);
-          const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", toolCallId), await prepareRun(params.command, shell));
+          const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", toolCallId), await prepareRun(params.command, shell), {
+            mask: (text) => sessionSecrets.maskText(ctx.sessionManager.getSessionId(), text),
+          });
           const end = await runToEnd({
             command: params.command,
             cwd: ctx.cwd,

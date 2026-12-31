@@ -61,6 +61,7 @@ import { Subagents } from "./tasks/subagent.ts";
 import { TaskBook } from "./tasks/tasks.ts";
 import { registerTaskTools } from "./tasks/tools.ts";
 import { registerAskSecret } from "./tools/ask_secret.ts";
+import { registerSecretSubstitution } from "./tools/secret-substitution.ts";
 import { registerSecretTools } from "./tools/secret-tools.ts";
 import { registerAskUser } from "./tools/ask_user.ts";
 import { BashCalls, registerBuiltins, type BuiltinsDeps } from "./tools/builtins.ts";
@@ -1194,6 +1195,10 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         }
       },
     });
+
+    // the last of harness's tool_call handlers: the gates, their dialogs and refusals see `$NAME`, a
+    // blocked call never gets the value
+    registerSecretSubstitution(pi);
 
     pi.registerEntryRenderer<ModeEntryData>(ENTRY.mode, entryRenderers.mode);
     pi.registerEntryRenderer<FinishedEntryData>(ENTRY.finished, entryRenderers.finished);

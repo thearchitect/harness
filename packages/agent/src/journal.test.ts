@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SECRET_MASK, sessionSecrets } from "#extension/tools/secrets.ts";
 import { journalGeneration } from "#store/session-files.ts";
 import { JournalTell } from "./journal.ts";
 import { keepSession } from "./keep-session.ts";
@@ -38,6 +39,27 @@ test("each write told with the file's size after it, nothing before the file; th
 
     const header = readFileSync(file, "utf8").split("\n")[0] ?? "";
     assert.deepEqual(tell.of(manager), { file, generation: journalGeneration(header), count: 3 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an entry is written with the session's secrets masked; the message the agent holds keeps its text", () => {
+  const dir = mkdtempSync(join(tmpdir(), "journal-tell-"));
+  try {
+    const tell = new JournalTell(() => undefined, () => undefined);
+    const manager = SessionManager.create(dir, dir);
+    tell.watch(manager);
+    sessionSecrets.set(manager.getSessionId(), "TOKEN", "journal-secret-1");
+    const message = { role: "user" as const, content: [{ type: "text" as const, text: "the token journal-secret-1, as $TOKEN" }], timestamp: 1 };
+
+    manager.appendMessage(message);
+    manager.appendMessage({ role: "assistant", content: [{ type: "text", text: "journal-secret-1 again" }], api: "openai-completions", provider: "test", model: "test", usage, stopReason: "stop", timestamp: 2 } as never);
+
+    const text = readFileSync(manager.getSessionFile() ?? "", "utf8");
+    assert.ok(!text.includes("journal-secret-1"), "no value in the file");
+    assert.ok(text.includes(`the token ${SECRET_MASK}, as $TOKEN`), "masked, the name as written");
+    assert.equal(message.content[0]?.text, "the token journal-secret-1, as $TOKEN", "the agent's message as it was");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

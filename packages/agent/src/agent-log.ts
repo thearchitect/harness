@@ -3,16 +3,18 @@
 // session, the model, extensions and their problems), each request by the id the client and the hub
 // log it under, every run (its prompt, each answer with its model, stop reason, tokens and cost, each
 // tool with its result), retries and compactions, questions and their answers (a secret's value
-// masked), errors with their stacks.
+// masked), errors with their stacks. Every record goes out with the session's secrets masked (a
+// value a tool returned, a command printed, a message held).
 
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { sessionSecrets } from "#extension/tools/secrets.ts";
 import { isLogLevel, Logger, type LogRecord } from "#protocol/log.ts";
 
 type Write = (record: { type: "harness_log"; records: LogRecord[] }) => void;
 
 export function agentLogger(write: Write): Logger {
   const level = process.env.HARNESS_LOG_LEVEL;
-  return new Logger("agent", (record) => write({ type: "harness_log", records: [record] }), { level: () => (isLogLevel(level) ? level : "info") });
+  return new Logger("agent", (record) => write({ type: "harness_log", records: [sessionSecrets.maskHeld(record)] }), { level: () => (isLogLevel(level) ? level : "info") });
 }
 
 /** The text parts of a message's content. */

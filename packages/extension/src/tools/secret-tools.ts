@@ -181,7 +181,12 @@ async function loadedValue(from: From, name: string, call: { toolCallId: string;
  */
 async function commandValue(command: string, name: string, call: { toolCallId: string; signal: AbortSignal | undefined; ctx: ExtensionContext; agentDir: string }): Promise<string> {
   const { ctx, agentDir } = call;
-  const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", call.toolCallId), { command, plain: "its stdout is a secret's value: not recorded" });
+  // its stderr masked as any command's (the secrets the session holds already: the value it loads is not one yet)
+  const output = new CommandOutput(
+    commandLogDir(await scratchWorkspaceRoot(ctx), "bash", call.toolCallId),
+    { command, plain: "its stdout is a secret's value: not recorded" },
+    { mask: (text) => sessionSecrets.maskText(ctx.sessionManager.getSessionId(), text) },
+  );
   const taken: Buffer[] = [];
   let bytes = 0;
   const end = await runToEnd({

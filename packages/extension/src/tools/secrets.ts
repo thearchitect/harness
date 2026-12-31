@@ -1,7 +1,10 @@
 /**
  * Session secrets: values the operator gave through ask_secret. Kept in memory per session
  * (globalThis, so a reload keeps them; gone when the agent exits), given to every bash command
- * and background task of the session as environment variables, and masked in every tool result.
+ * and background task of the session as environment variables, and put into any tool's argument as
+ * `$NAME` (secret-substitution.ts). Every value is masked in what the agent writes: tool results, the
+ * session's journal (agent/journal.ts), commands' output and logs (run.ts), the agent's log. Masking
+ * guards against an accident, not intent: a value transformed (base64, split) is not recognised.
  */
 
 /** What a secret value becomes in tool results: cage's mask, which cage refuses to store. */
@@ -39,9 +42,18 @@ function sessionStore(): SessionStore {
   }
 }
 
+/** The values to mask, longest first (one inside another masked whole); an empty one masks nothing. */
+function maskedValues(values: Iterable<string>): string[] {
+  return [...new Set(values)].filter((value) => value !== "").sort((a, b) => b.length - a.length);
+}
+
+function maskString(text: string, secrets: readonly string[]): string {
+  return secrets.reduce((masked, secret) => masked.replaceAll(secret, SECRET_MASK), text);
+}
+
 function maskDeep(value: unknown, secrets: string[]): Masked<unknown> {
   if (typeof value === "string") {
-    const masked = secrets.reduce((text, secret) => text.replaceAll(secret, SECRET_MASK), value);
+    const masked = maskString(value, secrets);
     return { value: masked, changed: masked !== value };
   } else if (Array.isArray(value)) {
     const items = value.map((item) => maskDeep(item, secrets));
@@ -108,7 +120,17 @@ export const sessionSecrets = {
 
   /** Every string inside value with the session's secrets masked, longest first. */
   mask<T>(sessionId: string, value: T): Masked<T> {
-    const secrets = [...(sessionStore().get(sessionId)?.values() ?? [])].sort((a, b) => b.length - a.length);
-    return maskDeep(value, secrets) as Masked<T>;
+    return maskDeep(value, maskedValues(sessionStore().get(sessionId)?.values() ?? [])) as Masked<T>;
+  },
+
+  /** A text with the session's secrets masked (a command's line). */
+  maskText(sessionId: string, text: string): string {
+    return maskString(text, maskedValues(sessionStore().get(sessionId)?.values() ?? []));
+  },
+
+  /** Every string inside value with the secrets of every session of this agent masked (its log's records). */
+  maskHeld<T>(value: T): T {
+    const held = [...sessionStore().values()].flatMap((secrets) => [...secrets.values()]);
+    return maskDeep(value, maskedValues(held)).value as T;
   },
 };

@@ -239,6 +239,31 @@ test("a redirect into a file is recorded: the file gets its bytes as always, the
   }
 });
 
+test("masked: every log, the view, what it shows, its lines and its block hold the mask; the file it writes its bytes; its text otherwise exact", async () => {
+  const value = "s3cret-value";
+  const cwd = join(dir, "masked");
+  mkdirSync(cwd, { recursive: true });
+  const command = `echo "a ${value} b"; echo "err ${value}" >&2; echo "file ${value}" > out.txt; echo "x ${value}" | grep x; echo plain`;
+  const output = new CommandOutput(join(dir, "masked-logs"), await prepareRun(command, shell), { mask: (text) => text.replaceAll(value, "***") });
+  const lines: string[] = [];
+  output.onLine((line) => lines.push(`${line.text}|${line.stamped}`));
+  const data: string[] = [];
+  ended(await runToEnd({ command, cwd, shell, env: process.env, output, onData: (text) => data.push(text) }));
+
+  const logs = [output.logs.stdout, output.logs.stderr, output.logs.combined, output.logs.view].map((path) => readFileSync(path, "utf8"));
+  for (const log of logs) {
+    assert.ok(!log.includes(value), `no value in ${log}`);
+  }
+  assert.equal(logs[0], "a *** b\nx ***\nplain\n", "stdout's text, masked");
+  assert.equal(logs[1], "err ***\n");
+  assert.ok(logs[2]?.includes("file ***"), "the file's text in the full log, masked");
+  assert.equal(readFileSync(join(cwd, "out.txt"), "utf8"), `file ${value}\n`, "the file it writes gets its bytes");
+  assert.ok(!lines.join("\n").includes(value), "its listeners");
+  assert.ok(!data.join("").includes(value), "its live output");
+  assert.ok(!`${output.shownStream("stdout")}${output.shownStream("stderr")}`.includes(value), "what it showed, for scripts");
+  assert.ok(!JSON.stringify(output.block("done", undefined)).includes(value), "the answer's block");
+});
+
 test("a redirect into the command's own logs is not followed: the log never feeds itself", async () => {
   const logDir = join(dir, "own-logs");
   const command = `echo once >> ${join(logDir, "combined.log")}; echo after`;

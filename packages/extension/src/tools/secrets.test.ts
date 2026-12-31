@@ -55,4 +55,27 @@ describe("session secrets", () => {
     });
     assert.deepEqual(sessionSecrets.mask(other, result), { changed: false, value: result });
   });
+
+  test("a text masks its session's secrets, every held value whatever its length; an empty one masks nothing", () => {
+    const [session, other] = [randomUUID(), randomUUID()];
+    sessionSecrets.set(session, "PIN", "4242");
+    sessionSecrets.set(session, "EMPTY", "");
+
+    assert.equal(sessionSecrets.maskText(session, "pin 4242."), `pin ${SECRET_MASK}.`);
+    assert.equal(sessionSecrets.maskText(session, "nothing"), "nothing");
+    assert.equal(sessionSecrets.maskText(other, "pin 4242"), "pin 4242");
+  });
+
+  test("a record of the agent's log masks the secrets of every session it holds", () => {
+    const [one, two] = [randomUUID(), randomUUID()];
+    sessionSecrets.set(one, "ONE", "value-of-one");
+    sessionSecrets.set(two, "TWO", "value-of-two");
+
+    assert.deepEqual(sessionSecrets.maskHeld({ event: "tool_end", result: "value-of-one and value-of-two", list: ["value-of-two"], ms: 3 }), {
+      event: "tool_end",
+      result: `${SECRET_MASK} and ${SECRET_MASK}`,
+      list: [SECRET_MASK],
+      ms: 3,
+    });
+  });
 });

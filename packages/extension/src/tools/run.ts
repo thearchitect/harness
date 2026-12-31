@@ -129,7 +129,12 @@ class Counter {
 }
 
 /** What a command's output is kept as: the files and the time its lines are stamped by. */
-export type OutputOptions = { openLog?: OpenLog; clock?: Clock };
+export type OutputOptions = {
+  openLog?: OpenLog;
+  clock?: Clock;
+  /** A line's text as it is kept and shown: the session's secrets masked (secrets.ts `maskText`). */
+  mask?: (text: string) => string;
+};
 
 const FULL_STREAM: Partial<Record<Channel, OutputStream>> = { stdout: "stdout", tapOut: "stdout", stderr: "stderr", tapErr: "stderr" };
 const SHOWN: ReadonlySet<Channel> = new Set(["stdout", "stderr", "view"]);
@@ -166,6 +171,8 @@ export class CommandOutput {
   private readonly files: Partial<Record<LogStream | "view", WriteStream>>;
   private readonly counters: Record<LogStream, Counter> = { stdout: new Counter(), stderr: new Counter(), combined: new Counter() };
   private readonly clock: Clock;
+  /** What every line's text goes through before it is kept or shown. */
+  private readonly mask: (text: string) => string;
   /** When the command started: what its lines are stamped from. */
   readonly startedAt: number;
   private readonly flows = new Map<Source, Flow>();
@@ -193,6 +200,7 @@ export class CommandOutput {
     this.prepared = prepared;
     this.filters = "recording" in prepared && prepared.recording.filters;
     this.clock = options.clock ?? systemClock;
+    this.mask = options.mask ?? ((text) => text);
     this.startedAt = this.clock.now();
     mkdirSync(dir, { recursive: true });
     const openLog = options.openLog ?? openFile;
@@ -272,7 +280,8 @@ export class CommandOutput {
       switch (piece.kind) {
         case "text":
           this.split(source, flow, piece.text);
-          shown += piece.text.toString("utf8");
+          // masked as it comes, piece by piece: a value cut between two pieces is masked in its line alone
+          shown += this.mask(piece.text.toString("utf8"));
           break;
         case "binary":
           shown += this.mark(source, flow, piece.bytes);
@@ -369,11 +378,20 @@ export class CommandOutput {
     }
   }
 
-  private line(source: Source, bytes: Buffer, ended: boolean): void {
-    const text = bytes.toString("utf8");
+  private line(source: Source, written: Buffer, ended: boolean): void {
     if (source === "records") {
-      this.record(text);
-    } else if (isFile(source)) {
+      this.record(written.toString("utf8")); // harness's own lines: no output of the command
+    } else {
+      const decoded = written.toString("utf8");
+      const text = this.mask(decoded);
+      const bytes = text === decoded ? written : Buffer.from(text); // the exact bytes unless masked
+      this.outputLine(source, text, bytes, ended);
+    }
+  }
+
+  /** A line of the command's output, its text masked: in its logs, its view and to its listeners. */
+  private outputLine(source: Source, text: string, bytes: Buffer, ended: boolean): void {
+    if (isFile(source)) {
       if (this.lastCombinedSource !== source) {
         this.fullLine(source, "file", `→ ${whereOf(source)}`, 0); // the file whose text follows
       } else {
