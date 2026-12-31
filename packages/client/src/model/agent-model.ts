@@ -152,6 +152,8 @@ export type TranscriptWindow = {
   saved: Saved;
   /** Raised with every change of the branch or of what of it is copied: a search made at another is made again. */
   revision: number;
+  /** The entries the branch had gained in front (pages read above it before it was whole) as the window was drawn: its places are counted from there. */
+  origin: number;
 };
 
 /** A query's matches in the branch (transcript-source.ts search): the blocks that show them in the branch's order, how many each has, where each is. */
@@ -174,6 +176,7 @@ const EMPTY_WINDOW: TranscriptWindow = {
   talked: false,
   saved: { answers: new Set(), lanes: new Map(), tools: new Set(), follows: undefined },
   revision: 0,
+  origin: 0,
 };
 
 /**
@@ -526,6 +529,11 @@ export class AgentModel {
   /** Whether the window is ready: the store holds what it needs (until then the views draw `loading...`). */
   get windowReady(): boolean {
     return this.window.ready;
+  }
+
+  /** The entries the branch had gained in front as the window was drawn (TranscriptViewport.setRows). */
+  get windowOrigin(): number {
+    return this.window.origin;
   }
 
   /** Raised with every change of the branch or of what of it is copied. */

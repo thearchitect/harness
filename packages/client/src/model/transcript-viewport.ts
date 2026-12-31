@@ -13,7 +13,10 @@
 // The rows are a window of the branch (agent-model.ts): each row says its place on the branch, a gap
 // the places it stands for (its height always its estimate: it is never measured). What is in sight
 // is told in places (`sight`), and the model moves the window there; a place inside a gap is kept by
-// its place on the branch, so the rows that replace the gap take the view to the same entry.
+// its place on the branch, so the rows that replace the gap take the view to the same entry. Places
+// on the branch are counted from its start as the rows' window has it (`origin`: the entries added in
+// front of it so far, pages read above a branch not whole yet): rows of a later origin move a place
+// kept by them by the difference, and what is in sight is told with its origin.
 
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 
@@ -25,13 +28,14 @@ export type ViewportRow = { key: string; estimate: number; at?: number; span?: {
 
 /**
  * What a view shows, in places on the branch: the first and the last place in sight, whether it
- * follows the end, and the row a jump waits for (`wanted`).
+ * follows the end, and the row a jump waits for (`wanted`); `origin`, the entries the branch had
+ * gained in front when the rows it was measured on were drawn (the source moves it by those gained since).
  */
-export type Sight = { from: number; to: number; following: boolean; wanted?: string };
+export type Sight = { from: number; to: number; following: boolean; wanted?: string; origin?: number };
 
 /** Whether two sights are the same. */
 export function sameSight(a: Sight | undefined, b: Sight | undefined): boolean {
-  return a !== undefined && b !== undefined ? a.from === b.from && a.to === b.to && a.following === b.following && a.wanted === b.wanted : a === b;
+  return a !== undefined && b !== undefined ? a.from === b.from && a.to === b.to && a.following === b.following && a.wanted === b.wanted && a.origin === b.origin : a === b;
 }
 
 /** Where to take the view: its end (followed), its start, or a row — at the top or in the middle, `offset` units into it. */
@@ -62,13 +66,23 @@ export class TranscriptViewport {
   private place: Place = "end";
   /** A jump to a row not there yet: taken once the rows bring it. */
   private pending: Place | undefined;
+  /** The entries the branch had gained in front when the rows were set (their places counted from there). */
+  private origin = 0;
 
   // ── what the interface tells ─────────────────────────────────────────────────
 
-  /** The transcript's rows now, in order: a row known by its key keeps its measured height, a new one its estimate. */
-  setRows(rows: readonly ViewportRow[]): void {
+  /**
+   * The transcript's rows now, in order: a row known by its key keeps its measured height, a new one its
+   * estimate. `origin`: the entries the branch had gained in front as these rows' window was drawn; a
+   * place kept by its place on the branch moves by those gained since the rows before.
+   */
+  setRows(rows: readonly ViewportRow[], origin = this.origin): void {
     const top = this.top;
-    const anchored = this.place;
+    const shift = origin - this.origin;
+    this.origin = origin;
+    const moved = (place: Place | undefined): Place | undefined => (place !== undefined && place !== "end" && place.at !== undefined && shift !== 0 ? { ...place, at: place.at + shift } : place);
+    this.pending = moved(this.pending);
+    const anchored = moved(this.place) ?? "end";
     this.keys = rows.map((row) => row.key);
     this.indexOf.clear();
     this.keys.forEach((key, index) => this.indexOf.set(key, index));
@@ -206,12 +220,12 @@ export class TranscriptViewport {
     const pending = this.pending;
     const wanted = pending !== undefined && pending !== "end" ? { wanted: pending.key } : {};
     if (this.keys.length === 0) {
-      return { from: 0, to: 0, following: this.place === "end", ...wanted };
+      return { from: 0, to: 0, following: this.place === "end", ...wanted, origin: this.origin };
     } else {
       const top = this.top;
       const bottom = Math.max(top, Math.min(this.total, top + this.windowHeight) - 1);
       const from = this.positionAt(top);
-      return { from, to: Math.max(from, this.positionAt(bottom)), following: this.place === "end", ...wanted };
+      return { from, to: Math.max(from, this.positionAt(bottom)), following: this.place === "end", ...wanted, origin: this.origin };
     }
   }
 

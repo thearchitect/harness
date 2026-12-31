@@ -89,6 +89,28 @@ test("the part to draw: the rows in sight and the overscan around them, the room
   assert.deepEqual(new TranscriptViewport().range(50), { from: 0, to: 0, before: 0, after: 0 });
 });
 
+test("entries added in front of the branch (a later origin): a place inside a gap is found again at the same entry; what is in sight is told with its origin", () => {
+  // a gap for places 0..1000 (10 units each), then rows for places 1000..1010
+  const window = (origin: number) => [
+    { key: "gap:above", estimate: 10_000, span: { from: 0, to: 1000 + origin } },
+    ...Array.from({ length: 10 }, (_, at) => ({ key: `r${at}`, estimate: 10, at: 1000 + origin + at })),
+  ];
+  const view = new TranscriptViewport();
+  view.resize(50);
+  view.setRows(window(0), 0);
+  view.scrollTo(5000); // inside the gap: place 500
+  assert.deepEqual(view.sight, { from: 500, to: 504, following: false, origin: 0 });
+
+  // 200 entries in front: the same entry is place 700 now, the rows' gap 1200 places high
+  view.setRows([{ key: "gap:above", estimate: 12_000, span: { from: 0, to: 1200 } }, ...window(200).slice(1)], 200);
+  assert.deepEqual(view.sight, { from: 700, to: 704, following: false, origin: 200 }, "the place moved by the entries added in front");
+  assert.equal(view.top, 7000);
+
+  // rows set again at the same origin: nothing moves again
+  view.setRows([{ key: "gap:above", estimate: 12_000, span: { from: 0, to: 1200 } }, ...window(200).slice(1)], 200);
+  assert.equal(view.sight.from, 700);
+});
+
 test("rows without height (drawn with another) and a transcript shorter than the view", () => {
   const view = new TranscriptViewport();
   view.resize(50);

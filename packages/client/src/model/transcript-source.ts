@@ -109,6 +109,12 @@ function startsWith(numbers: Int32Array, prefix: Int32Array): boolean {
   return prefix.length <= numbers.length && prefix.every((n, at) => numbers[at] === n);
 }
 
+/** Whether a branch's numbers end with another's (entries added in front of it). */
+function endsWith(numbers: Int32Array, suffix: Int32Array): boolean {
+  const from = numbers.length - suffix.length;
+  return from >= 0 && suffix.every((n, at) => numbers[from + at] === n);
+}
+
 /** Steps one after another, each when the one before answered. */
 function chain(steps: readonly (() => Answer<void>)[]): Answer<void> {
   return steps.reduce<Answer<void>>((previous, step) => whenAnswered(previous, step), undefined);
@@ -159,6 +165,8 @@ export class TranscriptSource {
   private revision = 0;
   /** The window: its places, the branch they were taken on, the items of its entries by number. */
   private window: { from: number; to: number; basis: number } = { from: 0, to: 0, basis: -1 };
+  /** The entries the branch has gained in front (pages read above it before it was whole): the views' places are counted from where it was when they were drawn. */
+  private origin = 0;
   private readonly items = new Map<number, TranscriptItem[]>();
   /** The results of the window's calls read from the store (those outside it). */
   private readonly results = new Map<string, Message>();
@@ -321,10 +329,15 @@ export class TranscriptSource {
     return this.drawingNow || this.drawDue;
   }
 
-  /** What the view shows now: the window is held and moves there when it does not cover it (a key waited for: around its entry). */
+  /**
+   * What the view shows now: the window is held and moves there when it does not cover it (a key
+   * waited for: around its entry). A sight measured on rows drawn before the branch gained entries in
+   * front (its `origin`) is moved by those gained since.
+   */
   want(sight: Sight): void {
     const first = !this.held;
-    this.sight = sight;
+    const shift = this.origin - (sight.origin ?? this.origin);
+    this.sight = shift !== 0 ? { ...sight, from: sight.from + shift, to: sight.to + shift, origin: this.origin } : sight;
     this.held = true;
     if (first) {
       this.heldEpoch += 1;
@@ -423,6 +436,7 @@ export class TranscriptSource {
       talked: false,
       saved: this.saved,
       revision: this.revision,
+      origin: this.origin,
     });
   }
 
@@ -445,6 +459,7 @@ export class TranscriptSource {
       talked: this.talked,
       saved: this.saved,
       revision: this.revision,
+      origin: this.origin,
     });
   }
 
@@ -603,16 +618,45 @@ export class TranscriptSource {
     );
   }
 
-  /** The branch taken: the rows of its places (a branch that only grew: those of its new places). */
+  /**
+   * The branch taken: the rows of its places (a branch that only grew: those of its new places). A
+   * branch not whole yet starts at the first entry whose parent is not here: pages read above it add
+   * entries in front of it (the same branch, its places moved by them: the window, the sight, origin).
+   */
   private takeBranch(own: string, branch: StoredBranch, journal: StoredJournal | undefined): Answer<void> {
     const before = this.branch;
     const same = before.complete === branch.complete && before.below === branch.below && before.numbers.length === branch.numbers.length && startsWith(branch.numbers, before.numbers);
     const grew = before.complete && branch.complete && startsWith(branch.numbers, before.numbers);
+    const added = branch.numbers.length - before.numbers.length;
+    const inFront = !before.complete && before.numbers.length > 0 && added > 0 && endsWith(branch.numbers, before.numbers);
     const journalChanged = journal?.count !== this.journalSeen?.count || journal?.generation !== this.journalSeen?.generation || journal?.whole !== this.journalSeen?.whole;
     this.journalSeen = journal;
     if (same && branch.complete) {
       this.revision += journalChanged ? 1 : 0;
       return; // the same branch
+    } else if (inFront) {
+      // the rows of all its places: entries stored before their parents came are derived only now
+      return whenAnswered(this.sync.store.rows(this.hub, own, Int32Array.from(branch.numbers)), (rows) => {
+        const starts = new Int32Array(branch.numbers.length + 1);
+        rows.forEach((count, at) => (starts[at + 1] = (starts[at] as number) + count));
+        this.rowStarts = starts;
+        this.branch = branch;
+        this.revision += 1;
+        this.origin += added;
+        // its entries derived along it only now: their items read again (the same keys: the views keep their rows)
+        this.items.clear();
+        // the same branch: the window and the sight keep their entries
+        if (this.sight.origin !== undefined && this.window.basis === this.basis) {
+          this.window = { from: this.window.from + added, to: this.window.to + added, basis: this.basis };
+          this.sight = { ...this.sight, from: this.sight.from + added, to: this.sight.to + added, origin: this.origin };
+        } else if (this.sight.origin !== undefined) {
+          this.sight = { ...this.sight, from: this.sight.from + added, to: this.sight.to + added, origin: this.origin };
+        } else {
+          // a sight not measured on drawn rows (its places those of the branch as it will be): as it is,
+          // the window made for it again
+          this.window = { ...this.window, basis: -1 };
+        }
+      });
     } else {
       const fresh = grew ? branch.numbers.subarray(before.numbers.length) : branch.numbers;
       return whenAnswered(this.sync.store.rows(this.hub, own, Int32Array.from(fresh)), (rows) => {
@@ -1155,6 +1199,7 @@ export class TranscriptSource {
           talked: this.talked,
           saved: this.saved,
           revision: this.revision,
+          origin: this.origin,
         });
     });
   }

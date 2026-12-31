@@ -668,6 +668,38 @@ test("what the store gains draws the window at the next turn, once, and only whe
   assert.equal(model.count, 5003);
 });
 
+test("pages read above a branch not whole yet: the branch grows at its start, the view stays on the same entries, its places moved by the entries added in front", async () => {
+  const entries = linear(3000);
+  // no planner: the test tells the store what it holds, page by page
+  const source = hub({ "/f": { generation: "g", entries } });
+  const model = new AgentModel("");
+  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => undefined });
+  // the end read first: the branch from the first entry whose parent is here (e1000), 2000 places; the
+  // view's sight measured on the rows drawn (its origin)
+  transcript.want({ from: 500, to: 510, following: false, origin: 0 });
+  await transcript.track({ file: "/f", generation: "g", count: 3000 });
+  await source.sync.told("h", { file: "/f", generation: "g", count: 3000, entries: lines(entries.slice(1000), 1001) });
+  await transcript.settled();
+  assert.equal(model.positionOf("e1500"), 500, "in sight: e1500, the branch's place 500");
+  assert.equal(model.windowOrigin, 0);
+
+  // two pages above it told in one turn, before any drawing: the branch gains 1000 entries in front
+  await Promise.all([
+    source.sync.told("h", { file: "/f", generation: "g", count: 3000, entries: lines(entries.slice(500, 1000), 501) }),
+    source.sync.told("h", { file: "/f", generation: "g", count: 3000, entries: lines(entries.slice(0, 500), 1) }),
+  ]);
+  await transcript.settled();
+  assert.equal(model.positionOf("e1500"), 1500, "the same entry in the window, at its place on the longer branch");
+  assert.equal(model.windowOrigin, 1000, "the entries added in front");
+  assert.equal(model.complete, true);
+
+  // a sight measured on the rows drawn before (origin 0) is moved by the entries added since
+  transcript.want({ from: 510, to: 520, following: false, origin: 0 });
+  await transcript.settled();
+  assert.equal(model.positionOf("e1510"), 1510, "its entries still in the window");
+  assert.equal(model.positionOf("e510"), undefined, "not the entries at its places on the longer branch");
+});
+
 test("a source stopped lets its window go: its model holds nothing of the branch", async () => {
   const source = hub({ "/f": { generation: "g", entries: linear(3) } });
   const model = new AgentModel("");

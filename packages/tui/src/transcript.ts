@@ -592,7 +592,7 @@ export class TranscriptView implements Component {
       const at = item !== undefined && item.kind !== "gap" ? store.model.positionOf(item.key) : undefined;
       return item?.kind === "gap" ? { span: { from: item.from, to: item.to } } : at !== undefined ? { at: Math.max(0, at) } : {};
     };
-    store.viewport.setRows([...store.blocks.map((block) => ({ key: block.key, estimate: block.height, ...placed(block) })), ...(store.live !== undefined ? [{ key: store.live.key, estimate: 0 }] : [])]);
+    store.viewport.setRows([...store.blocks.map((block) => ({ key: block.key, estimate: block.height, ...placed(block) })), ...(store.live !== undefined ? [{ key: store.live.key, estimate: 0 }] : [])], store.model.windowOrigin);
     // a block's height is the lines it takes in the laid-out lines (drawn, or held for it until it is):
     // the viewport's row for it is that, whatever it measured of the key before (a block made again)
     for (const block of store.blocks) {

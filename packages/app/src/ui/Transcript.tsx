@@ -681,7 +681,7 @@ export function Transcript({
   // the model's rows: the room above the first, then the rows, each with its estimate until measured
   const rowsSet = useRef<{ view: TranscriptViewport; rows: Row[] } | undefined>(undefined);
   if (rowsSet.current?.view !== viewport || rowsSet.current.rows !== rows) {
-    viewport.setRows([{ key: HEAD_ROW, estimate: ROW_GAP }, ...rows.map((row) => ({ key: row.key, estimate: row.kind === "item" && row.item.kind === "gap" ? gapHeight(row.item, line) : estimateOf(line), ...placeOf(agent, row) }))]);
+    viewport.setRows([{ key: HEAD_ROW, estimate: ROW_GAP }, ...rows.map((row) => ({ key: row.key, estimate: row.kind === "item" && row.item.kind === "gap" ? gapHeight(row.item, line) : estimateOf(line), ...placeOf(agent, row) }))], agent.windowOrigin);
     rowsSet.current = { view: viewport, rows };
   } else {
     // the same rows
