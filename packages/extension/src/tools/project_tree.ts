@@ -27,7 +27,7 @@ import type { Dirent } from "node:fs";
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { Type } from "typebox";
-import { AGENT_WORKSPACE_DIR } from "../core/paths.ts";
+import { AGENT_WORKSPACE_DIR } from "#store/session-workspace.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
 
 const DIRINFO = ".dirinfo.md";

@@ -72,9 +72,12 @@ export function servicePlistPath(home: string): string {
   return join(home, "Library", "LaunchAgents", `${SERVICE_LABEL}.plist`);
 }
 
-/** The service's log: launchd's stdout and stderr of the job (the hub's own log is `harness logs`). */
+/**
+ * The service's log: launchd's stdout and stderr of the job (the hub's own log is `harness logs`);
+ * the hub moves what it holds into a file a day (`log/hub-service/`) and removes the old days.
+ */
 export function serviceLog(harnessHome: string): string {
-  return join(layoutOf(harnessHome).log, "hub-service.log");
+  return layoutOf(harnessHome).hubServiceLog;
 }
 
 /**

@@ -27,10 +27,10 @@ import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
 import { deviceRows, networkRows, permissionRows, PROXY_WITH_CREDENTIALS, proxyRows, secretsRow } from "./hub-section.ts";
 import { permissionRowId, requestWay } from "#protocol/permissions.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
-import { ownUiRows, uiSections, type UiRow } from "./ui-section.ts";
+import { ownUiRows, uiSections, wholeNumber, type UiRow } from "./ui-section.ts";
 import { CHOICE_SECTIONS, INSTRUCTIONS_ROW, LEND_ROW, PANEL_ROWS, PERMISSIONS_ROW, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelRowId, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
-import { thinkingTitlesOn } from "#protocol/settings-catalog.ts";
+import { COMMAND_LOG_RETENTION_DAYS, thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { lentTo, WITHHELD_SETTING, withheldSetting } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Pursuit } from "../model/pursuit.ts";
@@ -2175,6 +2175,7 @@ export class Workbench {
         title: `hub · ${hub ?? "no hub"}`,
         items: [
           this.keepAwakeRow(),
+          this.commandLogsRow(),
           { kind: "action", id: "logs", label: "logs", hint: "hub events" },
           { kind: "action", id: "restart", label: "restart hub", hint: "stops agents" },
         ],
@@ -2492,6 +2493,10 @@ export class Workbench {
         case "network.url":
           await this.client.askStatus(hub, "hub_network_set", { url: value });
           break;
+        case "command.logs.days":
+          // nothing typed: its default again
+          await this.client.connection(hub).request("settings_set", { key: "commands.logRetentionDays", value: value === "" ? undefined : wholeNumber(value, 1) });
+          break;
         case "proxy.address":
           // credentials are never typed on a screen: an address with them goes through stdin
           if (hasCredentials(value) || this.client.hubStatus(hub)?.providerProxy.credentials === true) {
@@ -2698,6 +2703,19 @@ export class Workbench {
       return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: false, disabled: true, note: "unavailable", ...(status.reason !== undefined ? { why: status.reason } : {}) };
     } else {
       return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: status.enabled, ...(status.held ? { note: "held" } : {}) };
+    }
+  }
+
+  /** The panel hub's days of its agents' commands' and tasks' logs (`commands.logRetentionDays`): set, or its default as the placeholder. */
+  private commandLogsRow(): PanelItem {
+    const hub = this.panelHub();
+    const settings = hub !== undefined ? this.client.hubStatus(hub)?.settings : undefined;
+    const row = { kind: "field", id: "command.logs.days", label: "command logs days", placeholder: String(COMMAND_LOG_RETENTION_DAYS) } as const;
+    if (settings === undefined) {
+      return { ...row, value: "", disabled: true, note: "unknown", why: "its hub does not tell it" };
+    } else {
+      const days = settings["commands.logRetentionDays"];
+      return { ...row, value: typeof days === "number" ? String(days) : "" };
     }
   }
 

@@ -67,6 +67,14 @@ export type Layout = {
   /** One agent per session: `<session id>.lock`. */
   locks: string;
   log: string;
+  /** Each agent's raw stderr: `<agent id>.stderr` (the hub removes it once the agent ended: hub/log-retention.ts). */
+  agentStderr: string;
+  /** The browser host's raw output, a file a day: `<YYYY-MM-DD>.stderr`. */
+  browserHostLog: string;
+  /** What launchd writes of the macOS service's job (its plist's StandardOutPath, StandardErrorPath): the hub moves it into `hubServiceDays`. */
+  hubServiceLog: string;
+  /** The service's job's output, a file a day: `<YYYY-MM-DD>.log`. */
+  hubServiceDays: string;
   /** The machine's browser: its profile (Chrome's user data directory). */
   browserProfile: string;
   /** The machine's browser's launch: its holder's socket and state (extension/browser/holder.ts). */
@@ -129,6 +137,10 @@ export function layoutOf(home: string): Layout {
     hubLock: at("run", "hub.lock"),
     locks: at("run", "locks"),
     log: at("log"),
+    agentStderr: at("log", "agents"),
+    browserHostLog: at("log", "browser-host"),
+    hubServiceLog: at("log", "hub-service.log"),
+    hubServiceDays: at("log", "hub-service"),
     update: at("update"),
     updateRun: at("update", "state.json"),
     macos: at("macos"),

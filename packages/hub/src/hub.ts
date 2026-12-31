@@ -37,7 +37,7 @@ import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./atta
 import { listDocs, readDoc } from "./docs.ts";
 import { HUB_OPS, JOURNAL_INLINE_BYTES, type ClientAnswers, type ClientAsk } from "#protocol/hub.ts";
 import { readPiece } from "./files.ts";
-import { groupSettings, groupsOf, hubSettingKey, lspOn, settingEntry, settingProblem, shownSetting } from "#protocol/settings-catalog.ts";
+import { commandLogRetentionDays, groupSettings, groupsOf, hubSettingKey, lspOn, settingEntry, settingProblem, shownSetting } from "#protocol/settings-catalog.ts";
 import type { SettingChange, SettingOutcome } from "#protocol/settings.ts";
 import { changeSubject, tabsOfEntries, type TabChange } from "#protocol/workspace-changes.ts";
 import { settingRevision } from "#protocol/settings.ts";
@@ -51,7 +51,8 @@ import type { SubagentLaunch } from "#protocol/state.ts";
 import { compatibleProtocol, PROTOCOL_VERSION } from "#protocol/version.ts";
 import { AgentLink, type AgentRecord } from "./agent-link.ts";
 import { forkSession, isDirectory, listSessions, readJournal, SessionLocks, sessionsDir } from "./sessions.ts";
-import { JournalIndex, type JournalChange } from "./journal-index.ts";
+import { JournalIndex, type JournalChange, type SessionSummary } from "./journal-index.ts";
+import { LogRetention } from "./log-retention.ts";
 import { Terminals } from "./terminals.ts";
 import { SettingsStore } from "./settings.ts";
 import { checkClientFrame } from "#protocol/schemas.ts";
@@ -232,6 +233,8 @@ export class Hub {
   private readonly attachments: Attachments;
   private readonly clientStates: ClientStates;
   private sweepTimer: unknown;
+  /** Every log the hub owns, removed after its period (its hourly pass). */
+  private readonly logRetention: LogRetention;
   private closing = false;
   /** The machine's browsers (its browser host). */
   private readonly browsers: Browsers;
@@ -250,16 +253,27 @@ export class Hub {
       { network: { ...NETWORK_DEFAULTS, source: "settings", running: false }, devices: [], pairings: [], providerProxy: { enabled: false, credentials: false, source: "settings", webrtc: true } },
       (status) => this.broadcast({ ev: "hub", status }),
     );
-    // the log's level and retention are the user's settings (read when a record is written)
+    // the log's level is the user's setting (read when a record is written)
     this.telemetry = new Telemetry(config.dataDir, () => this.clock.now(), {
       level: () => {
         const level = this.settings?.read()["log.level"];
         return isLogLevel(level) ? level : "info";
       },
-      retentionDays: () => {
-        const days = this.settings?.read()["log.retentionDays"];
-        return typeof days === "number" && days > 0 ? days : LOG_RETENTION_DAYS;
+    });
+    // every log's period is the user's setting too (read at each pass)
+    this.logRetention = new LogRetention({
+      home: config.dataDir,
+      now: () => this.clock.now(),
+      days: {
+        logs: () => {
+          const days = this.settings.read()["log.retentionDays"];
+          return typeof days === "number" && days > 0 ? days : LOG_RETENTION_DAYS;
+        },
+        commands: () => commandLogRetentionDays(this.settings.read()),
       },
+      runningAgent: (id) => this.agents.has(id),
+      runningSession: (id) => [...this.agents.values()].some((entry) => entry.info.sessionId === id),
+      log: (event) => this.telemetry.log(event),
     });
     // the sessions' terminals: their events to the connections that show them
     this.terminals = new Terminals(
@@ -295,7 +309,7 @@ export class Hub {
     this.browsers = new Browsers({
       command: config.browserHostCommand ?? defaultHostCommand(),
       env: childEnv,
-      logPath: join(config.dataDir, "log", "browser-host.stderr"),
+      logDir: layoutOf(config.dataDir).browserHostLog,
       log: (event) => this.telemetry.log(event),
       put: (record) => this.telemetry.put([record], {}),
       proxies: async () => {
@@ -535,18 +549,27 @@ export class Hub {
     }, IDLE_MARK_EVERY_MS);
   }
 
-  /** Old log days and attachments nothing names any more go (at start, then hourly). */
+  /** Logs past their period and attachments nothing names any more go (at start, then hourly). */
   private scheduleSweep(delay: number): void {
     this.sweepTimer = this.clock.setTimeout(() => {
-      this.telemetry.sweep();
-      void this.sweepAttachments().finally(() => (this.closing ? undefined : this.scheduleSweep(SWEEP_EVERY_MS)));
+      void this.sweep().finally(() => (this.closing ? undefined : this.scheduleSweep(SWEEP_EVERY_MS)));
     }, delay);
   }
 
-  private async sweepAttachments(): Promise<void> {
+  /** One pass over the sessions of the index, listed once: every log the hub owns (log-retention.ts), then the attachments. */
+  private async sweep(): Promise<void> {
+    const sessions = await listSessions(this.journalIndex, this.config.dataDir).catch((error: unknown) => {
+      this.telemetry.log({ event: "sweep_failed", part: "sessions", error: String(error) });
+      return [];
+    });
+    await this.logRetention.pass(sessions).catch((error: unknown) => this.telemetry.log({ event: "sweep_failed", part: "logs", error: String(error) }));
+    await this.sweepAttachments(sessions);
+  }
+
+  private async sweepAttachments(summaries: readonly SessionSummary[]): Promise<void> {
     const days = this.settings.read()["attachments.retentionDays"];
     const drafts = tabsOfEntries(this.workspace.read().entries).flatMap((tab) => (tab.draft !== undefined ? [tab.draft.text] : []));
-    const sessions = new Map((await listSessions(this.journalIndex, this.config.dataDir).catch(() => [])).map((session) => [session.id, session.path]));
+    const sessions = new Map(summaries.map((session) => [session.id, session.path]));
     const removed = await this.attachments
       .sweep(typeof days === "number" && days > 0 ? days : ATTACHMENTS_RETENTION_DAYS, this.clock.now(), drafts, (session) => readSessionText(sessions.get(session)))
       .catch(() => []);
@@ -1750,7 +1773,7 @@ export class Hub {
           ...(this.config.secrets !== undefined ? { [SECRETS_ROOT_ENV]: this.config.secrets.root } : {}),
           ...this.config.agentEnv,
         },
-        logPath: join(this.config.dataDir, "log", "agents", `${id}.stderr`),
+        logPath: join(layoutOf(this.config.dataDir).agentStderr, `${id}.stderr`),
       });
       // starting: the hub's end stops it as it stops the agents it has (close)
       this.launching.add(link);
@@ -1788,7 +1811,7 @@ export class Hub {
             // records before hello: none are expected
           }
         });
-        link.onExit((code, error) => reject(new HarnessError("agent_failed", `the agent exited before it started (${error ?? `exit ${code}`}); its log: ${join(this.config.dataDir, "log", "agents", `${id}.stderr`)}`)));
+        link.onExit((code, error) => reject(new HarnessError("agent_failed", `the agent exited before it started (${error ?? `exit ${code}`}); its log: ${join(layoutOf(this.config.dataDir).agentStderr, `${id}.stderr`)}`)));
       });
       const session = hello.session as { sessionId: string; sessionFile?: string; sessionName?: string; cwd: string };
       try {

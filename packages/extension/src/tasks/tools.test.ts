@@ -79,6 +79,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
     hub: options.hub ?? ({} as HubRequests),
     operatorMachine: () => "artem@laptop",
     senderName: () => "the planner",
+    logRetentionDays: () => 30,
   });
   const call = (name: string, params: Record<string, unknown>): Promise<Result> => {
     const tool = tools.get(name);
@@ -170,6 +171,24 @@ test("task_list gives a row per task; task_get one whole with its events; a one-
   assert.equal(task.facts["command"], undefined, "its title is the command");
   assert.deepEqual((one.structuredContent?.events as { task?: { id?: unknown } }[]).map((event) => event.task?.id), ["t1"]);
   await assert.rejects(call("task_get", { id: "t9" }), /no task t9: task_list lists/);
+});
+
+test("a command's log the hub removed after its period: task_get notes it, task_output says it after its block and refuses to read it", async () => {
+  const ran = setup();
+  await ran.run({ command: "echo kept", name: "old" });
+  const task = ran.book.get("t1");
+  assert.ok(task !== undefined && task.kind === "command");
+  // the task as an agent after a restart knows it: from its record, no process of its own
+  const later = setup();
+  later.book.record(task);
+  assert.equal((await later.call("task_get", { id: "t1" })).structuredContent?.["note"], undefined, "its log is there");
+  rmSync(join(task.facts.log, ".."), { recursive: true, force: true });
+
+  assert.equal((await later.call("task_get", { id: "t1" })).structuredContent?.["note"], "log removed: older than 30 days");
+  const block = await later.call("task_output", { id: "t1" });
+  assert.match(block.content[0]?.text ?? "", /\n\nlog removed: older than 30 days$/);
+  await assert.rejects(later.call("task_output", { id: "t1", offset: 0 }), /^Error: log removed: older than 30 days$/);
+  await assert.rejects(later.call("task_output", { id: "t1", tail_lines: 5 }), /^Error: log removed: older than 30 days$/);
 });
 
 test("event_list gives a row per event; event_get one whole", async () => {

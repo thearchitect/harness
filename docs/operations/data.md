@@ -31,9 +31,32 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | harness's magic-context's data: compressed history of the sessions | `~/.harness/magic-context/` (copied once by the home's layout step 3 from `~/.local/share/cortexkit/magic-context/` and `~/.config/cortexkit/magic-context.jsonc`, which stay as they are) | magic-context's, not touched by harness |
 | Your store of secrets ([install.md](install.md#secrets)) | `<secrets.root>/.cage/` (`cage.yaml`, `store/`; `~/.harness/.cage/` by default) | cage's; harness keeps `cage.yaml`'s sections and adds this machine's key |
 
-Not data: `~/.harness/run/` (the socket and locks of running processes), `~/.harness/log/` (kept
-three days), `~/.harness/hub/attachments/` (files by their content's hash), `~/.harness/hub/index.db`
+Not data: `~/.harness/run/` (the socket and locks of running processes), `~/.harness/log/` and the
+other logs (each kept its period: [Logs](#logs)), `~/.harness/hub/attachments/` (files by their content's hash), `~/.harness/hub/index.db`
 (the hub's index of the sessions, built again from them).
+
+## Logs
+
+Every log harness writes has an owner that removes it and a period it is kept; a log nobody
+removes does not exist. The hub's pass runs at its start and every hour, and tells what it removed
+in its own log (`logs_removed`, a record for each kind with how many files and bytes).
+
+| Log | Where | Removed by | After |
+|---|---|---|---|
+| The hub's, its agents', its browser's and the clients' records it keeps (`harness logs`) | `~/.harness/log/<source>/<day>.jsonl` | the hub | `log.retentionDays` (3), by the day in its name |
+| A window's own copy of its records | `~/.harness/log/tui/<day>.jsonl` | the window too, its own copy alone | the client's `log.retentionDays` |
+| An agent's raw stderr (what it wrote outside its log: a crash's stack) | `~/.harness/log/agents/<agent>.stderr` | the hub, once that agent no longer runs | `log.retentionDays`, since its last write |
+| The browser host's raw output | `~/.harness/log/browser-host/<day>.stderr` | the hub | `log.retentionDays`, by the day in its name |
+| The macOS service's job: what launchd writes of it | `~/.harness/log/hub-service.log`, moved by the hub's pass into `~/.harness/log/hub-service/<day>.log` (the day of its last write) and emptied in place | the hub | `log.retentionDays`, by the day in its name |
+| An update's phases (`harness update`) | `~/.harness/update/<phase>.log` | the hub | `log.retentionDays`, since its last write |
+| A command's and a task's logs (bash's calls, command tasks: `combined.log`, `stdout.log`, …) | `<project>/.agent-workspace-tmp/<session>/bash/<time>-<call>/`, `…/tasks/<time>-<call>/` | the hub, for the sessions of its index whose agent does not run now (a background task silent for long keeps its log) | `commands.logRetentionDays` (30), since the newest file in the folder |
+| The machine's browser's stderr | `~/.harness/run/browser/chrome.stderr` | its holder: written anew at each start of the browser | one browser's life |
+| The phone app's and a browser's own copies of their records | the app's `log/`; a browser's IndexedDB `harness-log` | their client | the client's `log.retentionDays` |
+
+A removed command's log is answered as such: the task's output in a window, `task_output` and
+`task_get` say `log removed: older than <N> days`. Nothing else of a session's workspace is
+removed — plans, notes, downloads, task files, worktrees — and a workspace is never removed whole;
+the hub knows only the folders whose name is a command's (`<time>-<call>`).
 
 ## Versions
 

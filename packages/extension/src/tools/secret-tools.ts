@@ -23,7 +23,8 @@ import { registerOwnTool } from "../core/tool-texts.ts";
 import type { HubRequests } from "../host.ts";
 import { BASH_MAX_S, bashStatus } from "./builtins.ts";
 import { commandBlockText } from "./command-result.ts";
-import { commandEnv, commandLogDir, CommandOutput, runToEnd, stampOf } from "./run.ts";
+import { commandLogDir } from "#store/session-workspace.ts";
+import { commandEnv, CommandOutput, runToEnd, stampOf } from "./run.ts";
 import { secretNameProblem, sessionSecrets } from "./secrets.ts";
 import { shellLaunch } from "./shell.ts";
 

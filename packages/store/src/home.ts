@@ -2,12 +2,13 @@
 // applied under the home's lock, its number in ~/.harness/home.json (the `home` document; layouts.ts
 // migrateStore); and its parts made at every opening (prepareHome), which are no steps.
 
-import { chmodSync, existsSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { HOME } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { HUB_LAYOUT } from "#protocol/layouts/hub.ts";
+import { logDay } from "#protocol/log.ts";
 import type { LayoutNote } from "#protocol/layouts/sequence.ts";
 import { migrateStore } from "./layouts.ts";
 import { copyMagicContext, type MagicContextSources } from "./magic-context-copy.ts";
@@ -38,6 +39,29 @@ function oneBrowser(home: string): void {
     renameSync(profiles, join(home, UNUSED_BROWSER_PROFILES));
   } else {
     rmSync(profiles, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Step 4: the browser host's output goes to a file a day (log/browser-host/<day>.stderr), which the
+ * hub removes in time; its one file of before, log/browser-host.stderr, becomes the file of the day
+ * it was last written (added to it when that day's is there already).
+ */
+function browserHostLogDated(home: string): Record<string, unknown> | undefined {
+  const layout = layoutOf(home);
+  const old = join(layout.log, "browser-host.stderr");
+  if (!existsSync(old)) {
+    return undefined; // never written, or moved already
+  } else {
+    const day = join(layout.browserHostLog, `${logDay(statSync(old).mtimeMs)}.stderr`);
+    mkdirSync(layout.browserHostLog, { recursive: true, mode: 0o700 });
+    if (existsSync(day)) {
+      appendFileSync(day, readFileSync(old));
+      rmSync(old, { force: true });
+    } else {
+      renameSync(old, day);
+    }
+    return { moved: day };
   }
 }
 
@@ -121,6 +145,7 @@ export function migrateHome(home: string, options: MigrateHome): void {
           return { failed: error instanceof Error ? error.message : String(error) };
         }
       },
+      "browser-host-log-dated": () => browserHostLogDated(home),
     },
     report: options.report,
     note: options.note,

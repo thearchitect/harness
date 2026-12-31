@@ -217,7 +217,7 @@ per source under `~/.harness/log/<source>/<YYYY-MM-DD>.jsonl`:
 - `agent`: each agent's start (versions, the session, the model, extensions' problems), every
   request by its id with a prompt's text, each run with its answers (model, stop reason, tokens,
   cost, text), tools with their results, retries, compactions, questions and answers, errors with
-  their stacks. Agents send it to their hub; their raw stderr goes to `log/agents/<id>.stderr`.
+  their stacks. Agents send it to their hub; their raw stderr goes to `log/agents/<id>.stderr`, removed once the agent ended and the file is older than `log.retentionDays` ([data.md](data.md#logs)).
 - `tui`, `app`: the clients' start, connections and why they were lost, every request by its id
   with its time and error, actions, status lines, tabs starting and failing, drafts kept, the
   background loading; at `debug` the TUI's raw key bytes. Clients send theirs to their hub

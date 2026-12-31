@@ -18,7 +18,8 @@ import { acksOf, channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, letGo, REC
 import type { ShellLaunch } from "../tools/shell.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
-import { readLogPage } from "./log-read.ts";
+import { COMMAND_LOG_RETENTION_DAYS } from "#protocol/settings-catalog.ts";
+import { logRemoved, readLogPage } from "./log-read.ts";
 import type { TaskBook } from "./tasks.ts";
 
 export type { OpenLog, Spawner } from "../tools/run.ts";
@@ -68,7 +69,7 @@ export type StartOptions = {
   /** The mode its end is handled in: the mode of the run that starts it. */
   resultMode: RunMode;
   env: Record<string, string | undefined>;
-  /** The directory of its logs (tools/run.ts `commandLogDir`). */
+  /** The directory of its logs (store/session-workspace.ts `commandLogDir`). */
   logDir: string;
   /** Patterns of lines that are events, once each. */
   watch?: RegExp[];
@@ -91,7 +92,15 @@ export type AdoptOptions = {
   resultMode: RunMode;
 };
 
-export type CommandsDeps = { book: TaskBook; journal: Journal; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
+export type CommandsDeps = {
+  book: TaskBook;
+  journal: Journal;
+  spawner?: Spawner;
+  clock?: Clock;
+  openLog?: OpenLog;
+  /** The days the hub keeps commands' logs (`commands.logRetentionDays`), read when a removed one is told. */
+  logRetentionDays?: () => number;
+};
 
 export class Commands {
   private readonly procs = new Map<string, Proc>();
@@ -100,12 +109,14 @@ export class Commands {
   private readonly spawner: Spawner;
   private readonly clock: Clock;
   private readonly openLog: OpenLog | undefined;
+  private readonly logRetentionDays: () => number;
 
   constructor(deps: CommandsDeps) {
     this.book = deps.book;
     this.journal = deps.journal;
     this.spawner = deps.spawner ?? spawnShell;
     this.clock = deps.clock ?? systemClock;
+    this.logRetentionDays = deps.logRetentionDays ?? (() => COMMAND_LOG_RETENTION_DAYS);
     this.openLog = deps.openLog;
   }
 
@@ -411,7 +422,7 @@ export class Commands {
         } else if (this.procs.has(id)) {
           return { text: "", offset: 0, next: 0 }; // run here, its log not opened yet (or never written): nothing to show so far
         } else {
-          throw new Error("log removed");
+          throw new Error(logRemoved(this.logRetentionDays()));
         }
       }
     }

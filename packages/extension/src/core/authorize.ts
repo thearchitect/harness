@@ -9,7 +9,8 @@ import type { RunMode } from "#protocol/state.ts";
 import type { GateKind } from "#protocol/interactions.ts";
 import type { Interactions } from "../host.ts";
 import { changeReview, clipDetail, GATE_TITLE, type ChangeReach } from "./gate.ts";
-import { isInsideRoot, sessionWorkspaceRoot } from "./paths.ts";
+import { sessionWorkspaceRoot } from "#store/session-workspace.ts";
+import { isInsideRoot } from "./paths.ts";
 
 export type ChangeRequest = { tool: string; toolCallId: string; paths: string[]; lines: string[]; by?: string };
 

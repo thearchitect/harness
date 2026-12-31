@@ -92,6 +92,7 @@ test("each tab keeps its row: ←/→ and a click go back to it", () => {
   state.turn(1);
   state.move(1, all);
   state.move(1, all);
+  state.move(1, all);
   assert.deepEqual([state.tab, state.cursor(all)], ["hub", "restart"]);
   state.turn(-1);
   assert.deepEqual([state.tab, state.cursor(all)], ["ui", "diagrams"]);

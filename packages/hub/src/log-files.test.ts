@@ -1,5 +1,6 @@
-// The log on disk: a file a day per source, masked; days past the retention removed (and agents'
-// old stderr); every source merged by time and filtered; below the level nothing is written.
+// The log on disk: a file a day per source, masked; days past the retention removed, of the
+// directories named alone; a writer's raw output a file a day; every source merged by time and
+// filtered; below the level nothing is written.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { maskSecrets, type LogRecord } from "#protocol/log.ts";
-import { LogFiles, readLogs, sweepLogs } from "./log-files.ts";
+import { DayFile, LogFiles, readLogs, sweepLogDays } from "./log-files.ts";
 
 const DAY = 24 * 3600 * 1000;
 const NOW = Date.parse("2026-11-27T12:00:00Z");
@@ -36,19 +37,42 @@ test("a file a day per source, secrets masked, below the level nothing", () => {
   );
 });
 
-test("days past the retention go, agents' old stderr with them", () => {
+test("days past the retention go, of the directories named alone, with their bytes", () => {
   const root = mkdtempSync(join(tmpdir(), "log-"));
-  const files = new LogFiles(root, "agent");
-  const record = (daysAgo: number): LogRecord => ({ at: new Date(NOW - daysAgo * DAY).toISOString(), level: "info", source: "agent", event: "x" });
-  files.append([record(5), record(3), record(2), record(0)]);
+  const record = (source: "agent" | "tui", daysAgo: number): LogRecord => ({ at: new Date(NOW - daysAgo * DAY).toISOString(), level: "info", source, event: "x" });
+  new LogFiles(root, "agent").append([record("agent", 5), record("agent", 3), record("agent", 2), record("agent", 0)]);
+  new LogFiles(root, "tui").append([record("tui", 5)]);
   mkdirSync(join(root, "agents"), { recursive: true });
   writeFileSync(join(root, "agents", "old.stderr"), "");
-  writeFileSync(join(root, "agents", "new.stderr"), "");
   utimesSync(join(root, "agents", "old.stderr"), (NOW - 5 * DAY) / 1000, (NOW - 5 * DAY) / 1000);
-  utimesSync(join(root, "agents", "new.stderr"), NOW / 1000, NOW / 1000);
-  const removed = sweepLogs(root, 3, NOW).map((path) => path.slice(root.length + 1)).sort();
-  assert.deepEqual(removed, ["agent/2026-11-22.jsonl", "agents/old.stderr"]);
+
+  // a window sweeps its own copy alone: the hub's files are the hub's
+  const window = sweepLogDays([join(root, "tui")], "jsonl", 3, NOW);
+  assert.deepEqual(
+    window.map((each) => each.path.slice(root.length + 1)),
+    ["tui/2026-11-22.jsonl"],
+  );
+  assert.ok(window[0] !== undefined && window[0].bytes > 0, "its bytes told");
+  assert.ok(existsSync(join(root, "agent", "2026-11-22.jsonl")) && existsSync(join(root, "agents", "old.stderr")));
+
+  const hub = sweepLogDays([join(root, "agent"), join(root, "agents")], "jsonl", 3, NOW).map((each) => each.path.slice(root.length + 1));
+  assert.deepEqual(hub, ["agent/2026-11-22.jsonl"]);
   assert.ok(existsSync(join(root, "agent", "2026-11-24.jsonl")), "three days back is kept");
+  assert.ok(existsSync(join(root, "agents", "old.stderr")), "no day's file: not this sweep's");
+});
+
+test("a writer's raw output goes a file a day, the next day's opened when the day changes", () => {
+  const root = mkdtempSync(join(tmpdir(), "log-"));
+  let now = NOW;
+  const file = new DayFile(join(root, "browser-host"), "stderr", () => now);
+  file.write("one\n");
+  file.write(Buffer.from("two\n"));
+  now = NOW + DAY;
+  file.write("three\n");
+  assert.equal(file.path(), join(root, "browser-host", "2026-11-28.stderr"));
+  file.close();
+  assert.equal(readFileSync(join(root, "browser-host", "2026-11-27.stderr"), "utf8"), "one\ntwo\n");
+  assert.equal(readFileSync(join(root, "browser-host", "2026-11-28.stderr"), "utf8"), "three\n");
 });
 
 test("every source merged by time, filtered by time, source, agent and session", () => {

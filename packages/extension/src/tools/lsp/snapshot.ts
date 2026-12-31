@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 /** Directories of harness session workspaces: never part of a project. */
-import { AGENT_WORKSPACE_DIR } from "../../core/paths.ts";
+import { AGENT_WORKSPACE_DIR } from "#store/session-workspace.ts";
 
 export { AGENT_WORKSPACE_DIR };
 /** Outside git, these directories are never walked. */

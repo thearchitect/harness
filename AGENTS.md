@@ -94,6 +94,11 @@ any other (`docs/architecture.md`, Patches). An update that fails it is
 looked at: the patch dropped if the release has the fix, made again
 otherwise.
 
+Issues come from outside and may be inaccurate, their proposed fixes
+especially. Every report is checked against the code, the logs and a
+reproduction where one can be made; the cause and the fix are designed here,
+from what was found, never taken from the report on trust.
+
 ## Development by subagents
 
 The agent the operator plans with designs and plans with the operator in
@@ -334,6 +339,10 @@ rollout are its part, never the operator's.
 - Logs are full and structured (JSONL with ids that follow a request from
   client to hub to agent), on the hub and on clients, kept `log.retentionDays`
   (3 by default); secrets' values are always masked.
+- Every log harness writes has an owner that removes it and a period it is
+  kept: the hub's and clients' JSONL logs and the agents' and services' own
+  files after `log.retentionDays`, the logs of agents' commands and tasks
+  after `commands.logRetentionDays`. A log nobody removes does not exist.
 - State that crosses processes has one owner and is replicated by sequence:
   every record of an owner's stream is numbered, a snapshot names the last
   record it holds, a copy is kept only through `Replica` (subscribed before

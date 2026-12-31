@@ -1,7 +1,9 @@
 // The log on disk (protocol/log.ts): ~/.harness/log/<source>/<YYYY-MM-DD>.jsonl, a file per day for
 // each source (hub, agent, tui, app, browser), written by the hub (its browser host's too), its agents and the TUI on this machine,
 // and by the hub for the clients that send theirs (logs_put). Days older than `log.retentionDays`
-// are removed (agents' raw stderr in log/agents too). Reading merges every source by time.
+// are removed: by the hub (log-retention.ts), and by a window of its own copy (log/tui). A writer's
+// raw output (the browser host's) goes the same way into a file a day (DayFile). Reading merges
+// every source by time.
 
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -105,25 +107,83 @@ export class LogFiles {
   }
 }
 
-/** Removes the days older than `days` (by file name) and agents' stderr files older than that (by time). */
-export function sweepLogs(root: string, days: number = LOG_RETENTION_DAYS, now: number = Date.now()): string[] {
+/** A file removed, and how many bytes it held. */
+export type Removed = { path: string; bytes: number };
+
+/**
+ * Removes the files a day of each of `dirs` older than `days`, by the day in their name
+ * (`<YYYY-MM-DD>.<extension>`); other files are left as they are.
+ */
+export function sweepLogDays(dirs: readonly string[], extension: string, days: number = LOG_RETENTION_DAYS, now: number = Date.now()): Removed[] {
   const oldest = logDay(now - days * 24 * 3600 * 1000);
-  const removed: string[] = [];
-  for (const source of [...LOG_SOURCES, "agents"]) {
-    const dir = join(root, source);
+  const removed: Removed[] = [];
+  for (const dir of dirs) {
     for (const file of existsSync(dir) ? readdirSync(dir) : []) {
-      const path = join(dir, file);
-      const day = /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(file)?.[1];
-      const old = day !== undefined ? day < oldest : statSync(path).mtimeMs < now - days * 24 * 3600 * 1000;
-      if (old) {
+      const day = file.endsWith(`.${extension}`) ? /^(\d{4}-\d{2}-\d{2})\./.exec(file)?.[1] : undefined;
+      if (day !== undefined && day < oldest) {
+        const path = join(dir, file);
+        const bytes = statSync(path).size;
         rmSync(path, { force: true });
-        removed.push(path);
+        removed.push({ path, bytes });
       } else {
-        // kept
+        // of a day kept, or no day's file
       }
     }
   }
   return removed;
+}
+
+/**
+ * A writer's raw output in a file a day, `<dir>/<YYYY-MM-DD>.<extension>` (the day of the write, as
+ * the JSONL days): the day's file stays open while it is written to, the next day's opens when the
+ * day changes. Best effort, as the log.
+ */
+export class DayFile {
+  private readonly dir: string;
+  private readonly extension: string;
+  private readonly now: () => number;
+  private open: { path: string; fd: number } | undefined;
+
+  constructor(dir: string, extension: string, now: () => number = Date.now) {
+    this.dir = dir;
+    this.extension = extension;
+    this.now = now;
+  }
+
+  /** The file of today. */
+  path(): string {
+    return join(this.dir, `${logDay(this.now())}.${this.extension}`);
+  }
+
+  write(chunk: string | Uint8Array): void {
+    const path = this.path();
+    try {
+      if (this.open?.path !== path) {
+        this.close(); // its day is over
+        mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+        this.open = { path, fd: openSync(path, "a", 0o600) };
+      } else {
+        // today's, open
+      }
+      writeSync(this.open.fd, typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    } catch {
+      this.close(); // best effort: opened again at the next write
+    }
+  }
+
+  close(): void {
+    const open = this.open;
+    this.open = undefined;
+    if (open !== undefined) {
+      try {
+        closeSync(open.fd);
+      } catch {
+        // closed already
+      }
+    } else {
+      // nothing open
+    }
+  }
 }
 
 export type LogQuery = {

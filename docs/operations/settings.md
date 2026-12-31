@@ -30,7 +30,8 @@
     hub.sock            #   the hub's socket
     hub.lock            #   who holds the hub (a window's or the service's pid)
     locks/              #   one agent per session
-  log/<source>/<day>.jsonl  # the log: hub, agent, tui, app, browser (hub.md); log/agents/<id>.stderr
+  log/<source>/<day>.jsonl  # the log: hub, agent, tui, app, browser (hub.md); log/agents/<id>.stderr,
+                            # log/browser-host/<day>.stderr, log/hub-service/<day>.log (data.md, Logs)
 ```
 
 A new version starts from what it finds in the home: it converts nothing of earlier versions.
@@ -113,8 +114,9 @@ a change at once, whoever made it.
 | Key | Default | Meaning |
 |---|---|---|
 | `log.level` | `info` | What the hub's and its agents' log writes from: `error`, `warn`, `info`, `debug` (also streaming events' types) ([hub.md](hub.md#logs)). |
-| `log.retentionDays` | `3` | Days the hub's log is kept. |
+| `log.retentionDays` | `3` | Days the hub's log is kept: its JSONL days, the agents' and its services' own files ([data.md](data.md#logs)). |
 | `attachments.retentionDays` | `7` | Days after which a file handed to a session that no draft and no transcript names is removed. |
+| `commands.logRetentionDays` | `30` | Days the logs of agents' commands and tasks are kept (the panel's `command logs days`): a command's folder in its session's workspace (`bash/`, `tasks/`) goes once its newest file is older, while no agent of that session runs; the rest of the workspace stays ([data.md](data.md#logs)). |
 | `hub.keepAwake` | `true` | The machine kept from idle sleep while one of the hub's agents works — a run, its events waited for, a command of its own with a result (a background process does not count) (the panel's `keep awake`). macOS by `caffeinate`; Linux by `systemd-inhibit` where logind allows it, else unavailable (Fly, WSL, a container). A lid closed without an external display still sleeps a Mac. |
 | `agents.thinkingTitles` | `true` | Claude's thinking (the `anthropic` provider) shown as [titles](https://platform.claude.com/docs/en/build-with-claude/thinking/titles) — short lines on what it works on, sent while it thinks — in place of its summary, which Claude 5.6 sends only once the thinking is over (`/settings`, `thinking titles`). It counts from each session's next request. What the model reads back of its thinking is the same either way. |
 | `agents.lsp` | `false` | The agents' language servers: the `lsp_*` tools (references, definitions, diagnostics, `lsp_refactor`) and the prompt's texts on them (the panel's ADVANCED, `lsp`). It counts from each session's next run; while it is off no language server starts. |

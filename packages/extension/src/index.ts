@@ -52,7 +52,7 @@ import type { LimitedProvider, Limits, ProviderLimits } from "#protocol/limits.t
 /** The status line of the subscription's limits, and how often its countdown is drawn again. */
 const LIMITS_STATUS = "limits";
 const LIMITS_TICK_MS = 60_000;
-import { lspOn, thinkingTitlesOn } from "#protocol/settings-catalog.ts";
+import { commandLogRetentionDays, lspOn, thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { lastData, sessionCost, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
@@ -214,7 +214,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     }
     refreshSettled();
   });
-  const commands = new Commands({ book, journal });
+  // a removed log is told with the hub's period of commands' logs (its settings, read below)
+  const logRetentionDays = (): number => commandLogRetentionDays(hubSettings.read());
+  const commands = new Commands({ book, journal, logRetentionDays });
   // the bash calls running: the operator's /background hands them over as tasks
   const bashCalls = new BashCalls();
   const subagents = new Subagents({
@@ -812,6 +814,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       book,
       journal,
       commands,
+      logRetentionDays,
       bashCalls,
       subagents,
       interrupts,

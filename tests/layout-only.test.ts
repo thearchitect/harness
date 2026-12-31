@@ -24,7 +24,7 @@ type Kind =
 
 /** By file: its kind, the number of its calls, why. */
 const ALLOWED: Record<string, { kind: Kind; calls: number; why: string }> = {
-  "packages/store/src/home.ts": { kind: "layout step", calls: 4, why: "the hub's step 2: the old browser's profile moved, the names' file removed, other profiles moved aside" },
+  "packages/store/src/home.ts": { kind: "layout step", calls: 6, why: "the hub's step 2: the old browser's profile moved, the names' file removed, other profiles moved aside; step 4: the browser host's one log file moved into its day's" },
   "packages/store/src/magic-context-copy.ts": { kind: "layout step", calls: 4, why: "the hub's step 3: magic-context's earlier data copied beside its place, renamed in whole" },
   "packages/store/src/client-layout.ts": { kind: "layout step", calls: 1, why: "the client's step 1: the transcripts' copies of earlier versions removed" },
   "packages/app/src/layout.ts": { kind: "layout step", calls: 2, why: "the app's step 1: the transcripts' copies of earlier versions removed; its record written beside and moved in place" },
@@ -40,6 +40,7 @@ const ALLOWED: Record<string, { kind: Kind; calls: number; why: string }> = {
   "packages/extension/src/core/instruction-sets.ts": { kind: "cache", calls: 4, why: "skills laid out by their content's hash: one made beside and renamed in, those unused for long removed" },
 
   "packages/hub/src/log-files.ts": { kind: "logs", calls: 1, why: "days past log.retentionDays" },
+  "packages/hub/src/log-retention.ts": { kind: "logs", calls: 2, why: "agents' stderr and update's logs past log.retentionDays, commands' logs past commands.logRetentionDays" },
   "packages/app/src/browser.web.ts": { kind: "logs", calls: 1, why: "a browser's log records past their retention" },
 
   "packages/store/src/atomic.ts": { kind: "runtime", calls: 7, why: "atomic writes: a temporary file renamed over its target, a broken file set aside, its last good copy" },

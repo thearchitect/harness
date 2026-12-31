@@ -1,13 +1,14 @@
 // The hub's log (protocol/log.ts, log-files.ts): ~/.harness/log/hub/<day>.jsonl — what happened
 // (connections, every operation with its time and error, agents starting and exiting, refusals,
 // pairing, the network, terminals) with the ids that tie a request to the client's and the agent's
-// records. The hub also keeps the logs its clients send (logs_put) and removes days older than
-// `log.retentionDays`, at its start and every hour.
+// records. The hub also keeps the logs its clients send (logs_put); what it removes of every log in
+// time is log-retention.ts's.
 
 import { join } from "node:path";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
-import { LOG_RETENTION_DAYS, type LogLevel, type LogRecord } from "#protocol/log.ts";
-import { formatLogRecord, LogFiles, readLogs, sweepLogs } from "./log-files.ts";
+import type { LogLevel, LogRecord } from "#protocol/log.ts";
+import { formatLogRecord, LogFiles, readLogs } from "./log-files.ts";
+import type { LogRetentionEvent } from "./log-retention.ts";
 import type { UpdateCheckEvent } from "./update-check.ts";
 import type { KeepAwakeEvent } from "./keep-awake.ts";
 import type { HubUpdateEvent } from "./updates.ts";
@@ -118,10 +119,12 @@ export type TelemetryEvent =
   /** macOS: a permission of the machine asked for (macos-permissions.ts): macOS's question or its pane; the check failing. */
   | { event: "permissions_requested"; service: string; target?: string; way: "ask" | "settings" }
   | { event: "permissions_check_failed"; error: string }
-  | { event: "logs_removed"; count: number };
+  | LogRetentionEvent
+  /** A part of the hourly pass failed: the sessions' list (the pass goes on without them) or the logs' removal; the next pass tries again. */
+  | { event: "sweep_failed"; part: "sessions" | "logs"; error: string };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "app_signing_failed", "secrets_no_identity", "secrets_init_failed", "proxy_secret_failed", "callback_failed", "permissions_check_failed", "provider_proxy_failed", "limits_told_invalid"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "app_signing_failed", "secrets_no_identity", "secrets_init_failed", "proxy_secret_failed", "callback_failed", "permissions_check_failed", "provider_proxy_failed", "limits_told_invalid", "sweep_failed"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 
@@ -145,16 +148,14 @@ export class Telemetry {
   readonly root: string;
   private readonly files: LogFiles;
   private readonly now: () => number;
-  private readonly retention: () => number;
   /** The log's level now (`log.level`): agents start with it. */
   readonly level: () => LogLevel;
   /** The hub stops: what fails from now on is its consequence (a warning, not an error). */
   private stopping = false;
 
-  constructor(dataDir: string, now: () => number, settings: { level: () => LogLevel; retentionDays: () => number } = { level: () => "info", retentionDays: () => LOG_RETENTION_DAYS }) {
+  constructor(dataDir: string, now: () => number, settings: { level: () => LogLevel } = { level: () => "info" }) {
     this.root = join(dataDir, "log");
     this.now = now;
-    this.retention = settings.retentionDays;
     this.level = settings.level;
     this.files = new LogFiles(this.root, "hub", {}, { now, level: settings.level });
   }
@@ -187,15 +188,5 @@ export class Telemetry {
   /** The last `count` records of every source, oldest first, as lines for people. */
   tail(count: number): string[] {
     return readLogs(this.root, { last: count, since: this.now() - 24 * 3600 * 1000 }).map(formatLogRecord);
-  }
-
-  /** Days older than the retention go. */
-  sweep(): void {
-    const removed = sweepLogs(this.root, this.retention(), this.now());
-    if (removed.length > 0) {
-      this.log({ event: "logs_removed", count: removed.length });
-    } else {
-      // nothing old
-    }
   }
 }

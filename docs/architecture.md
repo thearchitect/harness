@@ -4,7 +4,8 @@
 
 - **Agent** (`harness-agent`, `packages/agent`): one pi session with the harness extension, run
   through pi's SDK. It speaks HAP ([protocol/hap.md](protocol/hap.md)) on file descriptor 3 to
-  its hub, its log records too; its stderr goes to `~/.harness/log/agents/<id>.stderr`.
+  its hub, its log records too; its stderr goes to `~/.harness/log/agents/<id>.stderr` (its hub
+  removes it in time: [operations/data.md](operations/data.md#logs)).
 - **Hub** (`harness hub`, `packages/hub`): one OS user's harness on one machine — it starts the
   user's agents, keeps one agent per session (`~/.harness/run/locks/`), unloads idle ones, keeps an
   index of the sessions' journals (`~/.harness/hub/index.db`: each entry's place, never its text), the

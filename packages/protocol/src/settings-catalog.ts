@@ -17,6 +17,9 @@ import { Value } from "typebox/value";
 
 export type SettingGroup = "hub" | "defaults" | "agents" | "magic-context" | "client" | "session";
 
+/** Days the logs of agents' commands and tasks are kept by default (`commands.logRetentionDays`). */
+export const COMMAND_LOG_RETENTION_DAYS = 30;
+
 export const SETTING_GROUPS: readonly SettingGroup[] = ["hub", "defaults", "agents", "magic-context", "client", "session"];
 
 export type SettingEntry = {
@@ -77,6 +80,7 @@ const HUB: readonly SettingEntry[] = [
   { key: "log.level", group: "hub", schema: LogLevel, default: "info", description: "What the hub's and its agents' log writes from" },
   { key: "log.retentionDays", group: "hub", schema: Int(1), default: 3, description: "Days the hub's log is kept" },
   { key: "attachments.retentionDays", group: "hub", schema: Int(1), default: 7, description: "Days after which a file handed to a session that no draft and no transcript names is removed" },
+  { key: "commands.logRetentionDays", group: "hub", schema: Int(1), default: COMMAND_LOG_RETENTION_DAYS, description: "Days the logs of agents' commands and tasks are kept" },
   { key: "hub.keepAwake", group: "hub", schema: Bool(), default: true, description: "The machine kept from idle sleep while one of the hub's agents works" },
   { key: "agents.thinkingTitles", group: "hub", schema: Bool(), default: true, description: "Claude's thinking shown as titles in place of its summary, from each session's next request" },
   {
@@ -278,6 +282,12 @@ export function hubSettingKey(key: string): boolean {
 /** Claude's thinking titles: on until turned off. */
 export function thinkingTitlesOn(settings: Record<string, unknown>): boolean {
   return settings["agents.thinkingTitles"] !== false;
+}
+
+/** Days the logs of agents' commands and tasks are kept (`commands.logRetentionDays`): a whole number from 1, else its default. */
+export function commandLogRetentionDays(settings: Record<string, unknown>): number {
+  const days = settings["commands.logRetentionDays"];
+  return typeof days === "number" && Number.isInteger(days) && days >= 1 ? days : COMMAND_LOG_RETENTION_DAYS;
 }
 
 /** The agents' language servers (the `lsp_*` tools): off until turned on. */

@@ -271,7 +271,9 @@ at login and again whenever it fails (`KeepAlive.SuccessfulExit = false`, `Throt
   `HARNESS_HOME`, when set at `install`, is kept in the job.
 - **Restart**: `restart hub` ends the hub with 75, and launchd starts it again; `remove` stops it.
 - **Its log**: `~/.harness/log/hub-service.log`, what the job prints (its start, the wait, a
-  failure before the hub's own log opens); the hub's log is `harness logs`.
+  failure before the hub's own log opens); the hub's log is `harness logs`. The hub moves what
+  it holds into a file a day, `~/.harness/log/hub-service/<day>.log`, at its start and every hour,
+  and removes the days older than `log.retentionDays` ([data.md](data.md#logs)).
 - **At login** `/nix` may be mounted after launchd starts its agents: the service fails and is
   started again until it is.
 

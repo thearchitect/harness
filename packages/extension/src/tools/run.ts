@@ -108,11 +108,6 @@ export function letGo(child: ChildProcess): void {
   acksOf(child)?.destroy();
 }
 
-/** The directory of one command's logs: `<session workspace>/<kind>/<time>-<call>`. */
-export function commandLogDir(workspace: string, kind: "bash" | "tasks", toolCallId: string): string {
-  return join(workspace, kind, `${Date.now()}-${toolCallId.slice(-8)}`);
-}
-
 /** How a log is opened: a file appended to (a test gives one in the state it needs). */
 export type OpenLog = (path: string) => WriteStream;
 

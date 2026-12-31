@@ -12,6 +12,7 @@
 // `tools.session_list`, `tools.transcript_*`).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Type, type TSchema } from "typebox";
 import { isRunMode } from "#protocol/modes.ts";
@@ -22,12 +23,13 @@ import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { named, optional } from "../core/schema-texts.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
 import { toYaml } from "../core/yaml.ts";
-import { commandEnv, commandLogDir, prepareRun } from "../tools/run.ts";
+import { commandLogDir } from "#store/session-workspace.ts";
+import { commandEnv, prepareRun } from "../tools/run.ts";
 import { shellLaunch } from "../tools/shell.ts";
 import type { Commands } from "./command.ts";
 import type { BashCalls } from "../tools/builtins.ts";
 import type { Journal } from "./journal.ts";
-import { readLog } from "./log-read.ts";
+import { logRemoved, readLog } from "./log-read.ts";
 import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
 import type { TaskBook } from "./tasks.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
@@ -163,6 +165,8 @@ export type TaskToolsDeps = {
   operatorMachine: () => string | undefined;
   /** The name this session signs its messages to other sessions with. */
   senderName: (ctx: ExtensionContext) => string;
+  /** The days the hub keeps commands' logs (`commands.logRetentionDays`): a removed log is told with them. */
+  logRetentionDays: () => number;
 };
 
 function regex(pattern: string): RegExp {
@@ -195,6 +199,27 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       throw new Error(`no task ${id}: task_list lists the tasks of this session`);
     } else {
       return task;
+    }
+  };
+
+  /**
+   * A command task's log the hub removed after its period (hub/log-retention.ts): the answer that says
+   * so; undefined while the log is there, or its command may not have opened it yet (it runs).
+   */
+  const removedLog = async (task: Task, runs: boolean): Promise<string | undefined> => {
+    if (task.kind !== "command" || runs) {
+      return undefined;
+    } else {
+      try {
+        await access(task.facts.log);
+        return undefined;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return logRemoved(deps.logRetentionDays());
+        } else {
+          throw error;
+        }
+      }
     }
   };
 
@@ -435,9 +460,13 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const at = await locateItem(params.id, "task", ctx);
       if (at.own) {
-        return result({ task: taskView(require(at.id)), events: journal.list({ task: at.id }).map(eventView) });
+        const task = require(at.id);
+        const removed = await removedLog(task, commands.has(task.id));
+        return result({ task: taskView(task), events: journal.list({ task: at.id }).map(eventView), ...(removed !== undefined ? { note: removed } : {}) });
       } else {
-        return result({ task: taskView(foreignTask(at.work, at.id, at.session)), events: filteredEvents(at.work.events, { task: at.id }).map(eventView) });
+        const task = foreignTask(at.work, at.id, at.session);
+        const removed = await removedLog(task, task.endedAt === undefined);
+        return result({ task: taskView(task), events: filteredEvents(at.work.events, { task: at.id }).map(eventView), ...(removed !== undefined ? { note: removed } : {}) });
       }
     },
   });
@@ -551,15 +580,20 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       } else {
         // the block its events tell, as it is now; another session's running command: its last lines; asked for lines, they come from its whole log
         const lastEvent = at.own ? journal.list({ task: task.id }).at(-1) : filteredEvents(at.work.events, { task: task.id }).at(-1);
+        const removed = await removedLog(task, at.own ? commands.has(task.id) : task.endedAt === undefined);
         const block =
           at.own && commands.has(task.id)
             ? commands.block(task.id)
             : (lastEvent?.text ??
               (at.own
                 ? `${task.id}: ${task.state}`
-                : `${params.id} ${taskLabel(task)}: ${task.state}\nlog: ${task.facts.log}\n\n${(await readLog(task.facts.log, { tailLines: OUTPUT_TAIL_LINES }).catch((error: unknown) => ({ text: `(its log is not read: ${error instanceof Error ? error.message : String(error)})` }))).text}`));
+                : `${params.id} ${taskLabel(task)}: ${task.state}\nlog: ${task.facts.log}\n\n${removed !== undefined ? `(${removed})` : (await readLog(task.facts.log, { tailLines: OUTPUT_TAIL_LINES }).catch((error: unknown) => ({ text: `(its log is not read: ${error instanceof Error ? error.message : String(error)})` }))).text}`));
         if (params.offset === undefined && params.tail_lines === undefined && params.grep === undefined) {
-          return { content: [{ type: "text", text: block }], details: { id: params.id } as { id: string; next?: number } };
+          // its block as its end told it; a log removed since is said after it
+          const text = removed !== undefined && (at.own || lastEvent !== undefined) ? `${block}\n\n${removed}` : block;
+          return { content: [{ type: "text", text }], details: { id: params.id } as { id: string; next?: number } };
+        } else if (removed !== undefined) {
+          throw new Error(removed);
         } else {
           const read = await readLog(task.facts.log, {
             offset: params.offset,

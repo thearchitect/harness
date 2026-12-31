@@ -1,17 +1,17 @@
 // The hub's side of the machine's browser: its browser host (extension/browser/host.ts) as a child
 // process, started at the first request and again after it ended; requests in, answers back by id,
-// its log records into the hub's log (source `browser`). The host stops with the hub, and its
-// browsers with it.
+// its log records into the hub's log (source `browser`), its raw output into a file a day
+// (log/browser-host/<day>.stderr, removed after `log.retentionDays`: log-retention.ts). The host
+// stops with the hub, and its browsers with it.
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import type { Duplex } from "node:stream";
 import { entry } from "#protocol/app-root.ts";
 import type { BrowserProxies, BrowserRunning, HostRecord, HostRequest, SentItem } from "#protocol/browsers.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { LogRecord } from "#protocol/log.ts";
+import { DayFile } from "./log-files.ts";
 import type { TelemetryEvent } from "./telemetry.ts";
 
 /** The host of this checkout or bundle. */
@@ -25,7 +25,8 @@ export class Browsers {
   private readonly options: {
     command: string[];
     env: Record<string, string | undefined>;
-    logPath: string;
+    /** The directory of its output's files, one a day. */
+    logDir: string;
     log: (event: TelemetryEvent) => void;
     /** The host's own log records (source `browser`). */
     put: (record: LogRecord) => void;
@@ -87,15 +88,16 @@ export class Browsers {
   }
 
   private start(): Running {
-    mkdirSync(dirname(this.options.logPath), { recursive: true });
-    const log = createWriteStream(this.options.logPath, { flags: "a" });
+    const log = new DayFile(this.options.logDir, "stderr");
     const [executable, ...args] = this.options.command;
     if (executable === undefined) {
       throw new HarnessError("internal", "the browser host's command is empty");
     } else {
       const child = spawn(executable, args, { env: this.options.env, stdio: ["ignore", "pipe", "pipe", "pipe"] });
-      child.stdout?.pipe(log, { end: false });
-      child.stderr?.pipe(log, { end: false });
+      child.stdout?.on("data", (chunk: Buffer) => log.write(chunk));
+      child.stderr?.on("data", (chunk: Buffer) => log.write(chunk));
+      // its output read to its end, the day's file closes
+      child.on("close", () => log.close());
       const stream = child.stdio[3] as Duplex;
       const running: Running = { process: child, stream, pending: new Map() };
       const decoder = new LineDecoder();
@@ -145,10 +147,9 @@ export class Browsers {
           // replaced meanwhile
         }
         for (const waiting of running.pending.values()) {
-          waiting.reject(new HarnessError("internal", `the browser host ended (exit ${String(code)}); its log: ${this.options.logPath}`));
+          waiting.reject(new HarnessError("internal", `the browser host ended (exit ${String(code)}); its log: ${log.path()}`));
         }
         running.pending.clear();
-        log.end();
       });
       this.options.log({ event: "browser_host_start", pid: child.pid });
       this.running = running;

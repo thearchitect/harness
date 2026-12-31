@@ -14,7 +14,8 @@ import { SqlStore, type OpenedStore } from "#client/store/store.ts";
 import { nodeSqlDriver } from "#tui/sql-node.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { Workbench, type UpdateHook } from "#client/workbench/workbench.ts";
-import { LogFiles, sweepLogs } from "#hub/log-files.ts";
+import { join } from "node:path";
+import { LogFiles, sweepLogDays } from "#hub/log-files.ts";
 import { machineIdentity } from "#hub/machine.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { fileCopies } from "#tui/file-copies.ts";
@@ -110,14 +111,15 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
   const client = new ClientModel(sessions.store, ui);
   const copyText = options.copyText ?? copyToClipboard;
 
-  // the log first: everything after it is logged, to the hub (this machine's keeps log/tui)
+  // the log first: everything after it is logged, to the hub (this machine's keeps log/tui); the
+  // window removes the old days of its own copy alone, the hub's files are the hub's to remove
   let log: ClientLog;
   {
     const files = new LogFiles(layoutOf(options.home).log, "tui");
     log = new ClientLog({
       source: "tui",
       base: { client: `tui-${machineIdentity()}-${process.pid}`, pid: process.pid },
-      ...(options.ownLog ? { local: { store: { append: (records) => files.append(records), sweep: (days) => void sweepLogs(files.root, days) }, mirror: false } } : {}),
+      ...(options.ownLog ? { local: { store: { append: (records) => files.append(records), sweep: (days) => void sweepLogDays([join(files.root, "tui")], "jsonl", days) }, mirror: false } } : {}),
       upload: () => (client.connections.has(LOCAL_HUB) ? (records) => client.connection(LOCAL_HUB).request("logs_put", { records }) : undefined),
       level: () => {
         const level = client.ui.get("log.level");

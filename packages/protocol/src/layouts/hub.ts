@@ -15,4 +15,9 @@ export const HUB_LAYOUT = defineLayout("hub", [
     name: "magic-context-copied",
     does: "what magic-context kept before harness had its own (its data and its user configuration) copied into magic-context/, the originals untouched",
   },
+  {
+    number: 4,
+    name: "browser-host-log-dated",
+    does: "the browser host's one log file, log/browser-host.stderr, moved into its day's file log/browser-host/<day of its last change>.stderr, removed in time as the others",
+  },
 ]);

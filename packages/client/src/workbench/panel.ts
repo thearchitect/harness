@@ -73,6 +73,7 @@ export const PANEL_ROWS = {
   "client.log": { section: "client-log", description: "What this client's log writes from" },
   "log.days": { section: "client-log", description: "Days this client's own copy of its log is kept" },
   "keep.awake": { section: "hub", description: "Keep the hub's machine awake while an agent works" },
+  "command.logs.days": { section: "hub", description: "Days the logs of agents' commands and tasks are kept" },
   logs: { section: "hub", description: "The hub's log" },
   restart: { section: "hub", description: "Restart the hub" },
   proxy: { section: "proxy", description: "The providers' proxy" },

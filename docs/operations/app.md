@@ -160,8 +160,9 @@ The same in the TUI and the app:
     CLIENT LOG (its level, a radio row each, and `log days`). A section a client has no row of is
     not there;
   - HUB, the active session's hub — keep awake (the hub's machine kept from idle sleep while one of
-    its agents works, `held` while it does, dim `unavailable` where its machine cannot), logs,
-    restart hub; LENDING — a row for each MCP server of this machine, by its name (the browser, the
+    its agents works, `held` while it does, dim `unavailable` where its machine cannot), command
+    logs days (how long the logs of its agents' commands and tasks are kept, 30 when empty;
+    [data.md](data.md#logs)), logs, restart hub; LENDING — a row for each MCP server of this machine, by its name (the browser, the
     desktop, your `mcp.json`'s): lent to that hub when it is another machine's, every one on until
     switched off, a new one at once ([browser.md](browser.md#a-session-on-another-machine)); dim
     with why: `local` every row of this machine's own hub, `never lent` a server with `lend: false`

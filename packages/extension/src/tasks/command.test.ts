@@ -378,7 +378,7 @@ describe("command tasks", () => {
     assert.equal(commands.has(ran.id), false);
     assert.match((await commands.output(ran.id, { offset: 0, limit: 1 << 20 })).text, /^\+[\d:.]+ kept-on-disk\n$/);
     rmSync(ran.facts.log);
-    await assert.rejects(commands.output(ran.id, { offset: 0, limit: 100 }), /^Error: log removed$/);
+    await assert.rejects(commands.output(ran.id, { offset: 0, limit: 100 }), /^Error: log removed: older than 30 days$/);
   });
 
   test("tasks are numbered in one sequence; an unknown id is an error that says where to look", async () => {

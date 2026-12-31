@@ -11,6 +11,11 @@ import { open, stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { OUTPUT_STAMP, stampedTerminalText } from "#protocol/terminal-text.ts";
 
+/** The answer for a command's log the hub removed after its period (`commands.logRetentionDays`, hub/log-retention.ts). */
+export function logRemoved(days: number): string {
+  return `log removed: older than ${days} days`;
+}
+
 /** The most a page from an offset holds (one line alone may be longer). */
 export const PAGE_MAX_BYTES = 12 * 1024;
 
