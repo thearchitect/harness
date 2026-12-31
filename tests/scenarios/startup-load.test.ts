@@ -200,7 +200,7 @@ describe("a start on a large home", { skip }, () => {
     }
   });
 
-  test("clean: the shown tab's end before the background, a switch to a stored end at once, never an empty transcript; again: the end from the store, only what grew from the hub", async () => {
+  test("clean: the shown tab's end before the background, a switch to a stored end at once, never an empty transcript; again: the end from the store, only what grew from the hub", async (t) => {
     const stand = largeHome({});
     stands.push(stand);
     const shown = tabAt(stand, SHOWN);
@@ -210,7 +210,9 @@ describe("a start on a large home", { skip }, () => {
       return tui;
     };
 
-    // clean: the shown tab's end, asked first of every page of it (P0's page, to its last entry)
+    // clean: the shown tab's end, asked first of every page of it (P0's page, to its last entry). Its
+    // end is past every generated entry: the shown tab's agent writes entries of its own as it starts,
+    // told to the window before its first read or after it, whichever comes first under load
     const tui = await start();
     await tui.waitForText((text) => text.includes(lastAnswer(shown)));
     let request: { req: string; at: number } | undefined;
@@ -220,7 +222,7 @@ describe("a start on a large home", { skip }, () => {
       const reads = hubReads(readLogs(stand.home.layout.log, { sources: ["hub"] }));
       const at = records.findIndex((record) => {
         const args = record.event === "req" && record.op === "journal_read" ? reads.get(String(record.req)) : undefined;
-        return args !== undefined && args.file === shown.session.path && args.limit?.entries === P0_ENTRIES && args.to === shown.session.entries + 1;
+        return args !== undefined && args.file === shown.session.path && args.limit?.entries === P0_ENTRIES && args.to > shown.session.entries;
       });
       request = at !== -1 ? { req: String(records[at]?.req), at } : undefined;
       answered = request !== undefined ? records.findIndex((record) => record.event === "res" && record.req === request?.req) : -1;
@@ -229,6 +231,8 @@ describe("a start on a large home", { skip }, () => {
     {
       const records = windowLog(stand, tui);
       const reads = hubReads(readLogs(stand.home.layout.log, { sources: ["hub"] }));
+      const end = reads.get(request?.req ?? "");
+      t.diagnostic(`the shown tab's end read: from ${end?.from}, to ${end?.to}; generated entries ${shown.session.entries}`);
       const between = records.slice((request?.at ?? 0) + 1, answered).filter((record) => record.event === "res" && record.op === "journal_read" && reads.get(String(record.req))?.file !== shown.session.path);
       assert.ok(between.length <= 1, `between the request for the shown tab's end and its answer, ${between.length} answers of other journals: ${JSON.stringify(between.map((record) => reads.get(String(record.req))))}`);
     }
@@ -255,7 +259,8 @@ describe("a start on a large home", { skip }, () => {
 
     // two sessions grow while no window is open: a tab and one of the background
     const grown = [tabAt(stand, 2).session, stand.background[0]].flatMap((session) => (session !== undefined ? [session] : []));
-    const counts = new Map(grown.map((session) => [session.path, session.entries]));
+    // their counts as the files hold them now (a tab's agent wrote entries of its own after the generated ones)
+    const counts = new Map(grown.map((session) => [session.path, SessionManager.open(session.path).getEntries().length]));
     for (const session of grown) {
       const manager = SessionManager.open(session.path);
       for (const turn of [TAB_TURNS, TAB_TURNS + 1]) {
