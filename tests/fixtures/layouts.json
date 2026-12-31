@@ -1,0 +1,6 @@
+{
+  "hub": [[1, "counted"], [2, "one-browser"], [3, "magic-context-copied"]],
+  "client": [[1, "transcripts-cache-removed"]],
+  "web": [[1, "transcripts-indexeddb-removed"]],
+  "app": [[1, "transcripts-cache-removed"]]
+}

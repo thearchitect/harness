@@ -17,8 +17,9 @@ import { storeOnWorker, type TuiStoreWorkerData } from "./store-client.ts";
 test("the window's store on its thread: opening told first, calls answered, a branch's numbers given away, closing ends the thread", async () => {
   const home = mkdtempSync(join(tmpdir(), "harness-store-"));
   const layout = layoutOf(home);
-  mkdirSync(join(layout.client, "cache"), { recursive: true });
-  writeFileSync(join(layout.client, "cache", "s.json"), "{}");
+  // a broken file: built anew, which opening tells
+  mkdirSync(layout.client, { recursive: true });
+  writeFileSync(layout.sessionsDb, "not a database at all, not at all");
   const worker = new Worker(entry("tui-store-worker"), { workerData: { home } satisfies TuiStoreWorkerData });
   const ended = endOf(worker);
   const { store, onNote } = storeOnWorker(worker);
@@ -28,8 +29,7 @@ test("the window's store on its thread: opening told first, calls answered, a br
   assert.equal(store.sync, false);
   const ingested = await store.ingest("h", "/f", { generation: "g", count: 4, lines: linesOf(conversation(4)) });
   assert.equal(ingested.added, 4);
-  assert.deepEqual(notes.map((note) => note.event), ["client_cache_removed"], "told before the first answer");
-  assert.equal(existsSync(join(layout.client, "cache")), false);
+  assert.deepEqual(notes.map((note) => note.event), ["client_store_rebuilt"], "told before the first answer");
   const branch = await store.branch("h", "/f", undefined);
   assert.ok(branch?.numbers instanceof Int32Array, "its numbers as the thread gave them");
   assert.deepEqual([...branch.numbers], [1, 2, 3, 4]);
@@ -41,7 +41,7 @@ test("the window's store on its thread: opening told first, calls answered, a br
   await assert.rejects(Promise.resolve(store.files("h")), /closed/, "refused once closed");
   const late: StoreNote[] = [];
   onNote((note) => late.push(note));
-  assert.deepEqual(late.map((note) => note.event), ["client_cache_removed"], "a listener later hears what was told");
+  assert.deepEqual(late.map((note) => note.event), ["client_store_rebuilt"], "a listener later hears what was told");
 });
 
 /** When `worker` ends (events.once would reject on its error, which the store hears). */

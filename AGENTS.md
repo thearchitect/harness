@@ -283,8 +283,17 @@ rollout are its part, never the operator's.
   rename, fsync of the directory). Files shared through git or written by a
   system are migrated in memory only. Formats of others are theirs: pi's files
   are written through the storage harness supplies to pi; other programs'
-  stores are not touched. The home's layout is counted and moved by its steps
-  (`docs/extending/data.md`).
+  stores are not touched.
+- Every persistent part harness owns has its one way to change, declared in
+  code: documents by their format version and migrations on read; harness's
+  journal entries by their `v`, migrated on read; the layout of each store
+  (hub, client, web, app) by its numbered steps
+  (`packages/protocol/src/layouts/`), applied forward once when the store
+  opens, its number kept in the store, a store of a newer layout refused;
+  derived databases rebuilt; caches removed; logs kept their period. A
+  one-time move or removal of a store's files outside a layout step does not
+  exist. Other programs' files (pi's, magic-context's database, cage's, the
+  system's keychains) are theirs to change.
 - A database harness derives (the hub's index of journals, a client's copies
   of sessions) is no document: it is rebuilt from its sources whenever its
   schema is older or it is broken, and that is logged; a newer one is left to

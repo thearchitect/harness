@@ -48,6 +48,7 @@ import { keymapOf } from "#client/input/policy.ts";
 import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appUiRows } from "./settings.ts";
 import { sessionStore } from "./sql";
+import { openStoreLayout } from "./layout";
 import { diagramDrawer } from "./diagrams";
 import { mermaidModeOf } from "#client/diagrams/block.ts";
 import { DiagramsContext, type Diagrams } from "./ui/Diagram.tsx";
@@ -70,6 +71,8 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   const store = clientStore((op, args) => client.homeRequest(op, args));
   // its files' problems in the window's notifications (the workbench takes them once it is up)
   store.problem = (problem) => client.reportProblem(undefined, problem);
+  // the store's layout first (layout.ts): its steps before it opens; a store of a newer harness is refused here
+  const layoutNotes = await openStoreLayout();
   // the client's copies of its hubs' journals: a page's OPFS, a phone's database (sql.ts)
   const sessions = sessionStore();
   const client: ClientModel = new ClientModel(sessions.store, new ClientSettings(store));
@@ -87,6 +90,9 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   });
   client.log = log.logger;
   client.log.info("start", { url: endpoint.url, platform: Platform.OS });
+  for (const note of layoutNotes) {
+    client.log.log(note.level, note.event, note.fields);
+  }
   sessions.onNote((note) => client.storeNote(note));
   diagramDrawer().onNote((note) => client.log.info(note.event, note.fields));
   // extensions' components show here as a remote terminal (ComponentView)

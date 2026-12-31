@@ -1,15 +1,14 @@
 // harness's own magic-context lives in its home (~/.harness/magic-context: its data and its user
-// configuration, the agent sets its variables). Its first start finds what magic-context kept
-// before, shared with every other magic-context of the machine (pi's, OpenCode's), and takes a copy
-// of it once: the hub copies its data and its user configuration there when the directory is
-// missing, the originals untouched (theirs). Idempotent where the hub starts, so an older harness
-// beside a newer one breaks nothing: no layout step of the home.
+// configuration, the agent sets its variables). What magic-context kept before, shared with every
+// other magic-context of the machine (pi's, OpenCode's), is copied there once: the home's layout
+// step `magic-context-copied` (protocol/layouts/hub.ts, home.ts) copies its data and its user
+// configuration when the directory is missing, the originals untouched (theirs).
 
 import { constants, copyFileSync, cpSync, chmodSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { layoutOf } from "#protocol/layout.ts";
-import { withFileLock } from "#store/lock.ts";
+import { withFileLock } from "./lock.ts";
 
 /** Where magic-context kept its data and its user configuration before harness had its own. */
 export type MagicContextSources = { data: string; config: string };

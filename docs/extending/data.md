@@ -9,6 +9,9 @@ it is [operations/data.md](../operations/data.md).
   version, the current format's TypeBox schema, the migrations, the initial state), `decode` and
   `encode`. No I/O: hubs, agents and every client (the web app and the phone app too) use it.
 - `packages/protocol/src/documents/kinds.ts`: every document harness keeps; `DOCUMENTS` lists them.
+- `packages/protocol/src/layouts/`: each store's layout — its numbered steps, one file per store
+  (`hub.ts`, `client.ts`, `web.ts`, `app.ts`) — and the scheme they share (`sequence.ts`:
+  `defineLayout`, `stepsAfter`, `runLayoutSteps`, `LayoutTooNew`).
 - `packages/protocol/src/documents/entries.ts`: harness's session entries and the tool details
   clients draw from (`ENTRY_TYPES`, `DETAIL_TYPES`), with `writeEntry` (adds the version `v`) and
   `customData`/`entryValue` (reads through the declaration).
@@ -17,9 +20,12 @@ it is [operations/data.md](../operations/data.md).
   (JSON whose format is another's), `writeAtomic`, a file made in pieces (`writePiece`, `sealPieces`:
   each piece synced into its part, the part renamed into place whole), `withFileLock`, pi's files
   (`AtomicSettingsStorage`, `piSettings`, `PiFilesGuard`), session files (`guardSessionFile`), the
-  home's layout (`migrateHome`, `LAYOUT_STEPS`) and its parts made at every opening (`prepareHome`).
+  layouts of the hub's and a TUI's client stores (`migrateStore`; `migrateHome`, `migrateClient`)
+  and the home's parts made at every opening (`prepareHome`).
 
-Nothing outside `packages/store` writes a file harness keeps (`tests/store-only.test.ts` checks it).
+Nothing outside `packages/store` writes a file harness keeps (`tests/store-only.test.ts` checks it),
+and nothing outside a layout's step removes, moves or copies files once at start
+(`tests/layout-only.test.ts`).
 
 ## A new document
 
@@ -72,8 +78,8 @@ client's log); one of a newer schema is another version's, left as it is, and th
 copies in memory (`client_store_memory`). A store whose thread or Worker fails fails the calls
 waiting for it (`client_store_failed`); a TUI window goes on with its copies in memory. Every
 opening keeps the write-ahead log to 64 MiB after a checkpoint (`journal_size_limit`). The copies of transcripts of earlier versions
-(`client/cache/`, a browser's IndexedDB `harness-transcripts`, the app's `transcripts` cache) are
-removed when found (`client_cache_removed`).
+(`client/cache/`, a browser's IndexedDB `harness-transcripts`, the app's `transcripts` cache) were
+removed by the first step of each client store's layout ([Changing the layout](#changing-the-layout)).
 
 The TUI keeps copies of the files shown in the sessions of other machines' hubs (`display_file`'s
 cards, texts and pictures) in `~/.harness/client/files/<hub>/<session>/<name>` (`client/files/`):
@@ -90,12 +96,13 @@ its data (its own format: `context.db`, …) and its configuration, `magic-conte
 names it to magic-context by its variables (`MAGIC_CONTEXT_STORAGE_DIR`, and
 `MAGIC_CONTEXT_CONFIG_DIR` of `nix/npm/patches/pi-magic-context-config-dir.patch`) and writes the
 settings of live compaction into the file at every start (`packages/extension/src/magic-context/config.ts`).
-What magic-context kept before harness had its own is copied in once, with no layout step: the hub,
-at its start, when the directory is missing, copies `~/.local/share/cortexkit/magic-context/` and
-`~/.config/cortexkit/magic-context.jsonc` (by their XDG variables, as magic-context finds them) into
-it, cloned where the filesystem can, made beside it and renamed whole, the originals untouched
-(`packages/hub/src/magic-context.ts`, logged `magic_context_copied`); nothing there makes it
-empty. An older harness beside a newer one goes on with the shared places, the newer one with its own.
+What magic-context kept before harness had its own is copied in once, by the home's layout step 3
+(`magic-context-copied`): when the directory is missing, `~/.local/share/cortexkit/magic-context/`
+and `~/.config/cortexkit/magic-context.jsonc` (by their XDG variables, as magic-context finds them)
+are copied into it, cloned where the filesystem can, made beside it and renamed whole, the
+originals untouched (`packages/store/src/magic-context-copy.ts`, logged as the step); nothing there
+makes it empty. A copy that fails is told as a warning and the step counts as done: the agents'
+magic-context starts without what was kept before.
 
 ## The store of secrets
 
@@ -110,14 +117,48 @@ cage and the user's key. The hub makes it ready at its start, `harness __apps` a
 declared in `packages/protocol/src/secrets.ts`: a new secret of harness's is one entry of
 `HARNESS_SECRETS`.
 
-## Moving files
+## Changing the layout
 
-A change of where files live is a layout step: `LAYOUT_STEPS[N]` in `packages/store/src/home.ts`
-moves them (renames; a step may run again after a crash, so it is idempotent). The home records its
-layout once the step is done; an older harness refuses a home in a newer layout.
+Every store harness keeps has a layout: where its files lie. It changes only by the store's numbered
+steps, declared in `packages/protocol/src/layouts/` — one file per store — and applied forward,
+once, when the store opens:
+
+| Store | Its steps | Applied by | Its number kept in |
+|---|---|---|---|
+| hub (the home, `~/.harness`) | `hub.ts` | `migrateHome` (`packages/store/src/home.ts`), at every opening of the home | `~/.harness/home.json` (`home`) |
+| a TUI's client store (`~/.harness/client`) | `client.ts` | `migrateClient` (`packages/store/src/client-layout.ts`), at every opening of the home, before anything reads the client's store | `~/.harness/client/layout.json` (`store-layout`) |
+| a browser's client store, per origin | `web.ts` | `packages/app/src/layout.web.ts`, when the page connects, before its store opens | localStorage `harness.layout` (`store-layout`) |
+| the phone app's client store | `app.ts` | `packages/app/src/layout.ts`, when the app connects, before its store opens | `layout.json` among the app's documents (`store-layout`) |
+
+The rules:
+
+- A store records the number of the last step applied to it; a store without its record is at 0
+  (made before its steps were counted, or new: every step runs, each finding what it finds).
+- Opening applies the steps after that number, in order, writing the number after each: a step cut
+  short runs again, so every step is idempotent. Each step applied is logged (`layout_step`; the
+  hub's and the TUI's log sources for the home's two stores, the app's for the others).
+- A store of a number this harness does not know, or whose record is of a newer format, is refused:
+  `<path> is laid out by a newer harness (layout N, this one knows M): update harness`. The window,
+  the hub and `harness app` print it and end; the web and the phone app show it in place of
+  connecting.
+- Steps are only added, never changed or removed, and there is no step back: an older harness meets
+  a newer store's number and refuses it.
+- A one-time removal, move or copy of a store's files outside a step does not exist
+  (`tests/layout-only.test.ts` names every other call that removes, moves or copies files, and why
+  it is no change of a layout).
+
+To add a step:
+
+1. Append it to its store's declaration in `packages/protocol/src/layouts/<store>.ts`: the next
+   number, a name never used before, what it does.
+2. Implement it, by its name, where its store's steps are applied (the table above); tsc wants every
+   declared step implemented. It returns what it did for the log (`undefined`: nothing to do;
+   `failed`: a part it may give up on, told as a warning).
+3. Append it to `tests/fixtures/layouts.json`, and test it from a store of every layout before it,
+   and run twice.
 
 What is made rather than moved — a directory, a file of a system's format, an initialization that
-may find more to do the next time — is `prepareHome` in the same file: every opening of the home (a
+may find more to do the next time — is no step: it is `prepareHome` (`packages/store/src/home.ts`): every opening of the home (a
 window, a hub, `harness __apps`) runs it after the layout's steps, so it is idempotent and needs no
 layout of its own (an older harness opens the home as before). A release adds its part there: macOS's
 `macos/` (0700), where `packages/hub/src/macos-signing.ts` keeps harness's signing of Harness.app —

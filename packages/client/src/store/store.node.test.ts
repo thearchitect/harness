@@ -1,9 +1,8 @@
 // The store on the TUI's engine (node:sqlite): the shared cases in memory, and its file — shared by
-// the machine's windows, built anew when broken, left to a newer version, the copies of earlier
-// versions removed.
+// the machine's windows, built anew when broken, left to a newer version.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,15 +13,12 @@ import { SCHEMA_VERSION } from "./schema.ts";
 
 storeSuite("node:sqlite", async () => nodeSqlDriver(":memory:"));
 
-test("the TUI's file: two windows share it; the copies of an earlier version go; a broken file is built anew; a newer one is left, this window in memory", () => {
+test("the TUI's file: two windows share it; a broken file is built anew; a newer one is left, this window in memory", () => {
   const home = mkdtempSync(join(tmpdir(), "harness-store-"));
   const layout = layoutOf(home);
-  mkdirSync(join(layout.client, "cache", "local"), { recursive: true });
-  writeFileSync(join(layout.client, "cache", "local", "s.json"), "{}");
 
   const first = openStoreFile(home);
-  assert.deepEqual(first.notes.map((note) => note.event), ["client_cache_removed"]);
-  assert.equal(existsSync(join(layout.client, "cache")), false);
+  assert.deepEqual(first.notes, []);
   const second = openStoreFile(home);
   first.store.ingest("h", "/f", { generation: "g", count: 2, lines: linesOf(conversation(2)) });
   assert.deepEqual([...(second.store.branch("h", "/f", undefined)?.numbers ?? [])], [1, 2], "the other window sees it");

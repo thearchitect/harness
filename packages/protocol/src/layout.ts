@@ -51,6 +51,8 @@ export type Layout = {
   window: string;
   /** This machine's TUI's interface settings. */
   clientSettings: string;
+  /** The client store's layout: the number of its last step applied (protocol/layouts/client.ts). */
+  clientLayout: string;
   /** This machine's TUIs' store: the copies of their hubs' journals (client/store, a cache). */
   sessionsDb: string;
   /** This machine's TUIs' copies of the files shown in their hubs' sessions (`<hub>/<session>/<name>`), removed with their session's copy. */
@@ -113,6 +115,7 @@ export function layoutOf(home: string): Layout {
     remotes: at("client", "remotes.json"),
     window: at("client", "window.json"),
     clientSettings: at("client", "settings.json"),
+    clientLayout: at("client", "layout.json"),
     sessionsDb: at("client", "sessions.db"),
     clientFiles: at("client", "files"),
     run: at("run"),

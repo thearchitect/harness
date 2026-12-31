@@ -1,32 +1,26 @@
-// The layout of the user's harness directory, counted (~/.harness/home.json, the `home` document):
-// what moves between directories when the layout changes. Each layout's step moves what it moves
-// (renames, under the home's lock) and is followed by the new layout written, so a step cut short
-// runs again. A home in a newer layout, or whose file is of a newer format, is not opened: its files
-// may be where this harness does not look.
+// The hub's store, the user's harness directory: its layout's steps (protocol/layouts/hub.ts)
+// applied under the home's lock, its number in ~/.harness/home.json (the `home` document; layouts.ts
+// migrateStore); and its parts made at every opening (prepareHome), which are no steps.
 
 import { chmodSync, existsSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { HOME } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { DocumentFile } from "./document-file.ts";
-import { withFileLock } from "./lock.ts";
-
-/** The steps between layouts, by the layout each makes: 1 is the layout harness made before it was counted (nothing moves). */
-export const LAYOUT_STEPS: Record<number, (home: string) => void> = {
-  1: () => undefined,
-  2: oneBrowser,
-};
+import { HUB_LAYOUT } from "#protocol/layouts/hub.ts";
+import type { LayoutNote } from "#protocol/layouts/sequence.ts";
+import { migrateStore } from "./layouts.ts";
+import { copyMagicContext, type MagicContextSources } from "./magic-context-copy.ts";
 
 /** Where the profiles of named browsers that layout 2 did not take are kept (never deleted). */
 export const UNUSED_BROWSER_PROFILES = "browser/profiles-unused";
 
 /**
- * Layout 2: the machine has one browser, its profile in browser/profile — the old `default`'s
+ * Step 2: the machine has one browser, its profile in browser/profile — the old `default`'s
  * (browser/profiles/default) moved there; the names' file (browser/profiles.json) goes; profiles of
  * other named browsers are kept aside in browser/profiles-unused. A profile a Chrome still runs on
- * (its SingletonLock names a live process: an older hub's) is not moved: the step fails, the browser
- * is closed first.
+ * (its SingletonLock names a live process: an older hub's) is not moved: the step fails (HomeBusy),
+ * the browser is closed first.
  */
 function oneBrowser(home: string): void {
   const browser = join(home, "browser");
@@ -88,52 +82,47 @@ export function prepareHome(home: string, platform: NodeJS.Platform = process.pl
   }
 }
 
-/** This harness's layout: its last step's. */
-export const LAYOUT = Math.max(...Object.keys(LAYOUT_STEPS).map(Number));
-
-/** A home this harness does not open. */
-export class HomeTooNew extends Error {}
-
 /** A home a step cannot move yet: what holds its files is still running. */
 export class HomeBusy extends Error {}
 
+export type MigrateHome = {
+  report: (problem: DocumentProblem) => void;
+  /** Where magic-context kept its data and configuration before harness had its own (step 3's sources). */
+  magicContextFrom: MagicContextSources;
+  /** Each step applied, for the hub's log. */
+  note: (note: LayoutNote) => void;
+};
+
 /**
- * Brings the home to this harness's layout: each step after its layout run, the layout written. A
- * home without its file is in layout 0 when it holds anything (made before the layout was counted),
- * else in this one.
+ * Brings the home to this harness's layout: the steps after its number applied, each recorded. A
+ * home without its record is at 0 (made before the layout was counted, or new): every step runs,
+ * each finding nothing in a new home but what is the machine's (magic-context's). LayoutTooNew for
+ * a home of a newer layout, HomeBusy for one a step cannot move yet.
  */
-export function migrateHome(home: string, report: (problem: DocumentProblem) => void): void {
-  const path = join(home, "home.json");
-  mkdirSync(layoutOf(home).run, { recursive: true, mode: 0o700 });
-  withFileLock(join(layoutOf(home).run, "home.lock"), () => {
-    let newer: DocumentProblem | undefined;
-    const file = new DocumentFile(HOME, path, {
-      report: (problem) => {
-        if (problem.problem === "newer") {
-          newer = problem;
-        } else {
-          report(problem);
+export function migrateHome(home: string, options: MigrateHome): void {
+  const layout = layoutOf(home);
+  mkdirSync(layout.run, { recursive: true, mode: 0o700 });
+  migrateStore({
+    layout: HUB_LAYOUT,
+    path: home,
+    record: { def: HOME, file: join(home, "home.json") },
+    lock: join(layout.run, "home.lock"),
+    steps: {
+      counted: () => undefined,
+      "one-browser": () => {
+        oneBrowser(home);
+        return undefined;
+      },
+      "magic-context-copied": () => {
+        // its agents' magic-context starts without what was kept before when the copy fails: told, the start goes on
+        try {
+          return copyMagicContext(home, options.magicContextFrom);
+        } catch (error) {
+          return { failed: error instanceof Error ? error.message : String(error) };
         }
       },
-    });
-    const fresh = !existsSync(path) && readdirSync(home).every((name) => [".gitignore", "run"].includes(name));
-    const { layout } = fresh ? { layout: LAYOUT } : file.read();
-    if (newer !== undefined) {
-      throw new HomeTooNew(`${home}: ${problemText(newer)}`);
-    } else if (layout > LAYOUT) {
-      throw new HomeTooNew(`${home} is in layout ${layout}, this harness's is ${LAYOUT}: update harness`);
-    } else if (layout === LAYOUT && existsSync(path)) {
-      return; // in this layout
-    } else {
-      for (let next = layout + 1; next <= LAYOUT; next += 1) {
-        (LAYOUT_STEPS[next] as (home: string) => void)(home);
-        file.write({ layout: next });
-      }
-      if (layout === LAYOUT) {
-        file.write({ layout }); // a fresh home: its layout recorded
-      } else {
-        // written with its last step
-      }
-    }
+    },
+    report: options.report,
+    note: options.note,
   });
 }

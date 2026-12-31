@@ -1,7 +1,7 @@
 // What magic-context kept before harness had its own: copied once into ~/.harness/magic-context, the
 // originals untouched, private; nothing when harness's own is there; an empty directory when there
-// was nothing; magic-context's own rules for where it kept them. A hub given the sources copies at
-// its start and logs it.
+// was nothing; magic-context's own rules for where it kept them. (The home's layout step that copies
+// it, logged: home.test.ts.)
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -9,9 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { layoutOf } from "#protocol/layout.ts";
-import { readLogs } from "./log-files.ts";
-import { Hub } from "./hub.ts";
-import { copyMagicContext, magicContextSources, type MagicContextSources } from "./magic-context.ts";
+import { copyMagicContext, magicContextSources, type MagicContextSources } from "./magic-context-copy.ts";
 
 const roots: string[] = [];
 after(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })));
@@ -69,29 +67,4 @@ test("nothing kept before: an empty directory of harness's own; a copy cut short
   assert.deepEqual(copyMagicContext(home, magicContextSources({}, at)), {});
   assert.deepEqual(readdirSync(target), []);
   assert.ok(!existsSync(`${target}.copying`));
-});
-
-test("a hub given the sources copies them at its start and logs it; a hub without them copies nothing", async () => {
-  const at = root();
-  const from = sources(at);
-  const home = join(at, ".harness");
-  const hub = new Hub({ name: "test", dataDir: home, harnessVersion: "test", updates: { env: { HARNESS_UPDATE_CHECK: "off" } }, magicContextFrom: from });
-  try {
-    assert.equal(readFileSync(join(layoutOf(home).magicContext, "context.db"), "utf8"), "the database");
-    const copied = readLogs(layoutOf(home).log, { sources: ["hub"] }).filter((record) => record.event === "magic_context_copied");
-    assert.deepEqual(
-      copied.map((record) => [record.data, record.config]),
-      [[from.data, from.config]],
-    );
-  } finally {
-    await hub.close();
-  }
-
-  const other = join(at, "other");
-  const without = new Hub({ name: "test", dataDir: other, harnessVersion: "test", updates: { env: { HARNESS_UPDATE_CHECK: "off" } } });
-  try {
-    assert.ok(!existsSync(layoutOf(other).magicContext));
-  } finally {
-    await without.close();
-  }
 });

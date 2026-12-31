@@ -74,9 +74,6 @@ export type TelemetryEvent =
   | { event: "browser_host_start"; pid: number | undefined }
   /** Profiles of named browsers an earlier harness had, kept aside by the home's layout 2 (never deleted). */
   | { event: "browser_profiles_unused"; path: string }
-  /** magic-context's data and configuration of before copied into harness's own (magic-context.ts): what was there of them. */
-  | { event: "magic_context_copied"; data?: string; config?: string }
-  | { event: "magic_context_copy_failed"; error: string }
   | { event: "browser_host_exit"; code: number | null }
   /** harness among the system's apps (hub/apps.ts): the Harness app, the system's browser of harness, placed or made current, or failing to be. */
   | { event: "app"; app: "harness" | "browser" | "kitty-config"; outcome: "placed" | "refreshed" }
@@ -124,7 +121,7 @@ export type TelemetryEvent =
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "magic_context_copy_failed", "app_failed", "app_signing_failed", "secrets_no_identity", "secrets_init_failed", "proxy_secret_failed", "callback_failed", "permissions_check_failed", "provider_proxy_failed", "limits_told_invalid"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "app_signing_failed", "secrets_no_identity", "secrets_init_failed", "proxy_secret_failed", "callback_failed", "permissions_check_failed", "provider_proxy_failed", "limits_told_invalid"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

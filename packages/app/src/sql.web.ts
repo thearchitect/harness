@@ -1,15 +1,11 @@
 // The web's store of its hubs' journals: its SqlStore runs in a Worker (sql-worker.ts, OPFS), the
-// page reaches it by messages (client/store/worker-store.ts). One per page. The copies of
-// transcripts of earlier versions (IndexedDB `harness-transcripts`) go.
+// page reaches it by messages (client/store/worker-store.ts). One per page.
 
 import type { OpenedStore, StoreNote } from "#client/store/store.ts";
 import { workerStore, type StoreFailed } from "#client/store/worker-store.ts";
 
 /** The Worker's script, beside the page's in the web build (nix/app.nix): a name Metro does not follow. */
 const WORKER = "/sql-worker.js";
-
-/** IndexedDB's database of the transcripts' copies of earlier versions. */
-const OLD_CACHE = "harness-transcripts";
 
 let opened: OpenedStore | undefined;
 
@@ -48,7 +44,6 @@ function open(): OpenedStore {
     hear({ failed } satisfies StoreFailed);
   });
   const store = workerStore({ post: (message, transfer) => worker.postMessage(message, transfer ?? []), listen: (listener) => heard.add(listener) });
-  void removeOldCache().then((removed) => (removed ? tell({ event: "client_cache_removed", fields: { indexedDB: OLD_CACHE } }) : undefined));
   return {
     store,
     onNote: (listener) => {
@@ -58,15 +53,4 @@ function open(): OpenedStore {
       }
     },
   };
-}
-
-/** The transcripts' copies of an earlier version, when this browser has them: removed. */
-async function removeOldCache(): Promise<boolean> {
-  const databases = typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function" ? await indexedDB.databases().catch(() => []) : [];
-  if (databases.some((database) => database.name === OLD_CACHE)) {
-    indexedDB.deleteDatabase(OLD_CACHE);
-    return true;
-  } else {
-    return false;
-  }
 }

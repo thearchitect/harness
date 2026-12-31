@@ -2,9 +2,9 @@
 // sessions.db`, shared by every window of the machine (WAL; a writer waits its turn), opened on the
 // window's store thread (store-worker.ts). A cache of the hubs' journals: a file that does not open
 // is built anew, one of a newer schema is left to the version that wrote it (this window keeps its
-// copies in memory). The copies of transcripts of earlier versions (`client/cache/`) go.
+// copies in memory).
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { layoutOf } from "#protocol/layout.ts";
 import { transactionOf, type SqlDriver, type SqlValue } from "#client/store/driver.ts";
@@ -47,19 +47,12 @@ export function nodeSqlDriver(path: string): SqlDriver {
 
 /**
  * The TUI's store in `home`: its database opened (a broken one built anew, a newer one left: in
- * memory instead), the copies of earlier versions removed. On the store's thread (store-worker.ts).
+ * memory instead). On the store's thread (store-worker.ts).
  */
 export function openStoreFile(home: string): { store: SqlStore; notes: StoreNote[] } {
   const layout = layoutOf(home);
   const notes: StoreNote[] = [];
   mkdirSync(layout.client, { recursive: true, mode: 0o700 });
-  const cache = `${layout.client}/cache`;
-  if (existsSync(cache)) {
-    rmSync(cache, { recursive: true, force: true });
-    notes.push({ event: "client_cache_removed", fields: { path: cache } });
-  } else {
-    // none left by an earlier version
-  }
   const open = (): SqlStore => {
     const driver = nodeSqlDriver(layout.sessionsDb);
     let store: SqlStore;

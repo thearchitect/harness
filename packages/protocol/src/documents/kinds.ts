@@ -18,15 +18,33 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+/** A store's layout: the number of the last of its steps applied (protocol/layouts/); 0, none yet. */
+const LayoutRecord = Obj({ layout: Type.Integer({ minimum: 0 }) });
+
+const layoutOfFormat0 = (previous: Record<string, unknown>): Record<string, unknown> => ({ layout: typeof previous.layout === "number" ? previous.layout : 0 });
+
 /**
- * ~/.harness/home.json: which layout of directories the home is in (store/home.ts moves files
- * between layouts); 0, the layout before it was counted.
+ * ~/.harness/home.json: the hub's store's layout, its steps' (protocol/layouts/hub.ts, applied by
+ * store/home.ts); 0, the layout before it was counted.
  */
 export const HOME = defineDocument({
   kind: "home",
   version: 1,
-  schema: Obj({ layout: Type.Integer({ minimum: 0 }) }),
-  migrations: { 1: (previous) => ({ layout: typeof previous.layout === "number" ? previous.layout : 0 }) },
+  schema: LayoutRecord,
+  migrations: { 1: layoutOfFormat0 },
+  initial: () => ({ layout: 0 }),
+});
+
+/**
+ * A client's store's layout, its steps' (protocol/layouts/client.ts, web.ts, app.ts): a TUI's
+ * ~/.harness/client/layout.json, the phone app's layout.json among its documents, a browser's
+ * localStorage `harness.layout`; 0, none of its steps applied yet.
+ */
+export const STORE_LAYOUT = defineDocument({
+  kind: "store-layout",
+  version: 1,
+  schema: LayoutRecord,
+  migrations: { 1: layoutOfFormat0 },
   initial: () => ({ layout: 0 }),
 });
 
@@ -385,4 +403,4 @@ export const INSTRUCTIONS_SHARED = defineDocument({
   initial: () => ({ prompt: { sections: {}, guidelines: {}, skill_guidelines: {}, lent_server: "" }, tools: {}, schemas: {}, namespaces: {}, mcp_servers: {}, mcp_tools: {}, skills: {} }),
 });
 
-export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, UPDATE_RUN, INSTRUCTIONS, INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED];
+export const DOCUMENTS: readonly DocumentDef[] = [HOME, STORE_LAYOUT, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, UPDATE_RUN, INSTRUCTIONS, INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED];

@@ -36,12 +36,15 @@ import { directEntry } from "#protocol/direct-hosts.ts";
 import { PROVIDER_PROXY_ENV } from "#protocol/provider-gate.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
-import { HomeBusy, HomeTooNew, migrateHome, prepareHome } from "#store/home.ts";
+import { HomeBusy, migrateHome, prepareHome } from "#store/home.ts";
+import { migrateClient } from "#store/client-layout.ts";
+import { magicContextSources } from "#store/magic-context-copy.ts";
+import { LayoutTooNew, type LayoutNote } from "#protocol/layouts/sequence.ts";
+import { LogFiles } from "#hub/log-files.ts";
 import { doctorCommand } from "./doctor.ts";
 import { LocalHub, quitQuestion, untilNoHolder, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
 import { platformPermissions } from "#hub/macos-permissions.ts";
-import { magicContextSources } from "#hub/magic-context.ts";
 import { networkOf } from "#hub/network.ts";
 import { readRouterConfig, startRouter } from "#hub/router.ts";
 import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
@@ -176,8 +179,6 @@ async function runHub(args: string[]): Promise<void> {
     ...(config.idleMarker !== undefined ? { idleMarker: config.idleMarker } : {}),
     // the user's store of secrets: the configuration's root, else the harness home
     secrets: { root: secretsRootOf(home, config) },
-    // what magic-context kept on this machine before harness had its own: copied once (hub/magic-context.ts)
-    magicContextFrom: magicContextSources(process.env),
     // the machine's macOS permissions, Harness.app's (none on other systems)
     permissions: platformPermissions(),
     // hub_restart: a service exits with a failure code; its supervisor (systemd, s6, launchd) starts it again
@@ -249,19 +250,30 @@ async function openRemote(remote: Remote): Promise<HubConnection> {
   return await HubConnection.open(transport, { client: "tui", machine: windowMachine(), ...("ssh" in remote ? {} : { token: remote.token }), capabilities: TUI_CAPABILITIES });
 }
 
-/** The home ready for use: in this harness's layout (store/home.ts), its directories made, its parts ready (`prepareHome`). */
+/**
+ * The home ready for use: the hub's store in this harness's layout (store/home.ts), its directories
+ * made, the client's store in its layout (store/client-layout.ts) before anything reads it, its parts
+ * ready (`prepareHome`). The steps applied are logged as the hub's and the TUI's.
+ */
 async function openHome(home: string): Promise<void> {
+  const hubLog = new LogFiles(layoutOf(home).log, "hub", { pid: process.pid });
+  const clientLog = new LogFiles(layoutOf(home).log, "tui", { pid: process.pid });
+  const noteTo = (files: LogFiles) => (note: LayoutNote): void => files.log(note.level, note.event, note.fields);
   // its layout first: the directories this harness makes are this layout's
   try {
-    migrateHome(home, toldOnStderr);
+    migrateHome(home, { report: toldOnStderr, magicContextFrom: magicContextSources(process.env), note: noteTo(hubLog) });
+    ensureHome(home);
+    migrateClient(home, { report: toldOnStderr, note: noteTo(clientLog) });
   } catch (error) {
-    if (error instanceof HomeTooNew || error instanceof HomeBusy) {
+    if (error instanceof LayoutTooNew || error instanceof HomeBusy) {
       refuse(`harness: ${error.message}`);
     } else {
       throw error;
     }
+  } finally {
+    hubLog.close();
+    clientLog.close();
   }
-  ensureHome(home);
   prepareHome(home);
 }
 
@@ -296,7 +308,7 @@ async function runApp(): Promise<void> {
       home,
       name: DEFAULT_HUB,
       harnessVersion: harnessVersion(),
-      hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) }, magicContextFrom: magicContextSources(process.env) },
+      hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) } },
       // the hub failed: this process ends, its agents and terminals with it (local.ts)
       onLost: (reason) => {
         process.stderr.write(`harness app: the hub this window held failed (${reason})\n`);
@@ -350,7 +362,7 @@ async function runTui(args: string[]): Promise<void> {
     home,
     name: DEFAULT_HUB,
     harnessVersion: harnessVersion(),
-    hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) }, magicContextFrom: magicContextSources(process.env) },
+    hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) } },
     // the hub failed: this process ends, its agents and terminals with it (local.ts)
     onLost: (reason) => void lost(reason),
   });

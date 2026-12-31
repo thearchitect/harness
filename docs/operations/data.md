@@ -8,7 +8,8 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 
 | What | File | Format |
 |---|---|---|
-| The home's layout | `~/.harness/home.json` | harness (`home`) |
+| The home's layout (the hub's store) | `~/.harness/home.json` | harness (`home`) |
+| A client store's layout | the TUIs' `~/.harness/client/layout.json`; the phone app's `layout.json`; a browser's localStorage `harness.layout`, per origin | harness (`store-layout`) |
 | macOS: harness's signing of Harness.app (its keychain and that keychain's password; [install.md](install.md#the-harness-app)), the link to the app's kitty configuration | `~/.harness/macos/signing.keychain-db`, `signing.password` (0600, in `macos/`, 0700); `kitty-config` | Apple's (a keychain): no format version |
 | The hub's settings | `~/.harness/hub/settings.json` | harness (`hub-settings`) |
 | Open tabs, their order, blocks and drafts | `~/.harness/hub/workspace.json` | harness (`workspace`) |
@@ -26,7 +27,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | The agents' settings, credentials, models | `~/.harness/agent/settings.json`, `auth.json`, `models*.json` | pi's |
 | A project's settings | `.harness/settings.json`, `.harness/mcp.json` | pi's |
 | harness's magic-context's configuration (live compaction alone: [settings.md](settings.md#magic-contexts-settings)), a project's over it | `~/.harness/magic-context/magic-context.jsonc`, `.cortexkit/magic-context.jsonc` | magic-context's |
-| harness's magic-context's data: compressed history of the sessions | `~/.harness/magic-context/` (copied once by the first hub from `~/.local/share/cortexkit/magic-context/` and `~/.config/cortexkit/magic-context.jsonc`, which stay as they are) | magic-context's, not touched by harness |
+| harness's magic-context's data: compressed history of the sessions | `~/.harness/magic-context/` (copied once by the home's layout step 3 from `~/.local/share/cortexkit/magic-context/` and `~/.config/cortexkit/magic-context.jsonc`, which stay as they are) | magic-context's, not touched by harness |
 | Your store of secrets ([install.md](install.md#secrets)) | `<secrets.root>/.cage/` (`cage.yaml`, `store/`; `~/.harness/.cage/` by default) | cage's; harness keeps `cage.yaml`'s sections and adds this machine's key |
 
 Not data: `~/.harness/run/` (the socket and locks of running processes), `~/.harness/log/` (kept
@@ -41,10 +42,13 @@ wrote: an earlier one is migrated when read and written back in the current form
 kept beside it as `<name>.v<N>.bak`. A file of a **newer** format (written by a newer harness) is
 read-only to an older one: it is not written over, and you are told to update harness.
 
-The home's layout is counted the same way (`home.json`'s `layout`): when a version of harness moves
-files between directories, it does so before anything opens the home, and a home in a newer layout
-is not opened by an older harness. What is made rather than moved (macOS's `macos/`) is made at
-every opening, when missing, without a layout of its own: an older harness opens the home as before.
+Each store's layout is counted the same way — the home's (`home.json`'s `layout`), a TUI's client
+store's (`client/layout.json`), a browser's and the phone app's: when a version of harness moves or
+removes files of a store, it does so by the store's numbered steps, once, when the store opens and
+before anything reads it, and a store in a newer layout is not opened by an older harness ("... is
+laid out by a newer harness (layout N, this one knows M): update harness"). What is made rather
+than moved (macOS's `macos/`) is made at every opening, when missing, without a layout of its own:
+an older harness opens the home as before. ([extending/data.md](../extending/data.md#changing-the-layout).)
 
 Files written by a system or shared through git (a service's configuration, a project's files) are
 migrated in memory only: harness never rewrites them.
