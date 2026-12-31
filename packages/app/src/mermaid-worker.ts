@@ -2,11 +2,11 @@
 // the one engine of every client (client/diagrams/mermaid.ts) answers each block's source with SVG
 // in the theme's colours. One diagram at a time, one per turn of the Worker's loop, so that what came
 // meanwhile replaces what is not started yet: for one block the last change wins
-// (client/diagrams/queue.ts). Built by esbuild into the web build (nix/app.nix), not by Metro:
+// (client/latest-queue.ts). Built by esbuild into the web build (nix/app.nix), not by Metro:
 // mermaid stays off the page's thread and out of its bundle.
 
 import { isDarkBackground, prepare, svg } from "#client/diagrams/mermaid.ts";
-import { DiagramQueue } from "#client/diagrams/queue.ts";
+import { LatestQueue } from "#client/latest-queue.ts";
 import type { DiagramAnswer, DiagramRequest, ToDiagrams } from "./diagrams-channel.ts";
 
 /** The Worker's own global: what it sends to its page, what it hears from it, its turns. */
@@ -16,7 +16,7 @@ const scope = globalThis as unknown as {
   setTimeout(work: () => void, delay: number): unknown;
 };
 
-const queue = new DiagramQueue<DiagramRequest>();
+const queue = new LatestQueue<DiagramRequest>("block");
 
 /** The engine, loaded at the first request: every diagram type, once. */
 let prepared: Promise<void> | undefined;

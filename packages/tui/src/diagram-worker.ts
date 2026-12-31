@@ -2,13 +2,13 @@
 // diagram): the one engine of every client (client/diagrams/mermaid.ts) answers each fence's
 // source with text, or with SVG rasterized to PNG (diagram-raster.ts, loaded at the first
 // PNG). One diagram at a time, one per turn of the thread's loop, so that what came meanwhile
-// replaces what is not started yet: for one fence the last change wins (client/diagrams/queue.ts).
+// replaces what is not started yet: for one fence the last change wins (client/latest-queue.ts).
 // A fence's last SVG and its PNG are kept until it is dropped: the same SVG is not rasterized again.
 // A bug (the engine's or ours) is not caught: the thread fails, and the window keeps the code.
 
 import { parentPort } from "node:worker_threads";
 import { isDarkBackground, prepare, svg, text, type DiagramFailure } from "#client/diagrams/mermaid.ts";
-import { DiagramQueue } from "#client/diagrams/queue.ts";
+import { LatestQueue } from "#client/latest-queue.ts";
 import { initRaster, png } from "./diagram-raster.ts";
 import type { DiagramAnswer, DiagramDrawing, DiagramRequest, ToDiagrams } from "./diagram-client.ts";
 import { answerMemoryProbe } from "./memory-probe.ts";
@@ -22,7 +22,7 @@ if (port === null) {
   // every diagram type, once: the first request waits for it
   const prepared = prepare();
   let raster: Promise<void> | undefined;
-  const queue = new DiagramQueue<DiagramRequest>();
+  const queue = new LatestQueue<DiagramRequest>("block");
   /** Each fence's last SVG and its PNG. */
   const rasterized = new Map<string, { svg: string; png: string }>();
   /** Whether a turn is asked for or drawing. */

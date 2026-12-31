@@ -135,7 +135,7 @@ test("a Mermaid block: its answer draws it again, as an image; it leaves the win
     await drawn;
     const lines = view.render(80);
     assert.ok(!lines.some((line) => line.includes("A[Client] --> B[Hub]")), "the code no longer");
-    assert.ok(written.some((data) => data.includes("a=t,f=100")), "its data sent");
+    assert.ok(written.some((data) => data.includes("a=t,f=100") && data.includes(";QUJD")), "its data sent, by its key (the view's keyed lookup reaches the diagrams')");
 
     // the window at the start: the block goes, its request with it, its image deleted
     source.want({ from: 0, to: 9, following: false, wanted: "q0" });

@@ -133,8 +133,8 @@ test("mermaid and resvg are not in the window's graph of modules: they load on t
   assert.ok(window.modules.has("packages/tui/src/mermaid.ts") && window.modules.has("packages/client/src/diagrams/block.ts"), "the window's own part is in its graph");
 });
 
-/** The images' cache, transcoding and placeholders: an images' thread's, never a window's. */
-const IMAGE_MODULES = ["packages/tui/src/image-cache.ts", "packages/tui/src/image-placeholder.ts", "packages/tui/src/image-queue.ts"];
+/** The images' cache, transcoding and placeholders: an images' thread's, never a window's (its queue is the diagrams' too, client/latest-queue.ts). */
+const IMAGE_MODULES = ["packages/tui/src/image-cache.ts", "packages/tui/src/image-placeholder.ts"];
 
 test("the images' cache, transcoding and placeholders are not in the window's graph of modules: they run on the images' thread", () => {
   const window = staticGraph(ENTRIES.cli);

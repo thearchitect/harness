@@ -4,10 +4,12 @@
 // every client shares (client/diagrams/block.ts). A fence asks its thread (diagram-client.ts) once
 // per change; the answer draws its block again, at most once per turn and only while the block lives.
 // A diagram is text in the theme's colours, or in a terminal that shows them a PNG as placeholder
-// cells (kitty-placeholders.ts). What a block drew lives on its block (BlockDiagrams) and goes with
-// it: nothing is kept by source for the session.
+// cells (kitty-placeholders.ts), by the keyed transmission the transcript's images use: the line
+// names the fence's PNG by its key (`d<n>`, `png`), so that the window's thread neither carries its
+// data through the Markdown nor concatenates or hashes it at a draw. What a block drew lives on its
+// block (BlockDiagrams) and goes with it: nothing is kept by source for the session.
 
-import { encodeKitty, Marked, type CellDimensions, type Token, type Tokens } from "@earendil-works/pi-tui";
+import { Marked, type CellDimensions, type Token, type Tokens } from "@earendil-works/pi-tui";
 import type { MarkdownTransformer, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { isDiagramFailure, mermaidAsks, mermaidShows, type MermaidMode } from "#client/diagrams/block.ts";
 import type { DiagramColors, DiagramFailure, DiagramRole, DiagramText } from "#client/diagrams/mermaid.ts";
@@ -32,6 +34,8 @@ type Fence = {
   asked: string | undefined;
   answer: { key: string; result: DiagramDrawing | DiagramFailure } | undefined;
   last: DiagramDrawing | undefined;
+  /** The PNG it draws now, under its kitty key (the same data, the same key). */
+  png: { drawing: DiagramPng; data: string; key: string } | undefined;
 };
 
 /** What a block of the view drew: its fences, by their place in it. */
@@ -98,10 +102,18 @@ export class Diagrams {
   /** The thread failed: every block is code. */
   private failed = false;
   private nextId = 1;
+  /** The fences' PNGs by their kitty keys: what the placeholders transmit. */
+  private readonly pngs = new Map<string, string>();
+  private nextPng = 1;
 
   constructor(options: DiagramsOptions) {
     this.options = options;
     options.channel.onAnswer((answer) => this.heard(answer));
+  }
+
+  /** A diagram's PNG by its kitty key (kitty-placeholders.ts's keyed transmission); undefined when let go. */
+  png(key: string): string | undefined {
+    return this.pngs.get(key);
   }
 
   /** Whether an answer is still to come, or to be drawn (the window waits on it). */
@@ -148,7 +160,7 @@ export class Diagrams {
       // nothing it can show, answered already, or asked already
     }
     const shows = mermaidShows({ mode: settings.mode, source: settings.source, live, answer, last: fence.last });
-    const rows = shows.diagram !== undefined ? this.rows(shows.diagram, width) : shows.error !== undefined ? [this.options.theme().fg("muted", shows.error)] : undefined;
+    const rows = shows.diagram !== undefined ? this.rows(fence, shows.diagram, width) : shows.error !== undefined ? [this.options.theme().fg("muted", shows.error)] : undefined;
     if (rows === undefined) {
       return token.raw;
     } else {
@@ -166,7 +178,7 @@ export class Diagrams {
   }
 
   private newFence(diagrams: BlockDiagrams, place: string): Fence {
-    const fence: Fence = { key: `${diagrams.id}/${place}`, diagrams, asked: undefined, answer: undefined, last: undefined };
+    const fence: Fence = { key: `${diagrams.id}/${place}`, diagrams, asked: undefined, answer: undefined, last: undefined, png: undefined };
     diagrams.fences.set(place, fence);
     this.fences.set(fence.key, fence);
     return fence;
@@ -184,11 +196,11 @@ export class Diagrams {
   }
 
   /** A drawing's rows: text in the roles' colours, or an image's rows (its line, then the lines it takes). */
-  private rows(drawing: DiagramDrawing, width: number): string[] {
+  private rows(fence: Fence, drawing: DiagramDrawing, width: number): string[] {
     if ("rows" in drawing) {
       return this.textRows(drawing);
     } else {
-      return this.imageRows(drawing, width);
+      return this.imageRows(fence, drawing, width);
     }
   }
 
@@ -197,7 +209,7 @@ export class Diagrams {
     return drawing.rows.map((row) => row.map((run) => theme.fg(run.role !== undefined ? ROLE_COLORS[run.role] : "text", run.text)).join(""));
   }
 
-  private imageRows(drawing: DiagramPng, width: number): string[] {
+  private imageRows(fence: Fence, drawing: DiagramPng, width: number): string[] {
     const cell = this.options.cell();
     const most = Math.min(width, PLACEHOLDER_CELLS);
     let columns = Math.max(1, Math.ceil(drawing.width / cell.widthPx));
@@ -216,7 +228,32 @@ export class Diagrams {
     }
     // an image's line takes no margin of the Markdown's: the pad before it, its rows under it
     const pad = "\u00a0".repeat(this.options.pad());
-    return [`${pad}${encodeKitty(drawing.png, { columns, rows })}`, ...Array.from({ length: rows - 1 }, () => " ")];
+    // the transmission pi-tui's encodeKitty makes, its data named by its key
+    return [`${pad}\x1b_Ga=T,f=100,q=2,c=${columns},r=${rows},harness=${this.pngKey(fence, drawing)}\x1b\\`, ...Array.from({ length: rows - 1 }, () => " ")];
+  }
+
+  /**
+   * The kitty key of the PNG a fence draws: its own while it draws the same data (an answer for a
+   * request whose SVG did not change brings the same PNG anew: sent to the terminal once), else a new
+   * one, the old let go.
+   */
+  private pngKey(fence: Fence, drawing: DiagramPng): string {
+    const known = fence.png;
+    if (known !== undefined && (known.drawing === drawing || known.data === drawing.png)) {
+      known.drawing = drawing;
+      return known.key;
+    } else {
+      if (known !== undefined) {
+        this.pngs.delete(known.key);
+      } else {
+        // its first PNG
+      }
+      const key = `d${this.nextPng}`;
+      this.nextPng += 1;
+      fence.png = { drawing, data: drawing.png, key };
+      this.pngs.set(key, drawing.png);
+      return key;
+    }
   }
 
   private heard(answer: DiagramAnswer): void {
@@ -280,6 +317,11 @@ export class Diagrams {
         this.fences.delete(fence.key);
         this.asked.delete(fence.key);
         this.options.channel.drop(fence.key);
+        if (fence.png !== undefined) {
+          this.pngs.delete(fence.png.key);
+        } else {
+          // it drew no PNG
+        }
       }
       owner.diagrams = undefined;
       this.dirty.delete(owner);

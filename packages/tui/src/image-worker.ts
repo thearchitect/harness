@@ -2,11 +2,13 @@
 // image's data is decoded here, its SHA-256 names its PNG in the disk's cache (image-cache.ts), and
 // one not there is transcoded by pi's converter (photon, loaded at the first image); a placeholder
 // is drawn at a size (image-placeholder.ts). One job per turn of the thread's loop, so that what came
-// meanwhile replaces what is not started yet (image-queue.ts): placeholders first, then the images in
-// sight. At its start the cache's files unused for long go. A bug is not caught: the thread fails,
+// meanwhile replaces what is not started yet (client/latest-queue.ts): placeholders first — what the
+// operator sees at once, and cheap — in the order asked, then the images in sight (the window says
+// which, image-client.ts `sight`), else the oldest. At its start the cache's files unused for long go. A bug is not caught: the thread fails,
 // and the window tells it once.
 
 import { parentPort, workerData } from "node:worker_threads";
+import { LatestQueue } from "#client/latest-queue.ts";
 // pi's converter (photon, with the EXIF orientation applied): a module of its package, not one of its
 // exports — its index would load the whole agent here; an update of pi that moves it fails at once
 // (image-worker.test.ts loads this thread)
@@ -14,7 +16,6 @@ import { convertImageBytesToPng } from "../../../node_modules/@earendil-works/pi
 import type { ImageAnswer, ImageRequest, ImageWorkerData, ToImages } from "./image-client.ts";
 import { ImageCache } from "./image-cache.ts";
 import { placeholderPng } from "./image-placeholder.ts";
-import { ImageQueue } from "./image-queue.ts";
 import { answerMemoryProbe } from "./memory-probe.ts";
 
 const port = parentPort;
@@ -25,7 +26,11 @@ if (port === null) {
   answerMemoryProbe();
   const { dir } = workerData as ImageWorkerData;
   const cache = new ImageCache(dir, convertImageBytesToPng);
-  const queue = new ImageQueue<ImageRequest>();
+  /** A placeholder's size, once while it waits. */
+  const placeholders = new LatestQueue<{ size: string; width: number; height: number }>("size");
+  /** The images in sight now: theirs come first. */
+  let inSight: ReadonlySet<string> = new Set();
+  const images = new LatestQueue<ImageRequest>("key", (request) => inSight.has(request.key));
   /** Whether a turn is asked for or working. */
   let working = false;
   let swept = false;
@@ -58,27 +63,21 @@ if (port === null) {
     } else {
       // swept at the first turn
     }
-    const job = queue.next();
-    if (job === undefined) {
-      // dropped meanwhile
+    const placeholder = placeholders.next();
+    const request = placeholder === undefined ? images.next() : undefined;
+    if (placeholder !== undefined) {
+      port.postMessage({ kind: "placeholder", width: placeholder.width, height: placeholder.height, png: placeholderPng(placeholder.width, placeholder.height).toString("base64") } satisfies ImageAnswer);
+    } else if (request !== undefined) {
+      port.postMessage(await transcode(request));
     } else {
-      switch (job.kind) {
-        case "placeholder":
-          port.postMessage({ kind: "placeholder", width: job.width, height: job.height, png: placeholderPng(job.width, job.height).toString("base64") } satisfies ImageAnswer);
-          break;
-        case "transcode":
-          port.postMessage(await transcode(job.request));
-          break;
-        default:
-          throw new Error(`unknown job: ${JSON.stringify(job satisfies never)}`);
-      }
+      // dropped meanwhile
     }
     working = false;
     askTurn();
   };
 
   const askTurn = (): void => {
-    if (working || queue.size === 0) {
+    if (working || placeholders.size + images.size === 0) {
       // a turn asked already, or nothing to do
     } else {
       working = true;
@@ -90,18 +89,18 @@ if (port === null) {
   port.on("message", (message: ToImages) => {
     switch (message.kind) {
       case "transcode":
-        queue.put(message.request);
+        images.put(message.request);
         askTurn();
         break;
       case "placeholder":
-        queue.placeholder(message.width, message.height);
+        placeholders.put({ size: `${message.width}x${message.height}`, width: message.width, height: message.height });
         askTurn();
         break;
       case "drop":
-        queue.drop(message.key);
+        images.drop(message.key);
         break;
       case "sight":
-        queue.sight(message.keys);
+        inSight = new Set(message.keys);
         break;
       default:
         throw new Error(`unknown message to the images' thread: ${JSON.stringify(message satisfies never)}`);

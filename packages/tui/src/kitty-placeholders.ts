@@ -15,10 +15,12 @@
 // window's, so the images are too. The last owner gone, the next frame lets its data go and deletes it
 // from the terminal; drawn again, it is an image anew (another id, sent again).
 //
-// The transcript's own images (images.ts) come keyed: an `a=T` line with no data and the control
-// `harness=<key>`, the data given by `keyed` — held by that key, nothing of the data concatenated or
-// hashed on the window's thread. Such a line never reaches the terminal: it is made only where the
-// placeholders are drawn, and only within their numbers.
+// The transcript's own images (images.ts) and its diagrams (mermaid.ts) come keyed: an `a=T` line
+// with no data and the control `harness=<key>`, the data given by `keyed` — held by that key, nothing
+// of the data concatenated or hashed on the window's thread. Such a line never reaches the terminal:
+// it is made only where the placeholders are drawn, and only within their numbers. An image with its
+// data in its line (concatenated and hashed at each draw) is one that pi's components draw
+// themselves through pi-tui's Image (display_file's renderer), and those alone.
 //
 // kitty (0.28 and later) and Ghostty draw placeholders; another terminal of the kitty protocol
 // keeps pi-tui's own placement (`usePlaceholders`).
@@ -115,7 +117,7 @@ function transmission(line: string): { start: number; end: number; controls: Map
 }
 
 export class KittyPlaceholders {
-  /** Images by their data and size: one id each, whatever block draws them again. */
+  /** Images by their data (pi-tui's Image's) or key (keyed) and size: one id each, whatever block draws them again. */
   private readonly held = new Map<string, Held>();
   /** The images each owner (a block) drew last. */
   private readonly owners = new WeakMap<object, ReadonlySet<Held>>();
@@ -124,7 +126,7 @@ export class KittyPlaceholders {
   /** 24-bit ids, from a random start: another program's images on the same terminal are unlikely to meet them. */
   private next = 1 + Math.floor(Math.random() * 0xf00000);
   private readonly write: (sequence: string) => void;
-  /** The data of a keyed transmission, by its key (images.ts). */
+  /** The data of a keyed transmission, by its key (images.ts, mermaid.ts). */
   private readonly keyed: (key: string) => string | undefined;
 
   constructor(write: (sequence: string) => void, keyed: (key: string) => string | undefined = () => undefined) {
@@ -244,6 +246,7 @@ export class KittyPlaceholders {
     this.sent.length = 0;
   }
 
+  /** An image pi-tui's Image drew (display_file's renderer, nothing of harness's own): held by its data's hash. */
   private image(data: string, columns: number, rows: number): Held {
     const key = `${columns}x${rows}:${createHash("sha1").update(data).digest("hex")}`;
     const known = this.held.get(key);

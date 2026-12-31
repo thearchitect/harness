@@ -216,22 +216,60 @@ test("as an image: a PNG asked at the cell's scale, its cells by its size, shrun
   assert.equal(stand.channel.last.scale, 1);
   // 90×36 pixels: 10 columns, 2 rows of 9×18 cells
   await stand.answer({ png: "QUJD", width: 90, height: 36 });
-  const placeholders = new KittyPlaceholders(() => undefined);
-  const lines = placeholders.lines(owner, stand.draw(owner, FLOW, false));
+  const written: string[] = [];
+  const asked: string[] = [];
+  const placeholders = new KittyPlaceholders(
+    (sequence) => written.push(sequence),
+    (key) => {
+      asked.push(key);
+      return stand.diagrams.png(key);
+    },
+  );
+  const drawn = stand.draw(owner, FLOW, false);
+  const lines = placeholders.lines(owner, drawn);
   const cells = lines.filter((line) => line.includes(PLACEHOLDER));
   assert.equal(cells.length, 2, "its rows");
   assert.equal([...(cells[0] ?? "").replace(/\x1b\[[0-9;]*m/g, "")].filter((char) => char === PLACEHOLDER).length, 10);
   assert.ok((cells[0] ?? "").replace(/\x1b\[[0-9;]*m/g, "").startsWith("\u00a0"), "after the message's pad");
   assert.equal(placeholders.imagesHeld, 1);
+  placeholders.show(lines);
+  assert.ok(written.join("").includes(";QUJD"), "its data sent");
 
-  // wider than the transcript: shrunk to its width, its rows in proportion
+  // keyed: the drawn line names the PNG, carries none of it — nothing to concatenate or hash at a draw
+  const key = keyOf(drawn);
+  assert.ok(key !== undefined && /^d\d+$/.test(key), `a keyed line: ${JSON.stringify(drawn)}`);
+  assert.ok(!drawn.join("").includes("QUJD"), "no data in the lines");
+  assert.equal(stand.diagrams.png(key), "QUJD");
+  placeholders.lines(owner, stand.draw(owner, FLOW, false));
+  assert.deepEqual(asked, [key], "its data asked once");
+  assert.equal(placeholders.imagesHeld, 1);
+
+  // the same PNG answered anew (the stream ended, the SVG the same): the same key, not sent again
   stand.draw(owner, FLOW, true);
+  await stand.answer({ png: "QUJD", width: 90, height: 36 });
+  assert.equal(keyOf(stand.draw(owner, FLOW, true)), key);
+
+  // wider than the transcript: shrunk to its width, its rows in proportion; another PNG another key, the old let go
   await stand.answer({ png: "REVG", width: 900, height: 360 });
-  const shrunk = placeholders.lines(owner, stand.draw(owner, FLOW, true, 40)).filter((line) => line.includes(PLACEHOLDER));
+  const wide = stand.draw(owner, FLOW, true, 40);
+  const shrunk = placeholders.lines(owner, wide).filter((line) => line.includes(PLACEHOLDER));
   assert.equal([...(shrunk[0] ?? "").replace(/\x1b\[[0-9;]*m/g, "")].filter((char) => char === PLACEHOLDER).length, 38);
   assert.equal(shrunk.length, 8);
+  const wideKey = keyOf(wide);
+  assert.ok(wideKey !== undefined && wideKey !== key);
+  assert.equal(stand.diagrams.png(key), undefined, "the old PNG let go");
+  assert.equal(stand.diagrams.png(wideKey), "REVG");
+
+  // the block gone: its PNG let go
+  stand.diagrams.release(owner);
+  assert.equal(stand.diagrams.png(wideKey), undefined);
   placeholders.release(owner);
 });
+
+/** The key of the keyed transmission among a block's lines. */
+function keyOf(lines: readonly string[]): string | undefined {
+  return /\x1b_Ga=T,f=100,q=2,c=\d+,r=\d+,harness=([^\x1b,;]+)\x1b\\/.exec(lines.join("\n"))?.[1];
+}
 
 test("a block gone: its fences' requests dropped, an answer after it ignored; nothing waited on", async () => {
   const stand = new Stand();

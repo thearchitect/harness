@@ -1,5 +1,5 @@
 // The images' thread (image-worker.ts) as the window starts it: its cache swept at its start; a
-// placeholder of a size; a JPEG transcoded by pi's converter into the cache, then read from it; for one
+// placeholder of a size, before the images and once; a JPEG transcoded by pi's converter into the cache, then read from it; for one
 // image the last request only, a dropped one never; one that does not decode told. And the window's end
 // of it (image-client.ts): a thread that ends is told once, and nothing is sent to it after.
 
@@ -38,9 +38,10 @@ test("swept at its start; a placeholder; a JPEG transcoded into the cache, then 
   const send = (message: ToImages): void => worker.postMessage(message);
   try {
     const source = jpeg(200, 100, 0x60, { seed: 7 });
-    // all sent before the first turn: the placeholder first, then the last request of `a`; `b` dropped
+    // all sent before the first turn (one delivery): the placeholder first and once, then the last request of `a`; `b` dropped
     send({ kind: "transcode", request: request("a", 0, jpeg(10, 10)) });
     send({ kind: "transcode", request: request("b", 0, jpeg(20, 20)) });
+    send({ kind: "placeholder", width: 200, height: 100 });
     send({ kind: "placeholder", width: 200, height: 100 });
     send({ kind: "transcode", request: request("a", 1, source) });
     send({ kind: "drop", key: "b" });

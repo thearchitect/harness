@@ -206,7 +206,8 @@ export class TranscriptView implements Component {
     this.tui = tui;
     this.placeholders = new KittyPlaceholders(
       (sequence) => tui.terminal.write(sequence),
-      (key) => options.images.png(key),
+      // the keyed transmissions' data: the tool results' images' (i…, p…), the diagrams' (d…)
+      (key) => options.images.png(key) ?? options.diagrams.png(key),
     );
     this.theme = theme;
     this.renderers = renderers;

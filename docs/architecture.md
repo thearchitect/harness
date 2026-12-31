@@ -209,7 +209,11 @@ session, its size by its header's bytes alone, and hashes, decodes and transcode
 of the images' own (`tui-image-worker`, started at the first one) answers an image's PNG from a cache on
 disk (`client/cache/images/`, by the SHA-256 of its source) or transcoded by pi's converter, and a
 placeholder of its size meanwhile — its place has its height from the first frame. A PNG is drawn as
-it is. In other terminals the row is pi's.
+it is. In other terminals the row is pi's. The images' and the diagrams' threads share one queue
+(`packages/client/src/latest-queue.ts`: for one key the last request wins, those in sight first), one
+window's end of a thread (`packages/tui/src/worker-client.ts`) and one way to the terminal: a keyed
+transmission (`packages/tui/src/kitty-placeholders.ts`) — the window's thread neither concatenates
+nor hashes a PNG.
 
 A deviation from pi's semantics: Mermaid blocks in the TUI. pi draws them with its own renderer
 (lovely-mermaid, text only, on the thread that draws); the TUI's transcript draws them with its own
@@ -217,7 +221,7 @@ A deviation from pi's semantics: Mermaid blocks in the TUI. pi draws them with i
 `packages/client/src/diagrams/`): more types of diagram, images in kitty and Ghostty, the same
 behaviour as the web's, and the work off the window's thread — on a thread of its own
 (`tui-diagram-worker`, started at the first diagram) that answers text or PNG, the transcript drawing
-only what is ready. `ui.mermaid` is harness's setting, not passed to pi
+only what is ready — the same queue, thread client and transmission as the images'. `ui.mermaid` is harness's setting, not passed to pi
 ([diagrams](operations/diagrams.md)).
 
 ### Patches
