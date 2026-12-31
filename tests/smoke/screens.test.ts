@@ -49,6 +49,17 @@ function agentsSettled(text: string): boolean {
   return !/●\s*inprocess/.test(text) && !/[✓✗]\s+project\b/.test(text);
 }
 
+/** The screen's row of the strip's first separator: the first `─` line between the strip's two rules. */
+function separatorRow(text: string): number {
+  const rows = text.split("\n").flatMap((line, row) => (line.startsWith("─") ? [row] : []));
+  const row = rows.slice(1, -1)[0];
+  if (row === undefined) {
+    throw new Error(`no separator in the strip:\n${text}`);
+  } else {
+    return row;
+  }
+}
+
 /** A screen state of both clients: how each reaches it, how it shows it is there, how each leaves it. */
 /**
  * `then`: what is typed once there and what shows after it (`web`: the field the web types it
@@ -68,6 +79,8 @@ type State = {
   /** What the web does first, before it reaches the state (the page opened again: its client's settings read anew). */
   web?: (web: WebDriver) => Promise<void>;
   leave: "escape" | GlobalActionId | undefined;
+  /** What undoes the state for the states after it, once both clients' screens are taken (typed in the TUI). */
+  after?: (tui: ProductTui) => Promise<void>;
 };
 
 /** An answer with a Mermaid block, and the line after it. */
@@ -255,6 +268,44 @@ const STATES: State[] = [
     },
     shows: "the table ends here",
     leave: undefined,
+  },
+  // the blocks' separator named by a click: `─later──…`, the name in muted from the line's second cell
+  {
+    name: "named-separator",
+    async setup(tui) {
+      await tui.click(3, separatorRow(tui.text()));
+      await tui.type("later");
+      await tui.key("enter");
+      await tui.waitForText((text) => text.split("\n").some((line) => line.startsWith("─later─")));
+    },
+    shows: "the table ends here",
+    leave: undefined,
+  },
+  // the named separator's field open by a click (each client's own window), its name in it, the cursor after it
+  {
+    name: "separator-field",
+    async setup(tui) {
+      await tui.click(3, separatorRow(tui.text()));
+      await tui.waitForText((text) => text.split("\n").some((line) => line.startsWith("─later ")));
+    },
+    web: async (web) => {
+      await web.page.getByLabel("separator later").click();
+      await web.waitForScreen((screen) => screen.naming !== undefined);
+      // the pointer out of the lane (a move closes nothing): no row lit under it in the states after
+      await web.page.mouse.move(1270, 4);
+    },
+    shows: "the table ends here",
+    leave: "escape",
+    // the name cleared: the separator as it was, for the states after it
+    async after(tui) {
+      await tui.click(3, separatorRow(tui.text()));
+      await tui.waitForText((text) => text.split("\n").some((line) => line.startsWith("─later ")));
+      for (let index = 0; index < "later".length; index += 1) {
+        await tui.key("backspace");
+      }
+      await tui.key("enter");
+      await tui.waitForText((text) => text.split("\n").filter((line) => line.startsWith("────────")).length === 3);
+    },
   },
   // a session of the workspace the agent started: its call (`session reviewer · plan`), its tab at the
   // end of the first block, named; the reviewer's turn only in its own session (its first message)
@@ -548,6 +599,7 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         } else {
           // nothing to leave
         }
+        await state.after?.(tui);
       }
 
       // LENDING on another machine's hub (the TUI's alone: a browser reaches the hub that served it):

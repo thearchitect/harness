@@ -15,6 +15,8 @@ export type LineFieldOptions = {
   mask?: string;
   /** Columns kept on either side of the cursor while the text goes on (`ui.scrollOff.horizontal`). */
   scrollOff?: () => number;
+  /** The widest the text may be, in cells: what would make it wider is not typed (a paste is refused whole). */
+  maxWidth?: () => number;
 };
 
 /** Input's state (private to pi-tui; line-field.test.ts holds it to that): the cursor, an index into its value; the first column shown, which its mouse reads. */
@@ -78,9 +80,15 @@ export class LineField implements Component, Focusable {
       // a key for the field
     }
     const before = this.input.getValue();
+    const cursor = (this.input as unknown as InputState).cursor;
     this.input.handleInput(data);
     const after = this.input.getValue();
-    if (after !== before) {
+    const widest = this.options.maxWidth?.();
+    if (after !== before && widest !== undefined && visibleWidth(after) > widest && visibleWidth(after) > visibleWidth(before)) {
+      // wider than the field may be: as it was
+      this.input.setValue(before);
+      (this.input as unknown as InputState).cursor = cursor;
+    } else if (after !== before) {
       this.onChange?.(after);
     } else {
       // a move, or a key the field does not use

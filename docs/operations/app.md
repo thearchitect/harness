@@ -104,6 +104,13 @@ The same in the TUI and the app:
   nothing); up from the very first, nothing; moving never goes round. A block emptied (its last
   session moved away or closed) vanishes and those below move up. Blocks are the hub's, the same
   for every client of yours.
+- A separator given a name keeps its block: `─name───`, the name in muted from the line's second
+  cell (cut with `…` in a lane narrower than the one it was typed in). It stays emptied, first (the
+  first block empty, `+ new` above it) or last; an unnamed separator next to it goes. A click on any
+  separator opens a field with its name in its line (at most the lane's width less two cells):
+  `enter` names it, an emptied name clears it — the separator is ordinary again and goes where an
+  emptied block would; `esc` or a click elsewhere leaves it as it was. No key reaches a separator:
+  naming one is the one thing done by a click alone. Separators are never dragged.
 - A new session is the window's own while it is one: no message, no name, no draft, at the end of
   the first block. Moved elsewhere or named, it joins the hub's sessions — every client has it,
   and it is kept across restarts; moved back to the end of the first block with nothing else of
@@ -255,7 +262,8 @@ editor); when the editor exits, the file's text is the draft — on the hub, so 
 - The strip's width changes by dragging its edge (`ui.panes`); tabs reorder by dragging (for
   every client of yours): dropped onto a session, it takes its place; onto a separator, it goes
   first into the block below; onto `+ new`, last into the first block, where a new session goes;
-  below the list, into the empty space under it, it makes a new block at the end. Tabs
+  below the list, into the empty space under it, it makes a new block at the end (separators
+  themselves are not dragged). Tabs
   close with the middle button, and have a context menu (right
   click; a long press on touch): close, stop the run, copy the id. Items have one too (stop a
   task, copy the id); hovering a row shows its hub, directory and state.

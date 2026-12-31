@@ -5,7 +5,7 @@
 // than the end of the first block — and leaves when it is closed, or when it has no message and its
 // draft is wiped (it is its window's alone again). A session joining it gets its file at once
 // (`joined`: its agent writes it, conversation or not). Entries change by what a client means
-// (workspace-changes.ts: open, close, move, separate, seen — defined on any state, so never a
+// (workspace-changes.ts: open, close, move, separate, name, seen — defined on any state, so never a
 // conflict); a change of nothing writes nothing and tells no one. A draft is written on the text
 // its change was made from (`base`: another text there is a conflict, never
 // overwritten), and not at all while it is open in a prompt editor (`editing`, the hub's alone: not

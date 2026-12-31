@@ -5,7 +5,9 @@
 // said so — no `starting…` forever. Blocks of sessions: a new session moved out of a new one's place
 // joins the hub's sessions (its file written at once), moved back it is its window's again; a new
 // block by Ctrl+Shift+↓ on the very last, moving across a separator, an emptied block gone; a moved
-// and a named new session come back after a restart.
+// and a named new session come back after a restart. Named separators: a click opens the field in its
+// line, enter names it, esc and a click elsewhere cancel, no key reaches it; a named one keeps its
+// emptied block and comes back after a restart; its name cleared, it goes where an unnamed one would.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -297,4 +299,95 @@ test("blocks of sessions: a new session moved and kept, a new block by key, movi
     assert.equal(names.get(tab?.agent?.sessionId ?? ""), name, `${name}: its own session, started from its file`);
   }
   assert.equal(second.workbench.activeTab()?.title, "named c");
+});
+
+test("named separators: a click opens the field, enter names it; esc and a click elsewhere cancel; no key reaches it; an emptied block kept; after a restart; its name cleared, it goes", async () => {
+  const stand = await createStand();
+  stands.push(stand);
+  const start = async (): Promise<TuiDriver> => {
+    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), {
+      cwd: stand.project,
+      viewStore: viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-")))),
+    });
+    drivers.push(driver);
+    return driver;
+  };
+  const first = await start();
+  const hub = first.client.home ?? "";
+  const separators = (tui: TuiDriver) => (tui.client.workspaces.get(hub)?.entries ?? []).flatMap((entry) => (entry.kind === "separator" ? [entry] : []));
+  /** The screen's line of the strip's separator: a `─` line between the strip's two rules. */
+  const separatorLine = (tui: TuiDriver): { row: number; text: string } => {
+    const lines = tui.text().split("\n");
+    const rules = lines.flatMap((line, row) => (line.startsWith("─") ? [{ row, text: line.slice(0, 18) }] : []));
+    const line = rules.slice(1, -1)[0];
+    assert.ok(line !== undefined, `a separator in the strip:\n${lines.join("\n")}`);
+    return line;
+  };
+  const click = async (tui: TuiDriver, column: number, row: number): Promise<void> => {
+    await tui.press(`\x1b[<0;${column + 1};${row + 1}M`);
+    await tui.press(`\x1b[<0;${column + 1};${row + 1}m`);
+  };
+
+  // a: a session with a message; b: a new one moved down into a block of its own
+  stand.script([{ text: "answered a" }]);
+  await first.type("hello a");
+  await first.submit();
+  await first.waitForText((text) => text.includes("answered a"));
+  const b = await first.workbench.newTab(hub, stand.project);
+  assert.ok(b !== undefined);
+  await first.press("\x1b[1;6B");
+  await first.waitForText(() => separators(first).length === 1);
+
+  // no key reaches a separator: the lane's keys pass it by round the sessions, nothing opens
+  for (const key of ["\x1b[1;5A", "\x1b[1;5A", "\x1b[1;5B", "\x1b[1;5B"]) {
+    await first.press(key);
+    assert.equal(first.screen().naming, undefined, `${JSON.stringify(key)} opens no separator's field`);
+  }
+  await first.workbench.gotoTab(first.workbench.tabs().find((tab) => tab.sessionId === b.sessionId)?.index ?? -1);
+  await first.settle();
+
+  // a click: the field in its line; typed and enter: named, `─later─…` in the strip
+  await click(first, 3, separatorLine(first).row);
+  await first.waitForText(() => first.screen().naming === separators(first)[0]?.id);
+  await first.type("later");
+  await first.press("\r");
+  await first.waitForText(() => separators(first)[0]?.name === "later" && first.screen().naming === undefined);
+  await first.waitForText(() => separatorLine(first).text.startsWith("─later─"));
+
+  // esc cancels; a click elsewhere cancels: the name stays as it was
+  await click(first, 3, separatorLine(first).row);
+  await first.waitForText(() => first.screen().naming !== undefined);
+  await first.type(" x");
+  await first.press("\x1b");
+  await first.waitForText(() => first.screen().naming === undefined);
+  await click(first, 3, separatorLine(first).row);
+  await first.waitForText(() => first.screen().naming !== undefined);
+  await first.type(" y");
+  await click(first, 60, 5);
+  await first.waitForText(() => first.screen().naming === undefined);
+  assert.equal(separators(first)[0]?.name, "later", "cancelled: the name as it was");
+
+  // its block emptied (b back up, the window's own again): the named separator stays, last
+  await first.act("tabs.moveUp");
+  await first.waitForText(() => tabsOfEntries(first.client.workspaces.get(hub)?.entries ?? []).every((tab) => tab.sessionId !== b.sessionId));
+  assert.deepEqual(
+    first.client.workspaces.get(hub)?.entries.map((entry) => entry.kind),
+    ["session", "separator"],
+    "the emptied block under the named separator kept",
+  );
+
+  // after a restart: there, named
+  first.stop();
+  await closeAgents(stand);
+  const second = await start();
+  await second.waitForText(() => separators(second)[0]?.name === "later" && separatorLine(second).text.startsWith("─later─"));
+
+  // its name cleared: an ordinary separator at the end, it goes
+  await click(second, 3, separatorLine(second).row);
+  await second.waitForText(() => second.screen().naming !== undefined);
+  for (let index = 0; index < "later".length; index += 1) {
+    await second.press("\x7f");
+  }
+  await second.press("\r");
+  await second.waitForText(() => separators(second).length === 0 && second.screen().naming === undefined);
 });

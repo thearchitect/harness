@@ -84,6 +84,17 @@
         { "kind": "separator", "id": "k3v9x2m1q0" },
         { "kind": "session", "sessionId": "s2", "sessionFile": "/s2.jsonl", "cwd": "/p", "draft": { "text": "next", "at": 1796391756335 } }
       ]
+    },
+    "3": {
+      "version": 3,
+      "revision": 12,
+      "entries": [
+        { "kind": "separator", "id": "a7r2c9w4p1", "name": "today" },
+        { "kind": "session", "sessionId": "s1", "sessionFile": "/s1.jsonl", "cwd": "/p", "seen": 1796391756335 },
+        { "kind": "separator", "id": "k3v9x2m1q0" },
+        { "kind": "session", "sessionId": "s2", "sessionFile": "/s2.jsonl", "cwd": "/p" },
+        { "kind": "separator", "id": "m5t8b0z6y3", "name": "later" }
+      ]
     }
   },
   "devices": {

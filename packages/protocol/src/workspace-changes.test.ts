@@ -1,6 +1,7 @@
 // Changes of a workspace's entries: each kind on its own, on entries where its session is and where
 // it is not; the blocks — a separator made, a session moved across one, the list normalised (no
-// separator at its start or end, none right after another); then, over many generated states and
+// unnamed separator at its start or end, none right after another, none next to a named one; a named
+// one always kept), a separator named and its name cleared; then, over many generated states and
 // changes (a fixed seed: the same cases every run), the properties that make them safe to send from
 // several clients without conflicts — every change is idempotent, `seen` only grows and commutes,
 // and two clients' changes of different sessions leave the same tabs and marks whichever comes
@@ -9,13 +10,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WorkspaceEntry, WorkspaceTab } from "./hub.ts";
-import { applyTabChanges, changesNothing, normalised, sameEntries, type TabChange } from "./workspace-changes.ts";
+import { applyTabChanges, changesNothing, changeSubject, normalised, sameEntries, separatorName, type TabChange } from "./workspace-changes.ts";
 
 const tab = (id: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab => ({ kind: "session", sessionId: id, sessionFile: `/s/${id}.jsonl`, cwd: "/p", ...rest });
 const sep = (id: string): WorkspaceEntry => ({ kind: "separator", id });
+const named = (id: string, name: string): WorkspaceEntry => ({ kind: "separator", id, name });
 const ref = (id: string) => ({ sessionId: id, sessionFile: `/s/${id}.jsonl`, cwd: "/p" });
-/** The entries as text: a session by its id, a separator as `|`. */
-const ids = (entries: readonly WorkspaceEntry[]): string => entries.map((entry) => (entry.kind === "session" ? entry.sessionId : "|")).join(" ");
+/** The entries as text: a session by its id, a separator as `|`, a named one as `|name`. */
+const ids = (entries: readonly WorkspaceEntry[]): string => entries.map((entry) => (entry.kind === "session" ? entry.sessionId : `|${entry.name ?? ""}`)).join(" ");
 
 test("open: after an entry, first, at the end of the first block when its anchor is absent or gone; an open tab stays where it is", () => {
   const entries = [tab("a"), tab("b")];
@@ -86,6 +88,45 @@ test("normalised: no separator at the start or the end, of two in a row the uppe
   assert.deepEqual(normalised([sep("x"), sep("y")]), []);
 });
 
+test("normalised with names: a named separator stays at the start, at the end and next to another; an unnamed one next to it goes", () => {
+  assert.equal(ids(normalised([named("x", "top"), tab("a")])), "|top a", "first: the first block empty");
+  assert.equal(ids(normalised([tab("a"), named("x", "later")])), "a |later", "last: an empty block under it");
+  assert.equal(ids(normalised([tab("a"), sep("u"), named("x", "later"), tab("b")])), "a |later b", "an unnamed one above a named one goes");
+  assert.equal(ids(normalised([tab("a"), named("x", "later"), sep("u"), tab("b")])), "a |later b", "an unnamed one below a named one goes");
+  assert.equal(ids(normalised([tab("a"), named("x", "one"), named("y", "two"), tab("b")])), "a |one |two b", "two named: both, an empty block between");
+  assert.equal(ids(normalised([sep("u"), named("x", "top"), sep("v")])), "|top", "the unnamed around it go, the named alone stays");
+  const fine = [named("x", "top"), tab("a"), named("y", "later")];
+  assert.equal(normalised(fine), fine, "the same list when it is so");
+});
+
+test("an emptied block under a named separator stays; a new session goes above a named one first in the list", () => {
+  const entries = [tab("a"), named("x", "later"), tab("b")];
+  assert.equal(ids(applyTabChanges(entries, [{ kind: "move", sessionId: "b", after: "a" }])), "a b |later");
+  assert.equal(ids(applyTabChanges(entries, [{ kind: "close", sessionId: "b" }])), "a |later");
+  assert.equal(ids(applyTabChanges(entries, [{ kind: "close", sessionId: "a" }])), "|later b", "the first block emptied: the named separator first");
+  const first = [named("x", "top"), tab("a")];
+  assert.equal(ids(applyTabChanges(first, [{ kind: "open", tab: ref("n") }])), "n |top a");
+  assert.equal(ids(applyTabChanges([tab("a"), named("x", "later")], [{ kind: "move", sessionId: "a", after: "x" }])), "|later a", "into the empty block below");
+});
+
+test("name: a separator named, its name cleaned; cleared, it is ordinary again and may go at once; a session's id or none changes nothing", () => {
+  const entries = [tab("a"), sep("s1"), tab("b")];
+  const later = applyTabChanges(entries, [{ kind: "name", id: "s1", name: "  later\n on  " }]);
+  assert.deepEqual(later[1], named("s1", "later on"), "whitespace one space, trimmed");
+  assert.equal(applyTabChanges(later, [{ kind: "name", id: "s1", name: "later on " }]), later, "named so already");
+  assert.equal(changesNothing(later, [{ kind: "name", id: "s1", name: "later on" }]), true);
+  assert.deepEqual(applyTabChanges(later, [{ kind: "name", id: "s1", name: "soon" }])[1], named("s1", "soon"), "renamed");
+  assert.deepEqual(applyTabChanges(later, [{ kind: "name", id: "s1" }]), entries, "cleared: between two sessions it stays, unnamed");
+  assert.deepEqual(applyTabChanges(later, [{ kind: "name", id: "s1", name: "  " }]), entries, "an empty name clears it");
+  assert.equal(applyTabChanges(entries, [{ kind: "name", id: "a", name: "x" }]), entries, "a session is no separator");
+  assert.equal(applyTabChanges(entries, [{ kind: "name", id: "gone", name: "x" }]), entries, "no such separator");
+  const emptied = [tab("a"), named("x", "later")];
+  assert.equal(ids(applyTabChanges(emptied, [{ kind: "name", id: "x", name: "" }])), "a", "cleared over an empty block: it goes");
+  assert.equal(ids(applyTabChanges([tab("a"), named("x", "one"), named("y", "two"), tab("b")], [{ kind: "name", id: "y" }])), "a |one b", "cleared next to a named one: it goes");
+  assert.equal(changeSubject({ kind: "name", id: "s1", name: "secret plans" }), "s1", "the logs name the separator, never its name");
+  assert.equal(separatorName(" a\t b "), "a b");
+});
+
 test("replace: another session in the tab's place, its seen and draft gone; an open replacement only closes the replaced", () => {
   const entries = [tab("a", { seen: 4, draft: { text: "t", at: 1 } }), tab("b")];
   assert.deepEqual(applyTabChanges(entries, [{ kind: "replace", sessionId: "a", tab: ref("f") }]), [tab("f"), tab("b")]);
@@ -131,7 +172,7 @@ function someEntries(next: () => number): readonly WorkspaceEntry[] {
   const entries = SESSIONS.filter(() => next() < 0.6).flatMap((id): WorkspaceEntry[] => {
     const session = tab(id, next() < 0.5 ? { seen: Math.floor(next() * 10) } : {});
     const separator = next() < 0.3 ? separators.shift() : undefined;
-    return separator !== undefined ? [session, sep(separator)] : [session];
+    return separator !== undefined ? [session, next() < 0.3 ? named(separator, separator) : sep(separator)] : [session];
   });
   return normalised(entries);
 }
@@ -139,7 +180,7 @@ function someEntries(next: () => number): readonly WorkspaceEntry[] {
 function someChange(next: () => number, sessions: readonly string[] = SESSIONS): TabChange {
   const id = pick(next, sessions);
   const anchor = next() < 0.2 ? null : pick(next, [...SESSIONS, ...SEPARATORS]);
-  switch (pick(next, ["open", "close", "replace", "move", "separate", "seen"] as const)) {
+  switch (pick(next, ["open", "close", "replace", "move", "separate", "name", "seen"] as const)) {
     case "open":
       return next() < 0.3 ? { kind: "open", tab: ref(id) } : { kind: "open", tab: ref(id), after: anchor };
     case "close":
@@ -150,6 +191,8 @@ function someChange(next: () => number, sessions: readonly string[] = SESSIONS):
       return { kind: "move", sessionId: id, after: anchor };
     case "separate":
       return { kind: "separate", id: pick(next, [...SEPARATORS, "n1", "n2"]), before: id };
+    case "name":
+      return next() < 0.4 ? { kind: "name", id: pick(next, [...SEPARATORS, "n1"]) } : { kind: "name", id: pick(next, [...SEPARATORS, "n1"]), name: pick(next, ["x", " y "]) };
     case "seen":
       return { kind: "seen", sessionId: id, seen: Math.floor(next() * 10) };
     default:
@@ -167,7 +210,7 @@ test("generated: every change is idempotent — sent twice (a write the connecti
   }
 });
 
-test("generated: whatever the changes, the list stays normalised — no separator at its start or end, none after another", () => {
+test("generated: whatever the changes, the list stays normalised — no unnamed separator at its start or end, after another or next to a named one", () => {
   const next = random(5);
   for (let round = 0; round < 2000; round += 1) {
     const entries = someEntries(next);

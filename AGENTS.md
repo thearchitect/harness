@@ -346,7 +346,8 @@ rollout are its part, never the operator's.
   is its own dialog: the same words and keys, not the same code.
 - Every action works by keyboard; navigation (sessions, tabs, tasks and
   subagents, lists, scrolling, links) also by click and hover; key releases
-  never act.
+  never act. The lane's separators are the one exception: they are named, and
+  their names cleared, by a click alone.
 - Keys: ↑↓ move between rows and leave a field, ← goes back outside a field,
   Enter applies, Esc closes or cancels; typing goes to the step's field at once.
 - One single-line input (LineField): a cursor that moves with the arrows, the

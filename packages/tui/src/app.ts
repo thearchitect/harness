@@ -16,7 +16,6 @@ import {
   isKittyProtocolActive,
   ProcessTerminal,
   Text,
-  TuiAltScreen,
   VStack,
   type Component,
   type OverlayHandle,
@@ -78,6 +77,7 @@ import { copyToClipboard, getTheme, openBrowser, systemClipboard, themeControlle
 import { Diagrams } from "./mermaid.ts";
 import { openDiagramWorker, type DiagramChannel } from "./diagram-client.ts";
 import { usePlaceholders } from "./kitty-placeholders.ts";
+import { WindowTui } from "./window-tui.ts";
 import { mermaidModeOf } from "#client/diagrams/block.ts";
 import type { DiagramColors } from "#client/diagrams/mermaid.ts";
 
@@ -197,7 +197,9 @@ export class App {
   private readonly client: ClientModel;
   private readonly clipboard: Clipboard;
   private readonly workbench: Workbench;
-  private readonly tui: TuiAltScreen;
+  private readonly tui: WindowTui;
+  /** The separator's name field shown, and what had the keyboard before it took it. */
+  private naming: { field: Component; before: Component | null } | undefined;
   private readonly renderers: Renderers;
   /** The interface settings as the library's components read them (ui-settings.ts), made again when they change. */
   private settings: SettingsManager;
@@ -310,7 +312,15 @@ export class App {
     this.cwd = options.cwd;
     this.onQuit = options.onQuit;
     const terminal = options.terminal ?? new ProcessTerminal();
-    this.tui = new TuiAltScreen(terminal, true, undefined, { mouse: true });
+    this.tui = new WindowTui(terminal, true, undefined, { mouse: true });
+    // a press anywhere but on the separator's name field closes it, its name as it was
+    this.tui.onPress = (event) => {
+      if (this.screen?.naming !== undefined && !this.strip.onNameField(event.screenX, event.screenY)) {
+        this.workbench.closeSeparatorName();
+      } else {
+        // no name typed, or the press is its field's own
+      }
+    };
     // when the window is idle: for tests, never for time (idle.ts)
     this.idle = new IdleWatch(this.tui, terminal, this.workbench, process.env[IDLE_MARKS_ENV] === "1" && options.terminal === undefined ? { input: process.stdin } : undefined);
     // a tab's scroll being put back (its entry drawn, older ones loading) is the window's own waiting
@@ -339,6 +349,9 @@ export class App {
     this.strip = new SideStrip(theme, () => this.tui.terminal.rows, {
       open: (row) => void this.openStripRow(row).catch(failed),
       close: (tab) => void this.workbench.closeTab(tab.index).catch(failed),
+      name: (id) => this.workbench.openSeparatorName(id),
+      applyName: (id, text) => this.workbench.nameSeparator(id, text),
+      cancelName: () => this.workbench.closeSeparatorName(),
     });
     this.diagrams = new Diagrams({
       channel: options.diagrams ?? openDiagramWorker(),
@@ -637,6 +650,7 @@ export class App {
       hub: screen.hub,
       tabs: screen.tabs,
       sessions: screen.sessions,
+      naming: screen.naming,
       active: screen.active,
       newSession: screen.newSession !== undefined,
       items: screen.items,
@@ -659,9 +673,30 @@ export class App {
     this.drawEditorZone(screen.zones.editor);
     this.extensionStatus.lines = screen.zones.extensionStatus !== undefined ? [theme.fg("dim", ` ${screen.zones.extensionStatus}`)] : [];
     this.drawOverlays(screen);
+    this.followNaming();
     this.updateProgramStatus(screen);
     this.tui.requestRender();
     this.drawAhead();
+  }
+
+  /**
+   * The keyboard follows the separator's name field: it takes it when it opens, and gives it back to
+   * what had it when it closes (unless something else took it meanwhile: a dialog that hid it).
+   */
+  private followNaming(): void {
+    const field = this.strip.nameField();
+    const shown = this.naming;
+    if (field === shown?.field) {
+      // the same field, or none still
+    } else if (field !== undefined) {
+      this.naming = { field, before: shown?.before ?? this.tui.getFocusedComponent() };
+      this.tui.setFocus(field);
+    } else if (shown !== undefined && this.tui.getFocusedComponent() === shown.field) {
+      this.naming = undefined;
+      this.tui.setFocus(shown.before ?? this.editor);
+    } else {
+      this.naming = undefined; // something else has the keyboard already
+    }
   }
 
   /** The background's drawing: transcripts' blocks not drawn yet, a slice between frames until none is left. */
@@ -1231,6 +1266,7 @@ export class App {
     const mode = modeOf({
       input: this.screen?.input ?? "editor",
       panel: this.overlayHandles.has("panel"),
+      naming: this.screen?.naming !== undefined,
       terminal: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "shell",
       prompt: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "prompt",
       completing: this.editor.isShowingAutocomplete(),
@@ -1297,6 +1333,7 @@ export class App {
   }
 
   private async perform(action: ActionId): Promise<void> {
+    this.workbench.closeSeparatorName(); // an action's key leaves the separator's name as it was
     if (action === "app.quit") {
       this.onQuit();
     } else if (action === "editor.submit") {

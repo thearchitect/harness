@@ -10,6 +10,8 @@ export type RowEvents = {
   onMiddleClick?: () => void;
   /** Reordering: this row's place when it is dragged (none: it is not, only dropped onto), and what to do when another row is dropped on it. */
   drag?: { index?: number; onDrop: (from: number) => void };
+  /** The primary button pressed on the row (no release waited for), the focus left where it is (a field the press opens keeps it). */
+  onPress?: () => void;
 };
 
 const DRAG_TYPE = "application/x-harness-row";
@@ -366,7 +368,7 @@ export function focusMessage(): void {
 }
 
 export function useRowEvents(ref: RefObject<unknown>, events: RowEvents): void {
-  const { title, onContextMenu, onMiddleClick, drag } = events;
+  const { title, onContextMenu, onMiddleClick, drag, onPress } = events;
   useEffect(() => {
     const node = ref.current as HTMLElement | null;
     if (node === null || typeof node.addEventListener !== "function") {
@@ -393,6 +395,14 @@ export function useRowEvents(ref: RefObject<unknown>, events: RowEvents): void {
           // another button
         }
       };
+      const mousedown = (event: MouseEvent): void => {
+        if (event.button === 0 && onPress !== undefined) {
+          event.preventDefault(); // the browser's own move of the focus would take it from the field opening
+          onPress();
+        } else {
+          // another button, or nothing to do on a press
+        }
+      };
       const dragstart = (event: DragEvent): void => {
         event.dataTransfer?.setData(DRAG_TYPE, String(drag?.index ?? -1));
       };
@@ -415,16 +425,18 @@ export function useRowEvents(ref: RefObject<unknown>, events: RowEvents): void {
       node.draggable = drag?.index !== undefined;
       node.addEventListener("contextmenu", contextmenu);
       node.addEventListener("auxclick", auxclick);
+      node.addEventListener("mousedown", mousedown);
       node.addEventListener("dragstart", dragstart);
       node.addEventListener("dragover", dragover);
       node.addEventListener("drop", drop);
       return () => {
         node.removeEventListener("contextmenu", contextmenu);
         node.removeEventListener("auxclick", auxclick);
+        node.removeEventListener("mousedown", mousedown);
         node.removeEventListener("dragstart", dragstart);
         node.removeEventListener("dragover", dragover);
         node.removeEventListener("drop", drop);
       };
     }
-  }, [ref, title, onContextMenu, onMiddleClick, drag?.index, drag?.onDrop]);
+  }, [ref, title, onContextMenu, onMiddleClick, drag?.index, drag?.onDrop, onPress]);
 }

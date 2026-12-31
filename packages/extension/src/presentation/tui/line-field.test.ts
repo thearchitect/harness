@@ -40,6 +40,27 @@ test("keys move the cursor; typing goes where it stands; changes are reported, m
   assert.match(shown(field, 20), /^<abXcd\|>/);
 });
 
+test("a widest width: a character past it is not typed, a paste past it is refused whole, the cursor where it was", () => {
+  const field = new LineField({ maxWidth: () => 5 });
+  const changes: string[] = [];
+  field.onChange = (value) => changes.push(value);
+  field.focused = true;
+  for (const key of "abcdef") field.handleInput(key);
+  assert.equal(field.value, "abcde");
+  assert.equal(changes.at(-1), "abcde");
+  const count = changes.length;
+  field.handleInput("\x1b[D"); // ←
+  field.handleInput("X");
+  assert.equal(field.value, "abcde", "not typed in the middle either");
+  assert.equal(changes.length, count, "no change told");
+  field.handleInput("\x7f"); // Backspace
+  assert.equal(field.value, "abce");
+  field.handleInput("\x1b[200~xyz\x1b[201~");
+  assert.equal(field.value, "abce", "a paste too wide: refused whole");
+  field.handleInput("Y");
+  assert.equal(field.value, "abcYe", "the cursor stayed where it was");
+});
+
 test("at the right edge the text does not jump: a column stays for the cursor", () => {
   const field = new LineField();
   field.focused = true;

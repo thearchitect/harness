@@ -163,7 +163,7 @@ test("an open completion keeps its keys in the chat: Esc closes it, PgUp pages i
 });
 
 test("modes: one at a time, captors first", () => {
-  const base = { input: "editor" as const, panel: false, terminal: false, prompt: false, completing: false };
+  const base = { input: "editor" as const, panel: false, naming: false, terminal: false, prompt: false, completing: false };
   assert.deepEqual(modeOf(base), { kind: "chat", completing: false });
   assert.deepEqual(modeOf({ ...base, input: "picker" }), { kind: "dialog" });
   assert.deepEqual(modeOf({ ...base, input: "newSession" }), { kind: "dialog" });
@@ -174,6 +174,14 @@ test("modes: one at a time, captors first", () => {
   assert.deepEqual(modeOf({ ...base, input: "component" }), { kind: "capture", owner: "component" });
   assert.deepEqual(modeOf({ ...base, panel: true, terminal: true }), { kind: "capture", owner: "terminal" });
   assert.deepEqual(modeOf({ ...base, prompt: true }), { kind: "capture", owner: "prompt" });
+  // a separator's name typed in the lane: its field's keys, global actions still act
+  assert.deepEqual(modeOf({ ...base, naming: true }), { kind: "dialog" });
+  assert.deepEqual(modeOf({ ...base, naming: true, input: "task" }), { kind: "dialog" });
+  assert.deepEqual(modeOf({ ...base, naming: true, panel: true }), { kind: "panel" });
+  assert.deepEqual(DEFAULT_KEYMAP.route(modeOf({ ...base, naming: true }), "a"), { kind: "owner" });
+  assert.deepEqual(DEFAULT_KEYMAP.route(modeOf({ ...base, naming: true }), "enter"), { kind: "owner" });
+  assert.deepEqual(DEFAULT_KEYMAP.route(modeOf({ ...base, naming: true }), "escape"), { kind: "owner" });
+  assert.deepEqual(DEFAULT_KEYMAP.route(modeOf({ ...base, naming: true }), "ctrl+n"), { kind: "action", action: "tabs.new" });
 });
 
 type Mods = Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }>;

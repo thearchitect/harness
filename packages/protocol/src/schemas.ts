@@ -167,7 +167,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   ),
   workspace_get: Obj(
     {},
-    "The user's workspace on this hub: its entries in order — tabs (kind session: session, file, directory, seen, draft) and the separators between their blocks (kind separator: id) —, its revision, and the sessions whose draft is open in a prompt editor. → { revision, entries, editing }",
+    "The user's workspace on this hub: its entries in order — tabs (kind session: session, file, directory, seen, draft) and the separators between their blocks (kind separator: id, name: a named one is kept) —, its revision, and the sessions whose draft is open in a prompt editor. → { revision, entries, editing }",
   ),
   workspace_change: Obj(
     {
@@ -178,11 +178,12 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
           Type.Object({ kind: Type.Literal("replace"), sessionId: Str(), tab: TAB_REF }),
           Type.Object({ kind: Type.Literal("move"), sessionId: Str(), after: Type.Union([Str(), Type.Null()]) }),
           Type.Object({ kind: Type.Literal("separate"), id: Str(), before: Str() }),
+          Type.Object({ kind: Type.Literal("name"), id: Str(), name: Opt(Str()) }),
           Type.Object({ kind: Type.Literal("seen"), sessionId: Str(), seen: Type.Number() }),
         ]),
         {
           description:
-            "The changes in order (workspace-changes.ts): open (after an entry's id, null first, absent the end of the first block), close, replace, move (after an entry's id: after a separator, first in its block), separate (a new separator of this id before a session: a new block from it), seen (the larger wins); after each, a separator at the start or the end goes, and of two in a row the upper stays",
+            "The changes in order (workspace-changes.ts): open (after an entry's id, null first, absent the end of the first block), close, replace, move (after an entry's id: after a separator, first in its block), separate (a new separator of this id before a session: a new block from it), name (a separator's name, its whitespace one space, trimmed; empty or absent clears it), seen (the larger wins); after each, a named separator stays, and an unnamed one at the start or the end, after another (the upper stays) or next to a named one goes",
         },
       ),
     },

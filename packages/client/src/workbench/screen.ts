@@ -91,6 +91,8 @@ export type WindowData = {
   readonly restoredHub: string | undefined;
   /** The window's own sessions, not among their hubs' tabs yet. */
   readonly own: readonly TabRecord[];
+  /** The separator whose name the operator is typing (a click opened its field): its hub and id. */
+  readonly naming: { readonly hub: string; readonly id: string } | undefined;
   /** What each tab left, by `hub/sessionId`. */
   readonly views: ReadonlyMap<string, TabView>;
   /** The tabs whose agent is starting, by `hub/sessionId`. */
@@ -144,13 +146,13 @@ function viewOf(w: WindowData, tab: TabKey): TabView {
  * between their blocks — with the window's own sessions (`own`: not among the hub's yet) at the end
  * of the first block, where a new session is.
  */
-export type Placed = { kind: "tab"; record: TabRecord; own: boolean } | { kind: "separator"; id: string };
+export type Placed = { kind: "tab"; record: TabRecord; own: boolean } | { kind: "separator"; id: string; name?: string };
 
 export function placedOf(client: Pick<ClientData, "workspaces">, hub: string, own: readonly TabRecord[]): Placed[] {
   const entries = client.workspaces.get(hub)?.entries ?? [];
   const shared = entries.map((entry): Placed => {
     if (entry.kind === "separator") {
-      return { kind: "separator", id: entry.id };
+      return { kind: "separator", id: entry.id, ...(entry.name !== undefined ? { name: entry.name } : {}) };
     } else {
       const record: TabRecord = { hub, sessionId: entry.sessionId, sessionFile: entry.sessionFile, cwd: entry.cwd, ...(entry.seen !== undefined ? { seen: entry.seen } : {}) };
       return { kind: "tab", record, own: false };
@@ -670,6 +672,27 @@ function inputOf(w: WindowData, main: MainZone, editor: EditorZone, componentOve
   }
 }
 
+/**
+ * The separator whose name field is shown: the one being named, while it is among the chosen hub's
+ * rows and nothing that asks takes the keyboard (a dialog, a list, the panel, the terminal: the field
+ * comes back with the name it has when they close). Over the chat, a task's output or a folder's
+ * choice, it is shown.
+ */
+const NAMING_OVER = new Set<Screen["input"]>(["editor", "task", "subagent", "newSession"]);
+
+function namingOf(w: WindowData, hub: string | undefined, sessions: readonly SessionRow[], input: Screen["input"], width: number): string | undefined {
+  const naming = w.naming;
+  if (naming === undefined || naming.hub !== hub) {
+    return undefined;
+  } else if (width < LEFT_STRIP_MIN && !w.overlays.includes("tabs")) {
+    return undefined; // the lane is not shown
+  } else if (!NAMING_OVER.has(input) || w.overlays.includes("panel") || w.terminal !== undefined) {
+    return undefined; // something else has the keyboard now
+  } else {
+    return sessions.some((row) => row.kind === "separator" && row.id === naming.id) ? naming.id : undefined;
+  }
+}
+
 /** Everything a UI draws, for a screen `width` columns wide and the mode the field's text asks for. */
 export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }): Screen {
   const { client, shown } = w;
@@ -692,12 +715,15 @@ export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }
   const queue = bare ? undefined : agent?.session?.queue;
   const statuses = Object.values(agent?.status ?? {});
   const footerHub = tab?.hub ?? choice?.hub ?? "";
+  const sessions = sessionRowsOf(client, w.own, hubTabs, hub);
+  const input = inputOf(w, main, editorZone, componentOverlay !== undefined);
   return {
     strips: { left: width >= LEFT_STRIP_MIN },
     hubs: hubRowsOf(client, w.holdsHome),
     hub,
     tabs: hubTabs,
-    sessions: sessionRowsOf(client, w.own, hubTabs, hub),
+    sessions,
+    naming: namingOf(w, hub, sessions, input, width),
     active: tab !== undefined ? hubTabs.indexOf(tab) : -1,
     newSession: choice?.hub,
     tab,
@@ -721,7 +747,7 @@ export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }
       componentOverlay,
     },
     image: w.image,
-    input: inputOf(w, main, editorZone, componentOverlay !== undefined),
+    input,
     toolsExpanded: view?.expanded ?? false,
     view,
     prefill: w.prefill,

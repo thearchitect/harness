@@ -27,7 +27,7 @@ import { until } from "../wait.ts";
 import { watched } from "../watchdog.ts";
 
 /** The strips are only drawn here. */
-const STRIP_INERT: StripActions = { open: () => undefined, close: () => undefined };
+const STRIP_INERT: StripActions = { open: () => undefined, close: () => undefined, name: () => undefined, applyName: () => undefined, cancelName: () => undefined };
 
 type Exhibit = { name: string; width: number; component(tui: TUI): Component };
 
@@ -69,7 +69,7 @@ export function exhibits(): Exhibit[] {
       width: 18,
       component: () => {
         const strip = new SideStrip(theme, () => 24, STRIP_INERT);
-        strip.content = { hubs: HUBS, hub: "laptop", tabs: TABS, sessions: SESSION_ROWS, active: 1, newSession: false, items: ITEMS, selected: "t2" };
+        strip.content = { hubs: HUBS, hub: "laptop", tabs: TABS, sessions: SESSION_ROWS, active: 1, naming: undefined, newSession: false, items: ITEMS, selected: "t2" };
         return strip;
       },
     },
@@ -78,7 +78,7 @@ export function exhibits(): Exhibit[] {
       width: 18,
       component: () => {
         const strip = new SideStrip(theme, () => 12, STRIP_INERT);
-        strip.content = { hubs: [{ name: "default", label: "inprocess", glyph: "" }], hub: "default", tabs: [], sessions: [{ kind: "new" }], active: -1, newSession: true, items: [], selected: "session" };
+        strip.content = { hubs: [{ name: "default", label: "inprocess", glyph: "" }], hub: "default", tabs: [], sessions: [{ kind: "new" }], active: -1, naming: undefined, newSession: true, items: [], selected: "session" };
         return strip;
       },
     },

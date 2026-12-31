@@ -15,7 +15,7 @@ import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { BrowserItem, BundleNews, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import { pastesAsFile } from "../input/paste.ts";
-import { applyTabChanges, firstBlockEnd, tabsOfEntries, type TabChange, type TabRef } from "#protocol/workspace-changes.ts";
+import { applyTabChanges, firstBlockEnd, separatorName, tabsOfEntries, type TabChange, type TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
 import { CURRENT_SETS, type HarnessState, type RunMode } from "#protocol/state.ts";
@@ -290,6 +290,8 @@ export type Screen = {
   tabs: Tab[];
   /** The strip's rows of the chosen hub's sessions: its tabs, and the separators between their blocks (never selected). */
   sessions: SessionRow[];
+  /** The separator among `sessions` whose name is being typed (its field in its line; a click opened it), by its id. */
+  naming: string | undefined;
   active: number;
   /** A new session being placed on this node: its row in the sessions block. */
   newSession: string | undefined;
@@ -449,9 +451,9 @@ export type TabKey = { hub: string; sessionId: string };
 
 /**
  * A row of a hub's sessions in the strip: a tab, a separator between two blocks (a row nothing
- * selects), or `+ new` at the end of the first block, where a new session goes.
+ * selects; its name, if it has one), or `+ new` at the end of the first block, where a new session goes.
  */
-export type SessionRow = { kind: "tab"; tab: Tab } | { kind: "separator"; id: string } | { kind: "new" };
+export type SessionRow = { kind: "tab"; tab: Tab } | { kind: "separator"; id: string; name?: string } | { kind: "new" };
 
 /**
  * Where a tab is dropped in the strip: onto a session (its place), onto a separator (first in the
@@ -528,6 +530,8 @@ export class Workbench {
    * once they differ they join their hub's workspace (writeDraft, joinTalked).
    */
   private drafts: TabRecord[] = [];
+  /** The separator whose name the operator is typing: one at a time, the window's alone. */
+  private naming: { hub: string; id: string } | undefined;
   private readonly holdsHome: () => boolean;
   private readonly addHub: WorkbenchOptions["addHub"];
   private readonly copyText: (text: string) => void;
@@ -846,6 +850,7 @@ export class Workbench {
       shown: this.shown,
       restoredHub: this.restoredHub,
       own: this.drafts,
+      naming: this.naming,
       views: this.views,
       starting: this.starting,
       tasksSeen: this.tasksSeen,
@@ -2779,6 +2784,7 @@ export class Workbench {
    * says it has it (an unknown `/name` would reach the model as text).
    */
   async runCommand(name: string, quit: () => void): Promise<void> {
+    this.closeSeparatorName(); // a command's key leaves the separator's name as it was
     if (CLIENT_COMMANDS.some((command) => command.name === name.split(" ")[0])) {
       await this.clientCommand(`/${name}`, quit);
     } else {
@@ -2914,6 +2920,7 @@ export class Workbench {
   /* ----- actions (input/actions.ts): every UI acts through these ----- */
 
   async act(action: ActionId): Promise<void> {
+    this.closeSeparatorName(); // an action's key leaves the separator's name as it was
     const tab = this.activeTab();
     this.client.log.info("action", { action, ...(tab !== undefined ? { hub: tab.hub, session: tab.sessionId } : {}) });
     const api = tab !== undefined ? this.client.connections.get(tab.hub) : undefined;
@@ -4102,6 +4109,53 @@ export class Workbench {
       } else {
         // a session's agent keeps running on its hub; a draft without one has nothing to stop
       }
+    }
+  }
+
+  /**
+   * A click on a separator of the chosen hub's sessions: its name's field opens in its line (one at a
+   * time: another one's closes, as it was). No key opens it.
+   */
+  openSeparatorName(id: string): void {
+    const hub = this.hub();
+    if (hub === undefined) {
+      return; // no hub, no separators
+    } else if (this.naming?.hub === hub && this.naming.id === id) {
+      // open already
+    } else {
+      this.naming = { hub, id };
+      this.client.changed();
+    }
+  }
+
+  /** The separator's field closes, its name as it was (Esc, a click elsewhere, a key of an action). */
+  closeSeparatorName(): void {
+    if (this.naming === undefined) {
+      // nothing open
+    } else {
+      this.naming = undefined;
+      this.client.changed();
+    }
+  }
+
+  /**
+   * Enter in the separator's field: its name is `text` (whitespace one space, trimmed); empty, the
+   * name is cleared, and the separator may go where an unnamed one would. The field closes; the same
+   * name sends nothing.
+   */
+  nameSeparator(id: string, text: string): void {
+    const naming = this.naming;
+    const name = separatorName(text);
+    const separator = naming !== undefined ? this.client.workspaces.get(naming.hub)?.entries.find((entry) => entry.kind === "separator" && entry.id === id) : undefined;
+    this.closeSeparatorName();
+    if (naming === undefined || naming.id !== id || separator === undefined || separator.kind !== "separator") {
+      return; // no field of this separator open, or the separator gone meanwhile
+    } else if ((separator.name ?? "") === name) {
+      // named so already: nothing to send
+    } else {
+      this.client.log.info("separator_named", { hub: naming.hub, separator: id, named: name !== "" });
+      this.client.changeTabs(naming.hub, name !== "" ? { kind: "name", id, name } : { kind: "name", id });
+      this.client.changed();
     }
   }
 

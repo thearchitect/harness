@@ -11,7 +11,7 @@ import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { WorkspaceData } from "#protocol/hub.ts";
+import type { WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import { Attachments } from "./attachments.ts";
 import { Workspace } from "./workspace.ts";
@@ -62,6 +62,22 @@ test("a session joins at the end of the first block; a change that opens one tel
   );
   workspace.change([{ kind: "move", sessionId: "c", after: "x1" }]);
   assert.deepEqual(joins, [["a", "b"], ["c"]]);
+});
+
+test("a separator's name is kept: its block emptied, the hub started again; its name cleared, it goes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ws-"));
+  const workspace = new Workspace(dir, untold);
+  const ref = (id: string) => ({ sessionId: id, sessionFile: join(dir, `${id}.jsonl`), cwd: "/p" });
+  const shape = (entries: readonly WorkspaceEntry[]): string => entries.map((entry) => (entry.kind === "session" ? entry.sessionId : `|${entry.name ?? ""}`)).join(" ");
+  workspace.change([{ kind: "open", tab: ref("a") }, { kind: "open", tab: ref("b") }, { kind: "separate", id: "x1", before: "b" }]);
+  workspace.change([{ kind: "name", id: "x1", name: "later" }, { kind: "close", sessionId: "b" }]);
+  assert.equal(shape(workspace.read().entries), "a |later");
+  const revision = workspace.read().revision;
+  assert.equal(workspace.change([{ kind: "name", id: "x1", name: " later " }]).revision, revision, "the same name: nothing written");
+  const again = new Workspace(dir, untold);
+  assert.equal(shape(again.read().entries), "a |later", "read again from its file, as a hub started again");
+  again.change([{ kind: "name", id: "x1" }]);
+  assert.equal(shape(again.read().entries), "a");
 });
 
 test("a draft is written over the text it was made from: another one there is a conflict, never overwritten", () => {

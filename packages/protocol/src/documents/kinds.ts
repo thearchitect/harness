@@ -66,15 +66,16 @@ const WorkspaceTab = Obj({
   draft: Opt(Obj({ text: Str(), at: Num() })),
 });
 
-const WorkspaceSeparator = Obj({ kind: Type.Literal("separator"), id: Str() });
+const WorkspaceSeparator = Obj({ kind: Type.Literal("separator"), id: Str(), name: Opt(Str({ minLength: 1 })) });
 
 /**
  * hub/workspace.json: the open tabs and the separators between their blocks, in order; drafts and
  * what was seen, with its revision. Format 2: entries — tabs and separators — in place of tabs.
+ * Format 3: a separator may carry a name (a named one is kept).
  */
 export const WORKSPACE = defineDocument({
   kind: "workspace",
-  version: 2,
+  version: 3,
   schema: Obj({ revision: Num(), entries: Type.Array(Type.Union([WorkspaceTab, WorkspaceSeparator])) }),
   // the formats before versions: a tab without its session was skipped, a missing revision was 0
   migrations: {
@@ -84,6 +85,8 @@ export const WORKSPACE = defineDocument({
     }),
     // every tab a session's entry, in its order; no separators
     2: ({ tabs, ...rest }) => ({ ...rest, entries: Array.isArray(tabs) ? tabs.map((tab) => ({ kind: "session", ...record(tab) })) : [] }),
+    // no separator had a name
+    3: ADOPT,
   },
   initial: () => ({ revision: 0, entries: [] }),
 });

@@ -96,6 +96,10 @@ function Tabs({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbe
     <TabsStrip
       rows={screen.sessions}
       active={screen.active}
+      naming={screen.naming}
+      onName={(id) => workbench.openSeparatorName(id)}
+      onApplyName={(id, text) => workbench.nameSeparator(id, text)}
+      onCancelName={() => workbench.closeSeparatorName()}
       placing={screen.newSession !== undefined}
       onGoto={(index) => void workbench.gotoTab(at(index))}
       onNew={() => void workbench.act("tabs.new")}
@@ -137,7 +141,8 @@ function MenuView({ menu, onClose }: { menu: Menu; onClose: () => void }) {
 
 /**
  * The sessions block: one row per open session of the chosen hub, the glyph first, their blocks
- * divided by separators (a rule in the border's color that nothing selects); `+ new` at the end of
+ * divided by separators (a rule in the border's color that nothing selects, a named one's name in it;
+ * a press opens its name's field in its line); `+ new` at the end of
  * the first block, where a new session goes; under the rows, the empty space down to the block's
  * bottom (a session dropped there makes a block of its own at the end). Indexes are the sessions'
  * among the tabs (the rows' tabs in order).
@@ -145,6 +150,10 @@ function MenuView({ menu, onClose }: { menu: Menu; onClose: () => void }) {
 export function TabsStrip({
   rows,
   active,
+  naming,
+  onName,
+  onApplyName,
+  onCancelName,
   placing = false,
   onGoto,
   onNew,
@@ -154,6 +163,14 @@ export function TabsStrip({
 }: {
   rows: SessionRow[];
   active: number;
+  /** The separator whose name is being typed (Screen.naming). */
+  naming?: string | undefined;
+  /** A press on a separator: its name's field opens. */
+  onName?: (id: string) => void;
+  /** Enter in the name's field. */
+  onApplyName?: (id: string, text: string) => void;
+  /** Esc in the name's field, or the focus gone from it. */
+  onCancelName?: () => void;
   /** A new session is being placed: its row stands for it. */
   placing?: boolean;
   onGoto: (index: number) => void;
@@ -171,7 +188,17 @@ export function TabsStrip({
       {rows.map((row) => {
         switch (row.kind) {
           case "separator":
-            return <SeparatorRow key={`separator/${row.id}`} {...(onDrop !== undefined ? { onDrop: (from: number) => onDrop(from, row) } : {})} />;
+            return (
+              <SeparatorRow
+                key={`separator/${row.id}`}
+                name={row.name}
+                naming={naming === row.id}
+                {...(onName !== undefined ? { onName: () => onName(row.id) } : {})}
+                {...(onApplyName !== undefined ? { onApply: (text: string) => onApplyName(row.id, text) } : {})}
+                {...(onCancelName !== undefined ? { onCancel: onCancelName } : {})}
+                {...(onDrop !== undefined ? { onDrop: (from: number) => onDrop(from, row) } : {})}
+              />
+            );
           case "new":
             return (
               <ListRow key="new" label="New session" selected={placing} onPress={onNew} {...(onDrop !== undefined ? { events: { drag: { onDrop: (from: number) => onDrop(from, { kind: "new" }) } } } : {})}>
@@ -226,16 +253,89 @@ function BelowRows({ onDrop }: { onDrop?: (from: number) => void }) {
   return <View ref={ref} accessibilityRole="none" accessibilityLabel="below the sessions" style={{ flexGrow: 1, minHeight: 22 }} />;
 }
 
-/** A separator between two blocks of sessions: a rule in the border's color, a row's height; nothing selects it, a session dropped onto it goes first in the block below. */
-function SeparatorRow({ onDrop }: { onDrop?: (from: number) => void }) {
+/**
+ * A separator between two blocks of sessions: a rule in the border's color, a row's height; nothing
+ * selects it, a session dropped onto it goes first in the block below. A named one has its name in
+ * the rule from its second cell, `─name───`, in muted, cut with `…`. A press opens its name's field
+ * there (at most the lane's cells less two): Enter names it, Esc or the focus gone elsewhere leaves
+ * it as it was.
+ */
+function SeparatorRow({
+  name,
+  naming,
+  onName,
+  onApply,
+  onCancel,
+  onDrop,
+}: {
+  name: string | undefined;
+  naming: boolean;
+  onName?: () => void;
+  onApply?: (text: string) => void;
+  onCancel?: () => void;
+  onDrop?: (from: number) => void;
+}) {
   const theme = useTheme();
   const ref = useRef<ComponentRef<typeof View>>(null);
-  useRowEvents(ref, onDrop !== undefined ? { drag: { onDrop } } : {});
-  return (
-    <View ref={ref} accessibilityRole="none" accessibilityLabel="separator" style={{ minHeight: 22, justifyContent: "center", paddingHorizontal: 6 }}>
-      <View style={{ height: 1, backgroundColor: theme.colors.border }} />
+  const cell = charWidth(theme.chrome);
+  const [cells, setCells] = useState(0);
+  // a press opens the field; while it is open, a press in it is its own (its cursor)
+  const press = onName !== undefined && !naming ? { onPress: onName } : {};
+  useRowEvents(ref, { ...press, ...(onDrop !== undefined ? { drag: { onDrop } } : {}) });
+  const rule = (style: object) => <View style={[{ height: 1, backgroundColor: theme.colors.border }, style]} />;
+  const left = rule({ width: cell });
+  const rest = rule({ flex: 1, minWidth: cell });
+  const ended = (): void => {
+    focusMessage();
+  };
+  const line = naming ? (
+    <>
+      {left}
+      {/* to the lane's end, as the TUI's: the name's cells, then the cursor's */}
+      <View style={{ width: Math.max(1, cells - 1) * cell }}>
+        <LineField
+          label="separator name"
+          value={name ?? ""}
+          autoFocus
+          appliesOnEnter
+          maxChars={Math.max(1, cells - 2)}
+          onChange={() => undefined}
+          onSubmit={(text) => {
+            onApply?.(text);
+            ended();
+          }}
+          onEscape={() => {
+            onCancel?.();
+            ended();
+          }}
+          onBlur={() => onCancel?.()}
+        />
+      </View>
+    </>
+  ) : name !== undefined ? (
+    <>
+      {left}
+      <T color="muted" lines={1} style={{ flexShrink: 1, maxWidth: Math.max(1, cells - 2) * cell }}>
+        {name}
+      </T>
+      {rest}
+    </>
+  ) : (
+    rule({ flex: 1 })
+  );
+  const row = (
+    <View
+      ref={ref}
+      accessibilityRole="none"
+      accessibilityLabel={name !== undefined ? `separator ${name}` : "separator"}
+      onLayout={(event) => setCells(Math.floor((event.nativeEvent.layout.width - 12) / cell))}
+      style={{ minHeight: 22, flexDirection: "row", alignItems: "center", paddingHorizontal: 6 }}
+    >
+      {line}
     </View>
   );
+  // a phone has no mouse's press: the touch's start opens it
+  return Platform.OS !== "web" && onName !== undefined && !naming ? <Pressable onPressIn={onName}>{row}</Pressable> : row;
 }
 
 function Items({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbench; onMenu: (menu: Menu) => void }) {

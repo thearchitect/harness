@@ -137,16 +137,16 @@ describe("the colors of the strip's items", () => {
   });
 });
 
-/** A hub's entries by names: a session by its id, `|` a separator (`s1`, `s2`, … in order). */
+/** A hub's entries by names: a session by its id, `|` a separator (`s1`, `s2`, … in order), `|name` a named one. */
 function entriesOf(spec: string): WorkspaceEntry[] {
   let separators = 0;
   return spec
     .split(" ")
     .filter((name) => name !== "")
     .map((name): WorkspaceEntry => {
-      if (name === "|") {
+      if (name.startsWith("|")) {
         separators += 1;
-        return { kind: "separator", id: `s${separators}` };
+        return name === "|" ? { kind: "separator", id: `s${separators}` } : { kind: "separator", id: `s${separators}`, name: name.slice(1) };
       } else {
         return { kind: "session", sessionId: name, sessionFile: `/${name}.jsonl`, cwd: "/" };
       }
@@ -174,7 +174,7 @@ function rowNames(rows: readonly (SessionRow | Placed)[]): string {
         case "tab":
           return "tab" in row ? row.tab.sessionId : row.record.sessionId;
         case "separator":
-          return "|";
+          return `|${row.name ?? ""}`;
         case "new":
           return "+";
         default:
@@ -192,6 +192,12 @@ describe("`+ new` in the strip's sessions", () => {
     assert.equal(rowNames(sessionRowsOf(clientOf("a b | c | d"), [], tabs, "hub")), "a b + | c | d");
     assert.equal(rowNames(sessionRowsOf(clientOf(""), [], tabs, "hub")), "+");
     assert.equal(rowNames(sessionRowsOf(clientOf("a"), [], tabs, undefined)), "+");
+  });
+
+  test("a named separator's row has its name; first in the list, `+ new` and the window's own sessions above it, the first block empty", () => {
+    assert.equal(rowNames(sessionRowsOf(clientOf("a |later"), [], tabs, "hub")), "a + |later");
+    assert.equal(rowNames(sessionRowsOf(clientOf("|top a | c"), [recordOf("own")], tabs, "hub")), "own + |top a | c");
+    assert.equal(rowNames(placedOf(clientOf("a |later b"), "hub", [])), "a |later b");
   });
 
   test("the window's own sessions, placed at the end of the first block, come before it", () => {

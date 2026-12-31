@@ -190,6 +190,13 @@ export class ProductTui {
     return { applicationCursor: false, kitty: this.options.kitty === true };
   }
 
+  /** A click of the left button on a cell (zero-based), as the terminal reports it: its press, then its release. */
+  async click(column: number, row: number): Promise<void> {
+    this.input(`\x1b[<0;${column + 1};${row + 1}M`);
+    this.input(`\x1b[<0;${column + 1};${row + 1}m`);
+    await this.settle();
+  }
+
   /** Text as typed. */
   async type(text: string): Promise<void> {
     this.input(text);

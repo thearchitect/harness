@@ -1,7 +1,8 @@
 // The strip on the left of the workbench, in three blocks under one another, divided by rules and
 // with no titles: the hubs (as tall as their rows, `+ add` last), the chosen hub's sessions (two
 // thirds of the rest, `+ new` at the end of the first block, where a new session goes; their blocks
-// divided by a separator, a `─` row in the border's color that nothing selects) and the active session's items (a third: `agent`, the session's own, first, then
+// divided by a separator, a `─` row in the border's color that nothing selects, a named one's name
+// in it from its second cell, `─name───`, in muted) and the active session's items (a third: `agent`, the session's own, first, then
 // its tasks and subagents). One glyph, then the name; the active row on the selection background;
 // a session's mode in its name's color (a subagent's its own; a command's the text's).
 //
@@ -9,6 +10,8 @@
 // session's items, hubs: input/actions.ts). A click opens a row, the middle button closes a tab, the
 // pointer over a row lights it up; a separator takes neither, and scrolls with its block. The wheel scrolls the block under the pointer (never the
 // transcript); the block keeps its place until another row is marked, then shows the marked one again.
+// A press on a separator opens its name's field in its line (the one thing a click alone does: no key
+// reaches a separator), from its second cell, the name at most the lane's width less two cells.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
@@ -20,6 +23,7 @@ import {
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
 import { cut } from "#extension/presentation/tui/cut.ts";
+import { LineField } from "#extension/presentation/tui/line-field.ts";
 import type { Item, HubRow, SessionRow, Tab } from "#client/workbench/workbench.ts";
 import { modeColor } from "#extension/presentation/modes.ts";
 
@@ -53,7 +57,7 @@ export type StripRow =
   | { kind: "hub"; hub: HubRow }
   | { kind: "add" }
   | { kind: "tab"; tab: Tab }
-  | { kind: "separator"; id: string }
+  | { kind: "separator"; id: string; name?: string }
   | { kind: "new" }
   | { kind: "item"; item: Item };
 
@@ -62,6 +66,12 @@ export type StripActions = {
   open(row: StripRow): void;
   /** The middle button on a session's row: its tab closes. */
   close(tab: Tab): void;
+  /** A press on a separator: its name's field opens. */
+  name(id: string): void;
+  /** Enter in the name's field: the separator is named so (empty: its name cleared). */
+  applyName(id: string, text: string): void;
+  /** Esc in the name's field: it closes, the name as it was. */
+  cancelName(): void;
 };
 
 /** What the strip shows, from the workbench's screen. */
@@ -73,6 +83,8 @@ export type StripContent = {
   sessions: SessionRow[];
   /** The active tab among `tabs` (-1: none, a new session is being placed). */
   active: number;
+  /** The separator whose name is being typed, by its id (Screen.naming). */
+  naming: string | undefined;
   newSession: boolean;
   items: Item[];
   selected: string;
@@ -83,7 +95,7 @@ type Block = "hubs" | "sessions" | "items";
 /** A block's window: its first row shown and the farthest one it may be, and what was marked then. */
 type Shown = { top: number; max: number; marked: string | undefined };
 
-const EMPTY: StripContent = { hubs: [], hub: undefined, tabs: [], sessions: [{ kind: "new" }], active: -1, newSession: false, items: [], selected: "session" };
+const EMPTY: StripContent = { hubs: [], hub: undefined, tabs: [], sessions: [{ kind: "new" }], active: -1, naming: undefined, newSession: false, items: [], selected: "session" };
 
 /** A row's identity, kept across refreshes (the pointer's and the wheel's). */
 function rowKey(row: StripRow): string {
@@ -125,6 +137,10 @@ export class SideStrip implements Component {
   private readonly shown = new Map<Block, Shown>();
   /** The blocks the wheel scrolled: their first row, while the same row is marked. */
   private readonly scrolled = new Map<Block, Shown>();
+  /** The field of the separator whose name is typed (`content.naming`): kept while the same one is. */
+  private field: { id: string; input: LineField } | undefined;
+  /** The width last drawn in: the name's field takes at most two cells less. */
+  private drawnWidth = 0;
 
   constructor(theme: () => Theme, height: () => number, actions: StripActions) {
     this.theme = theme;
@@ -164,6 +180,48 @@ export class SideStrip implements Component {
 
   invalidate(): void {}
 
+  /**
+   * The name's field of the separator being named (`content.naming`), with the name it had when it
+   * opened; none while no name is typed. The window gives it the keyboard.
+   */
+  nameField(): LineField | undefined {
+    const naming = this.content.naming;
+    if (naming === undefined) {
+      this.field = undefined;
+      return undefined;
+    } else if (this.field?.id === naming) {
+      return this.field.input; // what is typed stands
+    } else {
+      const separator = this.content.sessions.find((row) => row.kind === "separator" && row.id === naming);
+      const input = new LineField({ maxWidth: () => Math.max(1, this.drawnWidth - 2) });
+      input.value = separator?.kind === "separator" ? (separator.name ?? "") : "";
+      input.onSubmit = (text) => this.actions.applyName(naming, text);
+      input.onEscape = () => this.actions.cancelName();
+      this.field = { id: naming, input };
+      return input;
+    }
+  }
+
+  /** Whether a point of the screen is on the open name field's line (the strip is drawn from the screen's top left). */
+  onNameField(x: number, y: number): boolean {
+    const row = this.lineRows[y];
+    return this.field !== undefined && x < this.drawnWidth && row?.kind === "separator" && row.id === this.field.id;
+  }
+
+  /** A separator's line: the field while its name is typed; its name from the second cell, cut to the width less two; a rule alone. */
+  private separatorLine(row: { id: string; name?: string }, width: number): string {
+    const theme = this.theme();
+    const field = this.field?.id === row.id ? this.field.input : undefined;
+    if (field !== undefined) {
+      return theme.fg("border", "─") + (field.render(Math.max(1, width - 1))[0] ?? "");
+    } else if (row.name === undefined) {
+      return theme.fg("border", "─".repeat(width));
+    } else {
+      const name = cut(row.name, Math.max(1, width - 2));
+      return theme.fg("border", "─") + theme.fg("muted", name) + theme.fg("border", "─".repeat(Math.max(0, width - 1 - visibleWidth(name))));
+    }
+  }
+
   private drawRow(row: StripRow, width: number): string {
     const theme = this.theme();
     let text: string;
@@ -181,7 +239,7 @@ export class SideStrip implements Component {
         text = this.content.newSession ? `${theme.fg("accent", "›")} new session` : theme.fg("dim", "+ new");
         break;
       case "separator":
-        return theme.fg("border", "─".repeat(width)); // never marked, never lit
+        return this.separatorLine(row, width); // never marked, never lit
       case "item": {
         const item = row.item;
         const label = item.mode !== undefined ? modeColor(item.mode, theme.getColorMode(), item.label) : item.label;
@@ -223,6 +281,8 @@ export class SideStrip implements Component {
   render(width: number): string[] {
     const theme = this.theme();
     const blocks = this.blocks();
+    this.drawnWidth = width;
+    this.nameField(); // the field of `content.naming`, made or dropped
     const height = Math.max(6, this.height());
     const hubs = Math.min(blocks.hubs.length, Math.max(1, height - 6));
     const rest = Math.max(2, height - hubs - 2);
@@ -252,6 +312,13 @@ export class SideStrip implements Component {
       const changed = key !== this.hover;
       this.hover = key;
       return changed ? { handled: true, render: true } : { handled: true };
+    } else if (line?.kind === "separator" && (event.type === "press" || event.type === "click")) {
+      if (event.type === "press" && event.button === "left" && this.field?.id !== line.id) {
+        this.actions.name(line.id); // its name's field opens in its line
+      } else {
+        // its field open already (the press is its own), the release, or another button
+      }
+      return { handled: true, render: true };
     } else if (event.type === "click" && row !== undefined && event.button === "left") {
       this.actions.open(row);
       return { handled: true, render: true };

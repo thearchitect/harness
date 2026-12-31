@@ -8,6 +8,8 @@ export type RowEvents = {
   onContextMenu?: (x: number, y: number) => void;
   onMiddleClick?: () => void;
   drag?: { index?: number; onDrop: (from: number) => void };
+  /** The primary button pressed on the row (no release waited for), the focus left where it is. */
+  onPress?: () => void;
 };
 
 /** A phone tells a view's height by its onLayout, after the frame: nothing to read before it. */

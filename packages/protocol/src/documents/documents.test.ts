@@ -88,6 +88,18 @@ test("a workspace of format 1: its tabs become sessions' entries in their order,
   assert.deepEqual(workspace.value, { revision: 9, entries: [{ kind: "session", ...tab }, { kind: "session", sessionId: "b", sessionFile: "/b", cwd: "/" }] });
 });
 
+test("a workspace of format 2: its entries as they were, no separator named; format 3 keeps a separator's name, never an empty one", () => {
+  const entries = [{ kind: "session", sessionId: "a", sessionFile: "/a", cwd: "/" }, { kind: "separator", id: "s1" }, { kind: "session", sessionId: "b", sessionFile: "/b", cwd: "/" }];
+  const workspace = decode(WORKSPACE, { version: 2, revision: 4, entries });
+  assert.ok(workspace.ok);
+  assert.equal(workspace.from, 2);
+  assert.deepEqual(workspace.value, { revision: 4, entries });
+  const named = decode(WORKSPACE, { version: 3, revision: 5, entries: [{ kind: "separator", id: "s1", name: "later" }] });
+  assert.ok(named.ok);
+  assert.deepEqual(named.value.entries, [{ kind: "separator", id: "s1", name: "later" }]);
+  assert.equal(decode(WORKSPACE, { version: 3, revision: 5, entries: [{ kind: "separator", id: "s1", name: "" }] }).ok, false, "an empty name is no name");
+});
+
 test("a newer format is not read; a value of the wrong shape says what and where", () => {
   const newer = decode(WORKSPACE, { version: WORKSPACE.version + 1, revision: 1, entries: [] });
   assert.equal(newer.ok, false);

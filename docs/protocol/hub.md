@@ -48,8 +48,9 @@ The workspace (`workspace_get`, the `workspace` event) is the tabs with their re
 text it was made from (`workspace_draft_set` `base`): another text there is a `conflict`, one in
 a prompt editor `draft_locked`; the client reads the workspace again and gives way to its text
 ([architecture.md](../architecture.md#consistency-between-processes)). The tabs change by what a
-client means (`workspace_change`: open after a session, close, replace, move after a session, seen
-— `protocol/src/workspace-changes.ts`): each is defined on any state of the tabs and idempotent,
+client means (`workspace_change`: open after a session, close, replace, move after a session,
+separate before a session, name a separator, seen — `protocol/src/workspace-changes.ts`; a
+separator given a name is kept, its block emptied or not, until its name is cleared): each is defined on any state of the tabs and idempotent,
 `seen` only grows, so there is no conflict and nothing to retry; a change of nothing writes nothing
 and tells no one. A client sends one such write at a time (what it changes meanwhile goes as the
 next one) and shows its changes over the hub's copy until the answer confirms them.

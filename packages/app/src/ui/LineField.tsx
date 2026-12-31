@@ -8,6 +8,11 @@ import { TextInput } from "react-native";
 import { fontOf, useTheme } from "../theme/theme.tsx";
 import { keepScrollOff } from "./web-events";
 
+/** A text's characters as the operator sees them (graphemes). */
+function characters(text: string): number {
+  return [...new Intl.Segmenter().segment(text)].length;
+}
+
 export function LineField(props: {
   label: string;
   value: string;
@@ -25,6 +30,8 @@ export function LineField(props: {
   onArrow?: (direction: "up" | "down") => void;
   /** Characters kept on either side of the cursor while the text goes on (`ui.scrollOff.horizontal`). */
   scrollOff?: number;
+  /** The most characters the text may have: what would make it longer is not typed (a paste is refused whole). */
+  maxChars?: number;
 }) {
   const theme = useTheme();
   const [draft, setDraft] = useState(props.value);
@@ -65,8 +72,12 @@ export function LineField(props: {
         props.onBlur?.();
       }}
       onChangeText={(text) => {
-        setDraft(text);
-        props.onChange(text);
+        if (props.maxChars !== undefined && characters(text) > props.maxChars && characters(text) > characters(draft)) {
+          setDraft(draft); // longer than the field may be: as it was
+        } else {
+          setDraft(text);
+          props.onChange(text);
+        }
       }}
       onSubmitEditing={() => props.onSubmit?.(draft)}
       onKeyPress={(event) => {

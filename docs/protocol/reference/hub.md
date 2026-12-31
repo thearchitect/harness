@@ -356,7 +356,7 @@ A file the machine's browser sent, put with a session's attachments on this hub.
 
 ### `workspace_get`
 
-The user's workspace on this hub: its entries in order — tabs (kind session: session, file, directory, seen, draft) and the separators between their blocks (kind separator: id) —, its revision, and the sessions whose draft is open in a prompt editor. → { revision, entries, editing }
+The user's workspace on this hub: its entries in order — tabs (kind session: session, file, directory, seen, draft) and the separators between their blocks (kind separator: id, name: a named one is kept) —, its revision, and the sessions whose draft is open in a prompt editor. → { revision, entries, editing }
 
 No fields.
 
@@ -366,7 +366,7 @@ Changes the tabs and their blocks as meant: defined on any state, never a confli
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `changes` | { kind, tab, after } \| { kind, sessionId } \| { kind, sessionId, tab } \| { kind, sessionId, after } \| { kind, id, before } \| { kind, sessionId, seen }[] | yes | The changes in order (workspace-changes.ts): open (after an entry's id, null first, absent the end of the first block), close, replace, move (after an entry's id: after a separator, first in its block), separate (a new separator of this id before a session: a new block from it), seen (the larger wins); after each, a separator at the start or the end goes, and of two in a row the upper stays |
+| `changes` | { kind, tab, after } \| { kind, sessionId } \| { kind, sessionId, tab } \| { kind, sessionId, after } \| { kind, id, before } \| { kind, id, name } \| { kind, sessionId, seen }[] | yes | The changes in order (workspace-changes.ts): open (after an entry's id, null first, absent the end of the first block), close, replace, move (after an entry's id: after a separator, first in its block), separate (a new separator of this id before a session: a new block from it), name (a separator's name, its whitespace one space, trimmed; empty or absent clears it), seen (the larger wins); after each, a named separator stays, and an unnamed one at the start or the end, after another (the upper stays) or next to a named one goes |
 
 ### `workspace_draft_set`
 

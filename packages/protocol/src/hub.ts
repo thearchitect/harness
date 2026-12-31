@@ -358,8 +358,11 @@ export type DeviceInfo = { name: string; created: number; lastSeen?: number; add
 /** A tab of the workspace: its session, what of it was seen (ms), the message being written there. */
 export type WorkspaceTab = { kind: "session"; sessionId: string; sessionFile: string; cwd: string; seen?: number; draft?: { text: string; at: number } };
 
-/** A separator of the workspace's sessions: a block is the sessions between two neighbouring ones. */
-export type WorkspaceSeparator = { kind: "separator"; id: string };
+/**
+ * A separator of the workspace's sessions: a block is the sessions between two neighbouring ones. A
+ * named one (its name never empty) is kept, its block too, emptied or not.
+ */
+export type WorkspaceSeparator = { kind: "separator"; id: string; name?: string };
 
 /** An entry of the workspace's list: a session's tab, or a separator. */
 export type WorkspaceEntry = WorkspaceTab | WorkspaceSeparator;

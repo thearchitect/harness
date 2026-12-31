@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import { prepare, svg } from "#client/diagrams/mermaid.ts";
-import { WebDriver } from "#testkit/drivers/web.ts";
+import { WebDriver, type WebScreen } from "#testkit/drivers/web.ts";
 import { png } from "#testkit/fixtures/png.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -464,6 +464,28 @@ export const scenario = defineScenario({
         await web.waitForScreen((screen) => kinds(screen.sessions) === "tab new separator tab" && screen.tabs[1]?.title === titles[0]);
         const separator = strip.getByLabel("separator");
         await separator.waitFor();
+        // a click on the separator: its name's field in its line; typed and enter: named, for every client
+        const separatorName = (sessions: WebScreen["sessions"]): string | undefined => sessions.flatMap((row) => (row.kind === "separator" ? [row.name ?? ""] : []))[0];
+        await separator.click();
+        await web.waitForScreen((screen) => screen.naming !== undefined);
+        await web.page.keyboard.type("later");
+        await web.page.keyboard.press("Enter");
+        await web.waitForScreen((screen) => screen.naming === undefined && separatorName(screen.sessions) === "later");
+        await until(() => tui.screen().sessions.some((row) => row.kind === "separator" && row.name === "later"), "the TUI has the name");
+        await strip.getByLabel("separator later").waitFor();
+        // esc cancels: the name as it was
+        await separator.click();
+        await web.waitForScreen((screen) => screen.naming !== undefined);
+        await web.page.keyboard.type(" x");
+        await web.page.keyboard.press("Escape");
+        await web.waitForScreen((screen) => screen.naming === undefined);
+        assert.equal(separatorName((await web.screen()).sessions), "later");
+        // its name emptied and applied: cleared, an ordinary separator between two blocks
+        await separator.click();
+        await strip.getByLabel("separator name").fill("");
+        await web.page.keyboard.press("Enter");
+        await web.waitForScreen((screen) => screen.naming === undefined && separatorName(screen.sessions) === "");
+        await until(() => tui.screen().sessions.some((row) => row.kind === "separator" && row.name === undefined), "the TUI has the name cleared");
         await rows.nth(0).dragTo(separator);
         await web.waitForScreen((screen) => kinds(screen.sessions) === "tab tab new" && screen.tabs[1]?.title === titles[0]);
         await until(() => kinds(tui.screen().sessions) === "tab tab new", "the TUI has the block gone");

@@ -2,8 +2,9 @@
 //   chat     a session is open: typing and editing in its field, its own keys (actions.ts CHAT_ACTIONS);
 //            while its completion is open, the completion's keys are the field's (completing)
 //   dialog   something asks in the editor's place (a question, a login, a choice, a list, the folder
-//            of a new session), a picture is shown over the window, or a command's output takes the
-//            window (its keys scroll it, Esc goes back to the session): its keys are its own
+//            of a new session), a picture is shown over the window, a command's output takes the
+//            window (its keys scroll it, Esc goes back to the session), or the name of a lane's
+//            separator is typed in its line (a click opened it): its keys are its own
 //   panel    the panel
 //   capture  the terminal, the prompt editor, an extension's component, the keys dialog (/cfg:keys:
 //            a key pressed there is set, not done): every key is theirs but the one that leaves
@@ -18,6 +19,8 @@ export type Mode = { kind: "chat"; completing: boolean } | { kind: "dialog" } | 
 export type ModeInputs = {
   input: "editor" | "dialog" | "picker" | "component" | "keys" | "search" | "task" | "subagent" | "newSession" | "image";
   panel: boolean;
+  /** A separator's name is being typed in the lane (Screen.naming). */
+  naming: boolean;
   terminal: boolean;
   prompt: boolean;
   /** The chat's field shows its completion. */
@@ -35,6 +38,8 @@ export function modeOf(inputs: ModeInputs): Mode {
     return { kind: "capture", owner: "keys" };
   } else if (inputs.panel) {
     return { kind: "panel" };
+  } else if (inputs.naming) {
+    return { kind: "dialog" };
   } else if (inputs.input === "dialog" || inputs.input === "picker" || inputs.input === "newSession" || inputs.input === "search" || inputs.input === "image" || inputs.input === "task") {
     return { kind: "dialog" };
   } else {

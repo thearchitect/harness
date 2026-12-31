@@ -131,7 +131,7 @@ function changeOf(below: (count: number) => number): TabChange {
   const id = IDS[below(IDS.length)] ?? "a";
   const anchors = [...IDS, ...SEPARATORS];
   const other = anchors[below(anchors.length)] ?? "b";
-  switch (below(5)) {
+  switch (below(6)) {
     case 0:
       return { kind: "open", tab: ref(id), ...(below(2) === 0 ? { after: other } : {}) };
     case 1:
@@ -140,6 +140,8 @@ function changeOf(below: (count: number) => number): TabChange {
       return { kind: "move", sessionId: id, after: below(3) === 0 || id === other ? null : other };
     case 3:
       return { kind: "separate", id: SEPARATORS[below(SEPARATORS.length)] ?? "x1", before: id };
+    case 4:
+      return { kind: "name", id: SEPARATORS[below(SEPARATORS.length)] ?? "x1", ...(below(3) === 0 ? {} : { name: below(2) === 0 ? "later" : " soon " }) };
     default:
       return { kind: "seen", sessionId: id, seen: 1 + below(50) };
   }

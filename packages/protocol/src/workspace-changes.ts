@@ -1,5 +1,5 @@
 // Changes of a workspace's entries (workspace_change): what a client means — open a session, close
-// it, put it after another entry, start a block with it, mark it seen — never the list it saw. Each
+// it, put it after another entry, start a block with it, name a separator, mark it seen — never the list it saw. Each
 // is defined on any state of the entries and idempotent, and `seen` only grows (the larger wins, in
 // any order): two clients' changes in any interleaving leave the same entries, with no conflict to
 // retry. The hub applies them to its workspace and a client to its confirmed copy (its view while
@@ -7,11 +7,13 @@
 // not changed here (workspace_draft_set: a text written over the text it was made from).
 //
 // The entries are sessions' tabs and separators; a block is the sessions between two neighbouring
-// separators. After every change the list is normalised: a separator at its start or its end goes,
-// and of two in a row the upper stays — so a block is never empty: an emptied one vanishes and the
-// blocks below it move up.
+// separators. A separator given a name stays, whatever is around it: the block under it may be empty,
+// and it may be first (the first block empty) or last. After every change the list is normalised: an
+// unnamed separator at its start or its end goes, of two unnamed in a row the upper stays, and one
+// next to a named one goes — so a block under an unnamed separator is never empty: an emptied one
+// vanishes and the blocks below it move up. A named one goes once its name is cleared.
 
-import type { WorkspaceEntry, WorkspaceTab } from "./hub.ts";
+import type { WorkspaceEntry, WorkspaceSeparator, WorkspaceTab } from "./hub.ts";
 
 /** A tab as a change names it: its session, file and directory (the seen mark and the draft stay the hub's). */
 export type TabRef = Pick<WorkspaceTab, "sessionId" | "sessionFile" | "cwd">;
@@ -27,6 +29,8 @@ export type TabRef = Pick<WorkspaceTab, "sessionId" | "sessionFile" | "cwd">;
  *   below it); no such session, or no such entry: nothing;
  * - separate: a new separator `id` before the session `before`, which starts a block below it; an
  *   entry of that id there already, or no such session: nothing;
+ * - name: the separator `id` named `name` (`separatorName`: whitespace one space, trimmed); empty or
+ *   absent, its name cleared (the normalisation may remove it then); no such separator: nothing;
  * - seen: the session's seen mark the larger of its own and `seen`; none: nothing.
  */
 export type TabChange =
@@ -35,7 +39,13 @@ export type TabChange =
   | { kind: "replace"; sessionId: string; tab: TabRef }
   | { kind: "move"; sessionId: string; after: string | null }
   | { kind: "separate"; id: string; before: string }
+  | { kind: "name"; id: string; name?: string }
   | { kind: "seen"; sessionId: string; seen: number };
+
+/** A separator's name as kept: its whitespace one space, trimmed (empty: no name). */
+export function separatorName(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
 
 /** The entries after the changes, in order; the same array when nothing changed. */
 export function applyTabChanges(entries: readonly WorkspaceEntry[], changes: readonly TabChange[]): readonly WorkspaceEntry[] {
@@ -57,6 +67,8 @@ export function changeSubject(change: TabChange): string {
       return change.tab.sessionId;
     case "separate":
       return `${change.id} before ${change.before}`;
+    case "name":
+      return change.id; // never the name: the operator's text
     case "close":
     case "replace":
     case "move":
@@ -84,22 +96,36 @@ export function firstBlockEnd(entries: readonly WorkspaceEntry[]): number {
 }
 
 /**
- * The list with no separator at its start or its end and none right after another (the upper of
- * two stays); the same array when it is so already.
+ * The list with every named separator, and no unnamed one at its start or its end, right after
+ * another (the upper of two stays) or next to a named one; the same array when it is so already.
  */
 export function normalised(entries: readonly WorkspaceEntry[]): readonly WorkspaceEntry[] {
   const kept: WorkspaceEntry[] = [];
   for (const entry of entries) {
-    if (entry.kind === "session" || kept.at(-1)?.kind === "session") {
+    const last = kept.at(-1);
+    if (entry.kind === "session") {
+      kept.push(entry);
+    } else if (entry.name !== undefined) {
+      if (unnamedSeparator(last)) {
+        kept.pop(); // an unnamed one right above a named one
+      } else {
+        // a session above, a named separator, or the start
+      }
+      kept.push(entry);
+    } else if (last?.kind === "session") {
       kept.push(entry);
     } else {
-      // a separator at the start, or right after another: the upper one stays
+      // an unnamed separator at the start, or right after another (named or not): the upper stays
     }
   }
-  while (kept.at(-1)?.kind === "separator") {
-    kept.pop(); // a separator at the end
+  while (unnamedSeparator(kept.at(-1))) {
+    kept.pop(); // an unnamed separator at the end
   }
   return kept.length === entries.length ? entries : kept;
+}
+
+function unnamedSeparator(entry: WorkspaceEntry | undefined): boolean {
+  return entry?.kind === "separator" && entry.name === undefined;
 }
 
 export function sameEntries(a: readonly WorkspaceEntry[], b: readonly WorkspaceEntry[]): boolean {
@@ -110,7 +136,7 @@ function sameEntry(a: WorkspaceEntry, b: WorkspaceEntry | undefined): boolean {
   if (b === undefined) {
     return false;
   } else if (a.kind === "separator" || b.kind === "separator") {
-    return a.kind === b.kind && entryId(a) === entryId(b);
+    return a.kind === "separator" && b.kind === "separator" && a.id === b.id && a.name === b.name;
   } else {
     return (
       a.sessionId === b.sessionId &&
@@ -180,6 +206,19 @@ function applyOne(entries: readonly WorkspaceEntry[], change: TabChange): readon
         return entries; // no such tab
       } else {
         return inserted(entries, before, { kind: "separator", id: change.id });
+      }
+    }
+    case "name": {
+      const name = separatorName(change.name ?? "");
+      const at = indexOf(entries, change.id);
+      const separator = entries[at];
+      if (separator === undefined || separator.kind !== "separator") {
+        return entries; // no such separator
+      } else if ((separator.name ?? "") === name) {
+        return entries; // named so already
+      } else {
+        const named: WorkspaceSeparator = name !== "" ? { kind: "separator", id: separator.id, name } : { kind: "separator", id: separator.id };
+        return entries.map((entry, index) => (index === at ? named : entry));
       }
     }
     case "seen": {

@@ -362,7 +362,8 @@ function WorkbenchApp() {
     const target = globalThis as unknown as { __harnessScreen?: () => unknown };
     target.__harnessScreen = () => ({
       tabs: (screen?.tabs ?? []).map((tab) => ({ title: tab.title, glyph: tab.glyph, node: tab.hub })),
-      sessions: (screen?.sessions ?? []).map((row) => (row.kind === "tab" ? { kind: "tab", title: row.tab.title } : { kind: row.kind })),
+      sessions: (screen?.sessions ?? []).map((row) => (row.kind === "tab" ? { kind: "tab", title: row.tab.title } : row.kind === "separator" ? { kind: "separator", ...(row.name !== undefined ? { name: row.name } : {}) } : { kind: row.kind })),
+      naming: screen?.naming,
       active: screen?.active ?? 0,
       items: (screen?.items ?? []).map((item) => ({ label: item.label, glyph: item.glyph, kind: item.kind })),
       editor: screen?.zones.editor.kind ?? "none",
@@ -591,6 +592,7 @@ function WorkbenchApp() {
       listenKeys(act, () => ({
         input: screenRef.current?.input ?? "editor",
         panel: screenRef.current?.zones.overlays.includes("panel") === true,
+        naming: screenRef.current?.naming !== undefined,
         terminal: screenRef.current?.terminal?.program.kind === "shell",
         prompt: screenRef.current?.terminal?.program.kind === "prompt",
         completing: completing.current,
