@@ -796,7 +796,12 @@ export const scenario = defineScenario({
       async run({ clients: { web, tui } }) {
         await tui.settle();
         const fromTui = tui.screen();
-        const fromWeb = await web.waitForScreen((screen) => screen.tabs.length === fromTui.tabs.length);
+        // the page may have just loaded (the step before opens it again): its tabs come with the
+        // workspace, the shown tab's items once its agent is followed — waited for, then compared
+        const same = (screen: WebScreen): boolean =>
+          JSON.stringify(screen.tabs.map((tab) => tab.title)) === JSON.stringify(fromTui.tabs.map((tab) => tab.title)) &&
+          JSON.stringify(screen.items.map((item) => item.kind)) === JSON.stringify(fromTui.items.map((item) => item.kind));
+        const fromWeb = await web.waitForScreen(same);
         assert.deepEqual(
           fromWeb.tabs.map((tab) => tab.title),
           fromTui.tabs.map((tab) => tab.title),
