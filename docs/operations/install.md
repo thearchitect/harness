@@ -110,6 +110,13 @@ with both revisions (`from`, `running`). An update one of whose processes still 
 one (its rollback) and a hub whose version is no commit (a build of a working tree) are left as
 they are.
 
+An update whose bump finds the revision harness runs ends there: nothing is built, the lock is put
+back as it was (when the bump changed it at all), and nothing waits for a switch — the UPDATE tab's
+row reads `<rev> is up to date`, with no line over the field and no colour of the tab, and
+`harness update status` prints `harness <rev> is up to date`. A bump that leaves the revision as it
+was while another one runs (the configuration updated without a switch) builds and offers its switch
+as always.
+
 Without a hub or a window: `harness update [status|run|prepare|bump|build|switch|cancel|rollback]`
 (`run`: all three). One update runs at a time, whoever started it; its state is
 `~/.harness/update/state.json`, each phase's output `~/.harness/update/<phase>.log`.

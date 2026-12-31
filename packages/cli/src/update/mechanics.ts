@@ -8,14 +8,16 @@
 // bump keeps the configuration's lock first (update/lock.saved): a cancel before the switch puts it
 // back, a rollback after it; build `git add -A` first where the recipe says (a flake sees only what
 // git tracks) and counts the derivations nix builds; switch applies what the build made (its last
-// line, HARNESS_UPDATE_BUILT) — the hub, its agents and the windows restart with it.
+// line, HARNESS_UPDATE_BUILT) — the hub, its agents and the windows restart with it. A bump that
+// finds the revision that runs ends the update there: nothing built, the lock as it was, nothing to
+// switch to (`outcome` "current").
 
 import { spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { UPDATE_RUN } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import type { PhaseState, UpdatePhase, UpdateRecipe, UpdateRun } from "#protocol/update-run.ts";
+import { sameRevision, type PhaseState, type UpdatePhase, type UpdateRecipe, type UpdateRun } from "#protocol/update-run.ts";
 import { copyAtomic } from "#store/atomic.ts";
 import { DocumentFile } from "#store/document-file.ts";
 import { createLock, lockIdentity, lockNonce, removeLock } from "#hub/lockfile.ts";
@@ -28,6 +30,8 @@ const REASON_LINES = 20;
 export type UpdateOptions = {
   home: string;
   recipe: UpdateRecipe;
+  /** The revision of harness that runs (its manifest's `harness`): a bump to it is up to date. */
+  running: string;
   now?: () => number;
   /** Where a phase's output goes besides its log (a terminal running `harness update`). */
   echo?: (text: string) => void;
@@ -53,10 +57,22 @@ export class Update {
     return this.file.read() as UpdateRun;
   }
 
-  /** bump, then build: the update made ready (nothing running changes). */
-  async prepare(): Promise<void> {
+  /**
+   * bump, then build: the update made ready (nothing running changes); or, when the bump found the
+   * revision that runs, up to date: nothing built, the lock put back as it was.
+   */
+  async prepare(): Promise<"current" | "ready"> {
     await this.bump();
-    await this.build();
+    const bumped = this.state();
+    if (sameRevision(bumped.to, this.options.running)) {
+      this.putLockBackIfChanged(bumped);
+      // nothing to cancel or switch to: the lock kept is no longer the update's
+      this.file.write({ phases: { ...(bumped.phases.bump !== undefined ? { bump: bumped.phases.bump } : {}) }, ...(bumped.from !== undefined ? { from: bumped.from } : {}), ...(bumped.to !== undefined ? { to: bumped.to } : {}), outcome: "current" });
+      return "current";
+    } else {
+      await this.build();
+      return "ready";
+    }
   }
 
   /** The configuration's harness to the newest; its lock kept first. */
@@ -140,6 +156,18 @@ export class Update {
       copyAtomic(run.savedLock, this.lockPath());
     } else {
       // no lock was kept
+    }
+  }
+
+  /** The lock as it was before the bump, when the bump changed its bytes (another input's lock moved too). */
+  private putLockBackIfChanged(run: UpdateRun): void {
+    const lock = this.lockPath();
+    if (run.savedLock === undefined || !existsSync(run.savedLock)) {
+      // no lock was kept
+    } else if (existsSync(lock) && readFileSync(run.savedLock).equals(readFileSync(lock))) {
+      // the bump left it as it was
+    } else {
+      copyAtomic(run.savedLock, lock);
     }
   }
 

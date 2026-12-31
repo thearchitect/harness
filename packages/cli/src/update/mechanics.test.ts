@@ -12,10 +12,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { layoutOf } from "#protocol/layout.ts";
-import type { UpdateRecipe } from "#protocol/update-run.ts";
+import { updateReady, type UpdateRecipe } from "#protocol/update-run.ts";
+import { statusText } from "./command.ts";
 import { harnessRevision, Update, UpdateRefused } from "./mechanics.ts";
 
 const lock = (rev: string): string => JSON.stringify({ nodes: { harness: { locked: { rev } } } });
+
+/** What runs: a build of a working tree, never the same as a commit a bump finds. */
+const running = "dev";
 
 /** A configuration whose bump moves harness to `to`, whose build prints nix's lines and what it built, whose switch records what it got. */
 function configuration(options: { build?: string; switch?: string; git?: boolean } = {}): { home: string; dir: string; recipe: UpdateRecipe; done: () => void } {
@@ -44,8 +48,8 @@ function configuration(options: { build?: string; switch?: string; git?: boolean
 test("bump, build, switch: each in its turn, its state kept; the build's progress and what it made; the switch gets it", async () => {
   const { home, dir, recipe, done } = configuration();
   try {
-    const update = new Update({ home, recipe });
-    await update.prepare();
+    const update = new Update({ home, recipe, running });
+    assert.equal(await update.prepare(), "ready");
     const ready = update.state();
     assert.equal(ready.phases.bump?.state, "done");
     assert.equal(ready.phases.build?.state, "done");
@@ -69,7 +73,7 @@ test("bump, build, switch: each in its turn, its state kept; the build's progres
 test("a failed phase: failed, its reason the command's last lines; nothing after it ran", async () => {
   const { home, dir, recipe, done } = configuration({ build: "echo first; echo 'error: attribute missing' >&2; exit 1" });
   try {
-    const update = new Update({ home, recipe });
+    const update = new Update({ home, recipe, running });
     await assert.rejects(update.prepare(), /build failed \(exit 1\)/);
     const failed = update.state().phases.build;
     assert.equal(failed?.state, "failed");
@@ -88,11 +92,11 @@ test("one update at a time: a living update's lock refuses another; an abandoned
     mkdirSync(dir, { recursive: true });
     // the test's parent lives: its lock is a living update's
     writeFileSync(join(dir, "run.lock"), `${process.ppid} living`);
-    await assert.rejects(new Update({ home, recipe }).bump(), /an update runs already \(pid \d+\)/);
+    await assert.rejects(new Update({ home, recipe, running }).bump(), /an update runs already \(pid \d+\)/);
     // a process that ended
     const ended = spawnSync("true").pid;
     writeFileSync(join(dir, "run.lock"), `${ended} abandoned`);
-    await new Update({ home, recipe }).bump();
+    await new Update({ home, recipe, running }).bump();
     assert.ok(!existsSync(join(dir, "run.lock")), "released after the phase");
   } finally {
     done();
@@ -102,7 +106,7 @@ test("one update at a time: a living update's lock refuses another; an abandoned
 test("cancel before the switch: the lock as it was, the update gone", async () => {
   const { home, dir, recipe, done } = configuration();
   try {
-    const update = new Update({ home, recipe });
+    const update = new Update({ home, recipe, running });
     await update.prepare();
     assert.equal(harnessRevision(join(dir, "flake.lock")), "bbbbbbb");
     await update.cancel();
@@ -116,7 +120,7 @@ test("cancel before the switch: the lock as it was, the update gone", async () =
 test("rollback after the switch: the lock as it was, built and switched to; refused when nothing was switched", async () => {
   const { home, dir, recipe, done } = configuration();
   try {
-    const update = new Update({ home, recipe });
+    const update = new Update({ home, recipe, running });
     await assert.rejects(update.rollback(), UpdateRefused);
     await update.prepare();
     await update.switch();
@@ -134,14 +138,47 @@ test("stage: the configuration's files added to git before the build, only in a 
   const inGit = configuration({ git: true });
   const outside = configuration();
   try {
-    await new Update({ home: inGit.home, recipe: inGit.recipe }).prepare();
+    await new Update({ home: inGit.home, recipe: inGit.recipe, running }).prepare();
     const staged = spawnSync("git", ["diff", "--cached", "--name-only"], { cwd: inGit.dir, encoding: "utf8" }).stdout.split("\n");
     assert.ok(staged.includes("flake.lock") && staged.includes("new.lock"), "every file staged");
-    await new Update({ home: outside.home, recipe: outside.recipe }).prepare();
+    await new Update({ home: outside.home, recipe: outside.recipe, running }).prepare();
     assert.equal(outside.recipe.stage, true);
     assert.ok(!existsSync(join(outside.dir, ".git")), "no repository made");
   } finally {
     inGit.done();
     outside.done();
+  }
+});
+
+test("a bump to the revision that runs: up to date — nothing built, the lock's bytes as they were, nothing to switch to", async () => {
+  const { home, dir, recipe, done } = configuration();
+  try {
+    // the bump moves another input: the lock's bytes change, harness's revision does not
+    writeFileSync(join(dir, "new.lock"), JSON.stringify({ nodes: { harness: { locked: { rev: "aaaaaaa1111" } }, nixpkgs: { locked: { rev: "9999999" } } } }));
+    const before = readFileSync(join(dir, "flake.lock"));
+    const update = new Update({ home, recipe, running: "aaaaaaa1111" });
+    assert.equal(await update.prepare(), "current");
+    const run = update.state();
+    assert.deepEqual([run.outcome, run.from, run.to, run.phases.bump?.state, run.phases.build, run.savedLock, run.running], ["current", "aaaaaaa", "aaaaaaa", "done", undefined, undefined, undefined]);
+    assert.ok(readFileSync(join(dir, "flake.lock")).equals(before), "the lock's bytes as before the bump");
+    assert.ok(!existsSync(join(layoutOf(home).update, "build.log")), "no build ran");
+    assert.equal(statusText(run), "harness aaaaaaa is up to date\n");
+    await assert.rejects(update.switch(), UpdateRefused, "nothing to switch to");
+  } finally {
+    done();
+  }
+});
+
+test("a bump that leaves the revision as it was while another one runs: built, its switch offered as always", async () => {
+  const { home, dir, recipe, done } = configuration();
+  try {
+    writeFileSync(join(dir, "new.lock"), lock("aaaaaaa1111"));
+    const update = new Update({ home, recipe, running: "ccccccc" });
+    assert.equal(await update.prepare(), "ready");
+    const run = update.state();
+    assert.deepEqual([run.outcome, run.from, run.to, run.phases.build?.state, run.built], [undefined, "aaaaaaa", "aaaaaaa", "done", "/nix/store/built-config"]);
+    assert.ok(updateReady(run));
+  } finally {
+    done();
   }
 });

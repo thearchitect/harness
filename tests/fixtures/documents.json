@@ -11,6 +11,13 @@
       "from": "3bcab11",
       "to": "f7e85a2",
       "savedLock": "/home/u/.harness/update/flake.lock"
+    },
+    "2": {
+      "version": 2,
+      "phases": { "bump": { "state": "done", "at": 1 } },
+      "from": "c457aac",
+      "to": "c457aac",
+      "outcome": "current"
     }
   },
   "instructions": {

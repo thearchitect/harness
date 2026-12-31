@@ -51,6 +51,8 @@ export type UpdateRun = {
    */
   savedLock?: string;
   rollbackTo?: string;
+  /** The bump found the revision that runs: nothing built, the lock as it was, nothing to switch to. */
+  outcome?: "current";
 };
 
 export function initialUpdateRun(): UpdateRun {
@@ -69,15 +71,28 @@ export function updateReady(run: UpdateRun): boolean {
  * It waits for nothing then: its switch would take harness back; the hub removes it when it starts.
  */
 export function updateSuperseded(run: UpdateRun, running: string | undefined): boolean {
-  if (running === undefined || !/^[0-9a-f]{7,40}$/.test(running) || run.from === undefined) {
+  if (!isCommit(running) || run.from === undefined) {
     return false;
   } else {
-    const same = running.startsWith(run.from) || run.from.startsWith(running);
-    return !same && run.running === undefined && updateUnderway(run);
+    return !sameRevision(run.from, running) && run.running === undefined && updateUnderway(run);
   }
 }
 
-/** Whether an update was started and not ended (cancel and switch end it). */
+/** Whether an update was started and not ended (cancel and switch end it; so does a bump that found the revision that runs). */
 export function updateUnderway(run: UpdateRun): boolean {
-  return run.running !== undefined || (run.phases.bump !== undefined && run.phases.switch?.state !== "done");
+  if (run.outcome === "current") {
+    return false;
+  } else {
+    return run.running !== undefined || (run.phases.bump !== undefined && run.phases.switch?.state !== "done");
+  }
+}
+
+/** Whether a revision is a commit (short or whole); a build of a working tree ("dev", "…-dirty") is none. */
+export function isCommit(revision: string | undefined): revision is string {
+  return revision !== undefined && /^[0-9a-f]{7,40}$/.test(revision);
+}
+
+/** Whether two revisions name the same commit (one the other's prefix); anything but commits is never the same. */
+export function sameRevision(a: string | undefined, b: string | undefined): boolean {
+  return isCommit(a) && isCommit(b) && (a.startsWith(b) || b.startsWith(a));
 }

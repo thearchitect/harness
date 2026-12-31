@@ -1,14 +1,15 @@
 // The update of a hub's harness as every client shows it (hub/updates.ts, protocol/update-run.ts):
 // the panel's UPDATE tab and the line over the field while an update is underway. A run harness was
 // updated past another way (superseded: bumped from another revision than the hub runs) is no
-// update underway: no line, no colour of the tab, no rows of its phases.
+// update underway: no line, no colour of the tab, no rows of its phases; nor is one that found the
+// revision the hub runs (up to date: its start row names it).
 // Pure: what the hub's status says, drawn as rows; Workbench acts on them.
 //
 // Every row fits the panel's row (panel-size.ts) with its hint: a hint grows only by the counts it
 // carries (a build's derivations up to 9999/9999, two-digit agents).
 
 import type { BundleNews, HubStatus } from "#protocol/hub.ts";
-import { updateReady, updateSuperseded, updateUnderway, type PhaseState, type UpdatePhase, type UpdateRun } from "#protocol/update-run.ts";
+import { sameRevision, updateReady, updateSuperseded, updateUnderway, type PhaseState, type UpdatePhase, type UpdateRun } from "#protocol/update-run.ts";
 
 export type UpdateRowId = "update" | "update.bump" | "update.build" | "update.switch" | "update.retry" | "update.cancel" | "update.rollback";
 
@@ -37,12 +38,22 @@ export function updateRows(view: UpdateView): UpdateRow[] {
   } else if (run !== undefined) {
     return underwayRows(run, view.working);
   } else {
-    return [startRow(view.status?.update), ...(update.run.rollbackTo !== undefined ? [{ id: "update.rollback" as const, label: "rollback", hint: `to ${update.run.rollbackTo}` }] : [])];
+    return [startRow(view.status?.update, update), ...(update.run.rollbackTo !== undefined ? [{ id: "update.rollback" as const, label: "rollback", hint: `to ${update.run.rollbackTo}` }] : [])];
   }
 }
 
-function startRow(news: BundleNews | undefined): UpdateRow {
-  return news !== undefined && news.commits > 0 ? { id: "update", label: "update", hint: `${news.commits} new`, tone: "accent" } : { id: "update", label: "update", hint: "up to date" };
+/**
+ * The row that starts an update: its news first; an update that found the revision the hub runs
+ * names it (no tone: it asks nothing), until the hub runs another.
+ */
+function startRow(news: BundleNews | undefined, update: NonNullable<HubStatus["updateRun"]>): UpdateRow {
+  if (news !== undefined && news.commits > 0) {
+    return { id: "update", label: "update", hint: `${news.commits} new`, tone: "accent" };
+  } else if (update.run.outcome === "current" && sameRevision(update.run.to, update.revision)) {
+    return { id: "update", label: "update", hint: `${update.run.to} is up to date` };
+  } else {
+    return { id: "update", label: "update", hint: "up to date" };
+  }
 }
 
 /** An update underway: its phases, then what can be done now (retry a failed one, cancel before the switch). */

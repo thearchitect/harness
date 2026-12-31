@@ -274,10 +274,13 @@ const PhaseState = Obj({
   progress: Opt(Obj({ done: Num(), total: Num() })),
 });
 
-/** update/state.json: an update of harness in its configuration, as `harness update` runs it (protocol/update-run.ts). */
+/**
+ * update/state.json: an update of harness in its configuration, as `harness update` runs it
+ * (protocol/update-run.ts). Format 2: `outcome` "current", a bump that found the revision that runs.
+ */
 export const UPDATE_RUN = defineDocument({
   kind: "update-run",
-  version: 1,
+  version: 2,
   schema: Obj({
     running: Opt(Obj({ pid: Num(), what: Str() })),
     phases: Obj({ bump: Opt(PhaseState), build: Opt(PhaseState), switch: Opt(PhaseState) }),
@@ -286,8 +289,10 @@ export const UPDATE_RUN = defineDocument({
     built: Opt(Str()),
     savedLock: Opt(Str()),
     rollbackTo: Opt(Str()),
+    outcome: Opt(Type.Literal("current")),
   }),
-  migrations: { 1: () => ({ phases: {} }) },
+  // format 1 has no outcome: its run as it was
+  migrations: { 1: () => ({ phases: {} }), 2: ADOPT },
   initial: () => ({ phases: {} }),
 });
 

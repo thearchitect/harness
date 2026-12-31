@@ -45,15 +45,16 @@ const lock = (rev: string): string => JSON.stringify({ nodes: { harness: { locke
 /**
  * A configuration and the manifest naming its recipe: the bump moves harness to bbbbbbb; the build
  * says what nix would (2 derivations), then waits for the test's `release` file; the switch records
- * what it applied.
+ * what it applied. `current`: the bump finds aaaaaaa, the revision the manifest's harness is, its
+ * lock's bytes changed by another input.
  */
-function configuration(): { dir: string; manifest: string } {
+function configuration(options: { current?: boolean } = {}): { dir: string; manifest: string } {
   const root = mkdtempSync(join(tmpdir(), "update-scenario-"));
   dirs.push(root);
   const dir = join(root, "config");
   mkdirSync(dir);
   writeFileSync(join(dir, "flake.lock"), lock("aaaaaaa1111"));
-  writeFileSync(join(dir, "new.lock"), lock("bbbbbbb2222"));
+  writeFileSync(join(dir, "new.lock"), options.current === true ? JSON.stringify({ nodes: { harness: { locked: { rev: "aaaaaaa1111" } }, nixpkgs: { locked: { rev: "9999999" } } } }) : lock("bbbbbbb2222"));
   const build = [
     "echo 'these 2 derivations will be built:' >&2",
     "echo \"building '/nix/store/a.drv'...\" >&2",
@@ -63,7 +64,7 @@ function configuration(): { dir: string; manifest: string } {
     "echo \"/nix/store/$(cut -c39-45 flake.lock)-config\"",
   ].join("; ");
   const manifest = join(root, "manifest.json");
-  writeFileSync(manifest, JSON.stringify({ harness: "test", update: { dir, bump: "cp new.lock flake.lock", build, switch: 'echo "$HARNESS_UPDATE_BUILT" >> switched' } }));
+  writeFileSync(manifest, JSON.stringify({ harness: options.current === true ? "aaaaaaa" : "test", update: { dir, bump: "cp new.lock flake.lock", build, switch: 'echo "$HARNESS_UPDATE_BUILT" >> switched' } }));
   return { dir, manifest };
 }
 
@@ -192,6 +193,27 @@ test("UPDATE: bump and build in the background, the switch confirmed with its ag
   assert.equal(readFileSync(join(dir, "switched"), "utf8"), "/nix/store/bbbbbbb-config\n/nix/store/aaaaaaa-config\n", logs.join("\n"));
   assert.equal(readFileSync(join(dir, "flake.lock"), "utf8"), lock("aaaaaaa1111"), "the lock as it was");
   await until(() => shown(section(workbench)).at(-1) === "update | up to date", "nothing to go back to from there");
+});
+
+test("an update to the revision that runs: up to date — nothing built, the lock as it was, nothing asked", async () => {
+  const { dir, manifest } = configuration({ current: true });
+  const stand = await createStand({ updates: { env: { ...process.env, HARNESS_UPDATE_CHECK: "off", HARNESS_MANIFEST: manifest }, manifest, revision: "aaaaaaa" } });
+  stands.push(stand);
+  const client = new ClientModel(memoryStore());
+  clients.push(client);
+  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
+  const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
+  await until(() => section(workbench).some((item) => item.id === "update"), "the hub tells its update");
+  const before = readFileSync(join(dir, "flake.lock"), "utf8");
+
+  await workbench.applyPanel("update");
+  await until(() => shown(section(workbench)).includes("update | aaaaaaa is up to date"), "the update found harness up to date");
+  assert.deepEqual(shown(section(workbench)), ["dependencies | no session", "update | aaaaaaa is up to date"]);
+  assert.equal(readFileSync(join(dir, "flake.lock"), "utf8"), before, "the lock as it was");
+  assert.ok(!existsSync(join(stand.layout.update, "build.log")), "nothing built");
+  assert.deepEqual(status(workbench).filter((line) => line.includes("update")), [], "nothing over the field");
+  assert.equal(workbench.panelView().tabs.find((tab) => tab.id === "update")?.tone, undefined, "the tab in no colour");
+  fits(workbench, "up to date");
 });
 
 test("a run harness was updated past: the hub removes it when it starts, nothing waits", async () => {

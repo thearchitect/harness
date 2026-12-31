@@ -37,6 +37,7 @@ const STATES: Record<string, UpdateRun> = {
   switching: { running: { pid: 1, what: "switch" }, ...long, phases: { bump: { state: "done", at }, build: { state: "done", at }, switch: { state: "running", at } } },
   switchFailed: { ...long, phases: { bump: { state: "done", at }, build: { state: "done", at }, switch: { state: "failed", at, reason: "sudo: a terminal is required" } } },
   switched: { ...long, rollbackTo: "3bcab11", phases: { bump: { state: "done", at }, build: { state: "done", at }, switch: { state: "done", at } } },
+  current: { from: "c457aac", to: "c457aac", outcome: "current", phases: { bump: { state: "done", at } } },
 };
 
 test("every row of every state fits the panel's narrowest row, with 9999 news and 99 agents", () => {
@@ -106,6 +107,19 @@ test("the panel's tab takes the colour of the line while the update asks: ready,
     assert.equal(updateAsks(status(run)), line?.level === "info" ? undefined : line?.level);
   }
   assert.equal(updateAsks(undefined), undefined);
+});
+
+test("a bump that found the revision the hub runs: up to date, naming it, asking nothing", () => {
+  const current = status(STATES.current!, 0, true, "c457aac");
+  const rows = updateRows({ status: current, working: 3 });
+  assert.deepEqual(shown(rows), ["update | c457aac is up to date"]);
+  assert.ok([...`${rows[0]!.label} ${rows[0]!.hint}`].length <= PANEL_ROW_COLUMNS);
+  assert.equal(updateStatusLine("local", current), undefined);
+  assert.equal(updateAsks(current), undefined);
+  // news wins; the hub on another revision since: the outcome tells nothing of it
+  assert.deepEqual(shown(updateRows({ status: status(STATES.current!, 1, true, "c457aac"), working: 0 })), ["update | 1 new (accent)"]);
+  assert.deepEqual(shown(updateRows({ status: status(STATES.current!, 0, true, "88c218f"), working: 0 })), ["update | up to date"]);
+  assert.equal(updateAsks(status(STATES.current!, 0, true, "88c218f")), undefined);
 });
 
 test("a run harness was updated past (bumped from another revision than the hub runs) waits no more", () => {

@@ -572,7 +572,7 @@ async function main(): Promise<void> {
       break;
     }
     case "update":
-      await updateCommand(harnessHome(), rest);
+      await updateCommand(harnessHome(), rest, harnessVersion());
       break;
     case "--version":
     case "-v":

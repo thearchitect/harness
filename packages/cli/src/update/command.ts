@@ -8,7 +8,8 @@ import { Update, UpdateRefused } from "./mechanics.ts";
 
 const USAGE = "usage: harness update [status|run|prepare|bump|build|switch|cancel|rollback]";
 
-export async function updateCommand(home: string, args: string[]): Promise<void> {
+/** `running`: the revision of harness that runs (a bump to it is up to date). */
+export async function updateCommand(home: string, args: string[], running: string): Promise<void> {
   const recipe = readRecipe(process.env.HARNESS_MANIFEST);
   const what = args[0] ?? "status";
   if (recipe === undefined) {
@@ -16,18 +17,25 @@ export async function updateCommand(home: string, args: string[]): Promise<void>
   } else {
     // a terminal sees the commands' output as they run, and answers what they ask (sudo)
     const terminal = process.stdin.isTTY === true && process.stdout.isTTY === true;
-    const update = new Update({ home, recipe, terminal, ...(terminal ? { echo: (text: string) => process.stdout.write(text) } : {}) });
+    const update = new Update({ home, recipe, running, terminal, ...(terminal ? { echo: (text: string) => process.stdout.write(text) } : {}) });
     try {
       switch (what) {
         case "status":
           process.stdout.write(statusText(update.state()));
           break;
         case "run":
-          await update.prepare();
-          await update.switch();
+          if ((await update.prepare()) === "ready") {
+            await update.switch();
+          } else {
+            process.stdout.write(statusText(update.state()));
+          }
           break;
         case "prepare":
-          await update.prepare();
+          if ((await update.prepare()) === "ready") {
+            // ready: its switch is the operator's
+          } else {
+            process.stdout.write(statusText(update.state()));
+          }
           break;
         case "bump":
           await update.bump();
@@ -62,6 +70,14 @@ export async function updateCommand(home: string, args: string[]): Promise<void>
 
 /** The update as `harness update status` prints it: each phase, what runs, the versions. */
 export function statusText(run: UpdateRun): string {
+  if (run.outcome === "current") {
+    return `harness ${run.to ?? "?"} is up to date\n`;
+  } else {
+    return phasesText(run);
+  }
+}
+
+function phasesText(run: UpdateRun): string {
   const lines: string[] = [];
   if (run.from !== undefined || run.to !== undefined) {
     lines.push(`harness ${run.from ?? "?"} → ${run.to ?? "?"}`);
