@@ -587,35 +587,44 @@ export class TranscriptSource {
     this.model.notice("error", `the session's entries: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  /** One drawing: the journal, the branch, what is marked in it, the window, what is in flight, then the model. */
+  /**
+   * One drawing: the journal and its gaps, the branch, what is marked in it, the window, what is in
+   * flight, then the model. The gaps are asked before the branch: a page stored between them makes
+   * the window not ready yet (its notice draws again), never an older branch ready.
+   */
   private drawFromStore(own: string, leaf: string | null | undefined): Answer<void> {
     const store = this.sync.store;
     return whenAnswered(store.journal(this.hub, own), (journal) =>
-      whenAnswered(store.branch(this.hub, own, leaf), (branch) => {
-        if (branch === undefined) {
-          if (this.model.count === 0 && (journal?.count ?? 0) > 0) {
-            // drawn as nothing written, written now and its leaf not here: its page waited for (loading...)
-            this.drawUnread(journal?.count ?? 0);
-          } else {
-            // the leaf's entry is not here yet: the window drawn before stays
-          }
-          return;
-        } else {
-          this.journals.set(own, journal);
-          return chain([
-            () => this.takeBranch(own, branch, journal),
-            () => this.scanMarked(own, journal),
-            () => this.readLanes(),
-            () => whenAnswered(this.placedAnchors(own), (placed) => void (this.lanePlaces = placed)),
-            () => (this.held ? this.readWindow(own) : undefined),
-            () => this.lookInFlight(own),
-            () => (this.talked ? undefined : whenAnswered(this.sync.store.talked(this.hub, own), (talked) => void (this.talked = talked))),
-            () => this.foldStored(own),
-            () => this.setWindow(own, journal),
-          ]);
-        }
-      }),
+      whenAnswered(journal === undefined || journal.whole ? [] : store.missing(this.hub, own), (gaps) => this.drawBranch(own, leaf, journal, gaps)),
     );
+  }
+
+  /** The drawing of the branch from `leaf`, on the journal and its gaps as the store had them before it. */
+  private drawBranch(own: string, leaf: string | null | undefined, journal: StoredJournal | undefined, gaps: readonly NumberRange[]): Answer<void> {
+    return whenAnswered(this.sync.store.branch(this.hub, own, leaf), (branch) => {
+      if (branch === undefined) {
+        if (this.model.count === 0 && (journal?.count ?? 0) > 0) {
+          // drawn as nothing written, written now and its leaf not here: its page waited for (loading...)
+          this.drawUnread(journal?.count ?? 0);
+        } else {
+          // the leaf's entry is not here yet: the window drawn before stays
+        }
+        return;
+      } else {
+        this.journals.set(own, journal);
+        return chain([
+          () => this.takeBranch(own, branch, journal),
+          () => this.scanMarked(own, journal),
+          () => this.readLanes(),
+          () => whenAnswered(this.placedAnchors(own), (placed) => void (this.lanePlaces = placed)),
+          () => (this.held ? this.readWindow(own) : undefined),
+          () => this.lookInFlight(own),
+          () => (this.talked ? undefined : whenAnswered(this.sync.store.talked(this.hub, own), (talked) => void (this.talked = talked))),
+          () => this.foldStored(own),
+          () => this.setWindow(journal, gaps),
+        ]);
+      }
+    });
   }
 
   /**
@@ -895,6 +904,8 @@ export class TranscriptSource {
       ready = false;
     } else if (this.readyFor === point) {
       ready = true;
+    } else if (count === 0 && this.probe && journal.generation === "") {
+      ready = false; // its count not known yet (asked of its hub, or told by its list): loading...
     } else if (count === 0) {
       return true; // nothing written: nothing to wait for, as long as nothing is
     } else if (this.point === "unknown") {
@@ -1168,10 +1179,14 @@ export class TranscriptSource {
     return this.own !== undefined && this.journals.get(this.own)?.whole === true && [...this.lanes].every((file) => this.unreadable.has(file) || this.journals.get(file)?.whole === true);
   }
 
-  /** The window and what stands for the rest into the model; what of the journal is copied while some is not. */
-  private setWindow(own: string, journal: StoredJournal | undefined): Answer<void> {
+  /**
+   * The window and what stands for the rest into the model; what of the journal is copied while some
+   * is not. `gaps`: the journal's, as the store had them when this drawing began (asked before its
+   * branch: never newer than the branch it draws).
+   */
+  private setWindow(journal: StoredJournal | undefined, gaps: readonly NumberRange[]): Answer<void> {
     const complete = this.branch.complete && journal?.whole === true && this.whole;
-    return whenAnswered(complete || journal === undefined ? [] : this.sync.store.missing(this.hub, own), (missing) => {
+    return whenAnswered(complete ? [] : gaps, (missing) => {
         const length = this.branch.numbers.length;
         const window = this.held ? this.window : { from: length, to: length, basis: this.window.basis };
         const unread = this.branch.complete ? 0 : Math.max(0, this.branch.below - 1);

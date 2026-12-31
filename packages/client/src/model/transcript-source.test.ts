@@ -19,7 +19,8 @@ import { AgentModel } from "./agent-model.ts";
 import { matcherOf } from "./item-text.ts";
 import type { Sight } from "./transcript-viewport.ts";
 import { SessionSync, type JournalRead } from "../store/sync.ts";
-import { READY_ENTRIES } from "../store/planner.ts";
+import { READY_ENTRIES, within } from "../store/planner.ts";
+import type { JournalTold, NumberRange } from "../store/ingest.ts";
 import { TranscriptSource, WINDOW_MARGIN_ROWS } from "./transcript-source.ts";
 import type { SessionStore } from "../store/store.ts";
 import { serveStore, workerStore, type StorePort } from "../store/worker-store.ts";
@@ -612,6 +613,105 @@ for (const leaf of [undefined, "e2"]) {
   assert.equal(model.windowReady, false, "written, not here: loading...");
   });
 }
+
+test("a journal probed, its count not known yet (its hub's list not here): not ready, never drawn as nothing written; still not once its count is told", async () => {
+  const model = new AgentModel("");
+  // the hub's answers never come: the probe stays unanswered
+  const sync = new SessionSync({ store: memoryStore(), log: () => new Logger("tui", () => undefined), read: () => new Promise<JournalRead>(() => undefined) });
+  const transcript = new TranscriptSource(model, sync, { hub: "h", leaf: () => undefined, stored: { sessionId: "s", cwd: "/p" } });
+  transcript.want(ALL);
+  await transcript.track({ file: "/f", generation: "", count: 0 }, true);
+  await transcript.settled();
+  assert.equal(model.windowReady, false, "its count asked of its hub: loading...");
+  // its count told (the hub's list): its page waited for
+  await sync.told("h", { file: "/f", generation: "g", count: 1600 });
+  await transcript.settled();
+  assert.equal(model.windowReady, false, "written, not here: loading...");
+});
+
+test("a drawing's readiness is that of the branch it draws: a page stored between the drawing's branch and its gaps never makes the older branch ready", async () => {
+  const entries = linear(1600);
+  const inner = memoryStore();
+  // the store answers the gaps only after the next page is in, while the end is not held: newer than a branch asked before them
+  const waiting: (() => void)[] = [];
+  // the hub answers a read when the test lets it
+  const reads: { answer: () => void; last: boolean }[] = [];
+  // told when a drawing waits for its gaps and a read waits for its answer: the next page goes in under the drawing
+  let poised: (() => void) | undefined;
+  const look = (): void => {
+    if (reads.length > 0 && waiting.length > 0) {
+      poised?.();
+      poised = undefined;
+    } else {
+      // not both yet
+    }
+  };
+  const bothWaiting = (): Promise<void> =>
+    new Promise((resolve) => {
+      poised = resolve;
+      look();
+    });
+  const endHeld = (): boolean => within(inner.missing("h", "/f"), { from: 1600 - READY_ENTRIES + 1, to: 1601 }).length === 0;
+  const store = new Proxy(inner, {
+    get(target, name) {
+      if (name === "missing") {
+        return (hub: string, file: string) =>
+          endHeld()
+            ? target.missing(hub, file)
+            : new Promise<NumberRange[]>((resolve) => {
+                waiting.push(() => resolve(target.missing(hub, file)));
+                look();
+              });
+      } else if (name === "ingest") {
+        return (hub: string, file: string, told: JournalTold) => {
+          const done = target.ingest(hub, file, told);
+          for (const wake of waiting.splice(0)) {
+            wake();
+          }
+          return done;
+        };
+      } else {
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+    },
+  });
+  // pages of 270 read forward from the end's page start, as P0 reads a journal of large entries
+  const sync = new SessionSync({
+    store,
+    log: () => new Logger("tui", () => undefined),
+    read: async (_hub, _file, _generation, from, to): Promise<JournalRead> => {
+      const last = Math.min(to, 1601, from + 270);
+      await new Promise<void>((resolve) => {
+        reads.push({ answer: resolve, last: last === 1601 });
+        look();
+      });
+      return { generation: "g", count: 1600, entries: lines(entries.slice(from - 1, last - 1), from), ...(last < Math.min(to, 1601) ? { next: last } : {}) };
+    },
+  });
+  const model = new AgentModel("");
+  const last: (string | undefined)[] = [];
+  model.onChange(() => {
+    if (model.windowReady) {
+      last.push(model.items.at(-1)?.key);
+    } else {
+      // loading...
+    }
+  });
+  const transcript = shown(model, sync, () => undefined);
+  await transcript.track({ file: "/f", generation: "g", count: 1600 });
+  // each page answered while a drawing waits for its gaps, up to the end's
+  for (let end = false; !end; ) {
+    await bothWaiting();
+    const read = reads.shift();
+    read?.answer();
+    end = read?.last ?? true;
+  }
+  await settled(sync);
+  assert.equal(model.windowReady, true);
+  assert.equal(model.items.at(-1)?.key, "e1599");
+  assert.deepEqual(new Set(last), new Set(["e1599"]), "every ready drawing ends at the journal's end");
+});
 
 test("a key waited for that the store does not hold: not ready, the whole journal needed; ready once its page is held", async () => {
   const entries = linear(5000);
