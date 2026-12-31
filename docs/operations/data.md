@@ -22,6 +22,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | A web client's settings, window, hubs | `~/.harness/hub/clients/<device>/*.json` | harness (`client-settings`, `window`, `remotes`) |
 | The TUI's settings, window, hubs | `~/.harness/client/*.json` | harness (`client-settings`, `window`, `remotes`) |
 | The clients' copies of their hubs' sessions (a cache: built anew when it breaks, its hubs have the sessions; [data](../extending/data.md#derived-databases)) | the TUIs' `~/.harness/client/sessions.db`, shared by the machine's windows; a browser's OPFS, per origin; the phone app's `sessions.db` | SQLite, its schema in `user_version` |
+| The TUIs' transcript images transcoded for kitty (a cache: removed whole, nothing lost; files unused for 30 days removed by the images' thread at its start; [data](../extending/data.md#derived-databases)) | `~/.harness/client/cache/images/<sha256>.png`, shared by the machine's windows | PNG, by the SHA-256 of the image's source |
 | An update of harness in its configuration: its phases, versions, the lock it kept (`harness update`) | `~/.harness/update/state.json` (and each phase's log beside it) | harness (`update-run`) |
 | Sessions | `~/.harness/hub/sessions/**/*.jsonl` | pi's (its header's `version`); harness's own entries in them versioned |
 | The agents' settings, credentials, models | `~/.harness/agent/settings.json`, `auth.json`, `models*.json` | pi's |

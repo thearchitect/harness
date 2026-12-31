@@ -134,3 +134,24 @@ test("a block drawn again with the same image keeps it: never let go in between"
   assert.equal(idOf(again[0] ?? ""), idOf(lines[0] ?? ""));
   assert.deepEqual(written, [], "nothing deleted, nothing sent again");
 });
+
+test("a keyed image (images.ts): held by its key, its data asked of its owner, sent when in sight; the same key the same image", () => {
+  const written: string[] = [];
+  const asked: string[] = [];
+  const placeholders = new KittyPlaceholders(
+    (sequence) => written.push(sequence),
+    (key) => {
+      asked.push(key);
+      return key === "i1-0" ? "S0VZRUQ=" : undefined;
+    },
+  );
+  const keyedLines = [`\x1b_Ga=T,f=100,q=2,C=1,c=2,r=2,harness=i1-0\x1b\\`, ""];
+  const lines = placeholders.lines({}, keyedLines);
+  assert.equal(lines.length, 2);
+  assert.ok(!lines.join("").includes("\x1b_G"), "cells, no graphics command");
+  const again = placeholders.lines({}, keyedLines);
+  assert.equal(idOf(again[0] ?? ""), idOf(lines[0] ?? ""), "the same image");
+  assert.deepEqual(asked, ["i1-0"], "its data asked once");
+  placeholders.show(lines);
+  assert.ok(written.join("").includes(`a=t,f=100,q=2,i=${idOf(lines[0] ?? "")},m=0;S0VZRUQ=`), "its data sent");
+});

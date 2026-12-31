@@ -4,10 +4,13 @@
 
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import type { TUI } from "@earendil-works/pi-tui";
+import { getCapabilities, resetCapabilitiesCache, setCapabilities, type TUI } from "@earendil-works/pi-tui";
 import { AgentModel } from "#client/model/agent-model.ts";
 import { drawJournal } from "#testkit/store.ts";
 import { FakeDiagramChannel } from "#testkit/fakes/diagram-channel.ts";
+import { FakeImageChannel } from "#testkit/fakes/image-channel.ts";
+import { jpeg } from "#testkit/fixtures/jpeg.ts";
+import { TranscriptImages } from "./images.ts";
 import { setPlaceholders } from "./kitty-placeholders.ts";
 import { Diagrams, type DiagramSettings } from "./mermaid.ts";
 import { getTheme } from "./pi-internals.ts";
@@ -37,7 +40,7 @@ function diagramsOf(channel: FakeDiagramChannel, settings: DiagramSettings, redr
 }
 
 /** A transcript view over a terminal that keeps nothing (or `write`s), its scroll view `rows` high. */
-async function transcriptView(rows: number, diagrams?: Diagrams, write: (data: string) => void = () => undefined): Promise<TranscriptView> {
+async function transcriptView(rows: number, diagrams?: Diagrams, write: (data: string) => void = () => undefined, images?: TranscriptImages): Promise<TranscriptView> {
   const { getMarkdownTheme } = await import("@earendil-works/pi-coding-agent");
   const tui = { terminal: { write }, requestRender: () => undefined } as unknown as TUI;
   const view = new TranscriptView(tui, getTheme, new Renderers(), "/", {
@@ -45,7 +48,8 @@ async function transcriptView(rows: number, diagrams?: Diagrams, write: (data: s
     outputPad: () => 1,
     transformers: () => [],
     diagrams: diagrams ?? diagramsOf(new FakeDiagramChannel(), { mode: "off", source: false, images: false }, () => undefined),
-    tools: () => ({ showImages: false, imageWidthCells: 60, outputPad: 1 }) as never,
+    images: images ?? new TranscriptImages({ channel: new FakeImageChannel(), redraw: () => undefined, note: () => undefined, fallback: (text) => text }),
+    tools: () => ({ showImages: images !== undefined, imageWidthCells: 60, outputPad: 1 }) as never,
     openLink: () => undefined,
     sight: () => undefined,
   });
@@ -142,5 +146,57 @@ test("a Mermaid block: its answer draws it again, as an image; it leaves the win
     assert.equal(diagrams.waiting, false);
   } finally {
     setPlaceholders(undefined);
+  }
+});
+
+test("a tool's JPEG in kitty: pi's row without it; its place empty, then its placeholder, then its PNG, the block's height the same throughout; nothing transcoded here", async () => {
+  setCapabilities({ ...getCapabilities(), images: "kitty" });
+  setPlaceholders(true);
+  try {
+    const channel = new FakeImageChannel();
+    const written: string[] = [];
+    let view: TranscriptView | undefined;
+    const images = new TranscriptImages({ channel, redraw: (owners) => view?.redrawImages(owners), note: () => undefined, fallback: (text) => text });
+    view = await transcriptView(60, undefined, (data) => written.push(data), images);
+    const model = new AgentModel("");
+    const data = jpeg(320, 200).toString("base64");
+    await drawJournal(model, [
+      { type: "message", id: "q0", message: { role: "user", content: "look", timestamp: 0 } },
+      { type: "message", id: "a0", message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "read", arguments: { path: "shot.jpg" } }], stopReason: "toolUse", timestamp: 1 } },
+      {
+        type: "message",
+        id: "r0",
+        message: { role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: "Read image file [image/jpeg]" }, { type: "image", data, mimeType: "image/jpeg" }], isError: false, timestamp: 2 },
+      },
+      { type: "message", id: "a1", message: { role: "assistant", content: [{ type: "text", text: "seen" }], stopReason: "stop", timestamp: 3 } },
+    ]);
+    view.show(model);
+    const height = (): number | undefined => view?.heightOf("a0");
+    const first = view.render(80);
+    const empty = height();
+    assert.ok(empty !== undefined && empty > 10, `its block takes the image's rows: ${empty}`);
+    assert.ok(!first.join("\n").includes("\x1b_G") && !first.join("\n").includes("[Image:"), "nothing of pi's: no transmission, no fallback text");
+    assert.deepEqual(
+      channel.requests.map((request) => [request.key.split("/").slice(1).join("/"), request.mimeType]),
+      [["c1/0", "image/jpeg"]],
+    );
+    assert.deepEqual(channel.placeholders, [{ width: 320, height: 200 }]);
+
+    // the placeholder: its cells where the image goes, its data sent
+    channel.answer({ kind: "placeholder", width: 320, height: 200, png: "UExBQ0U=" });
+    const placed = view.render(80);
+    assert.equal(height(), empty, "the same height");
+    assert.ok(placed.some((line) => line.includes("\u{10EEEE}")), "its cells");
+    assert.ok(written.join("").includes(";UExBQ0U="), "the placeholder's data sent");
+
+    // the PNG
+    channel.answer({ kind: "png", key: channel.requests[0]?.key ?? "", seq: 0, png: "SU1BR0U=", width: 320, height: 200, from: "transcoded", ms: 1 });
+    view.render(80);
+    assert.equal(height(), empty, "the same height");
+    assert.ok(written.join("").includes(";SU1BR0U="), "the image's data sent");
+    assert.equal(images.waiting, false);
+  } finally {
+    setPlaceholders(undefined);
+    resetCapabilitiesCache();
   }
 });

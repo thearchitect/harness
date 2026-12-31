@@ -23,6 +23,8 @@ export const ENTRIES = {
   "tui-store-worker": "packages/tui/src/store-worker.ts",
   /** A TUI window's Mermaid diagrams, on their worker thread. */
   "tui-diagram-worker": "packages/tui/src/diagram-worker.ts",
+  /** A TUI window's images transcoded to PNG and their placeholders, on their worker thread. */
+  "tui-image-worker": "packages/tui/src/image-worker.ts",
   /** The machine's browsers, a child of the hub. */
   "browser-host": "packages/extension/src/browser/host-main.ts",
   /** The machine's browser's own proxy, beside it under its holder. */

@@ -3,11 +3,17 @@
 // placeholder cells where its rows are; scrolled so that its first row is above the view, its rows in
 // sight are the image's lower rows, from the view's first row, drawn (the terminal holds its data and
 // its virtual placement); its data sent once, not at every frame; whatever the scrolling did, no cell
-// shows an image the terminal does not hold.
+// shows an image the terminal does not hold. A JPEG (a screenshot's format) is transcoded on the
+// images' thread once: kept while it is drawn, read from the disk's cache by a window started again.
 
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { HubConnection } from "#client/connection.ts";
+import { inProcessTransport } from "#hub/endpoints/transports.ts";
+import { readLogs } from "#hub/log-files.ts";
+import { TuiDriver } from "#testkit/drivers/tui.ts";
+import { jpeg } from "#testkit/fixtures/jpeg.ts";
 import { png } from "#testkit/fixtures/png.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 
@@ -74,6 +80,59 @@ export const scenario = defineScenario({
         assert.ok(region?.drawn, `the terminal holds its data and its placement: ${JSON.stringify(tui.placeholders())}`);
         assert.ok(!tui.text().includes("A[Client] --> B[Hub]"), "its code not shown");
         assert.deepEqual(tui.terminal.graphics.refusals, [], "nothing refused");
+      },
+    },
+    {
+      name: "a JPEG read is transcoded on the images' thread once, not again while it is drawn, and read from the disk's cache by a window started again",
+      async run({ stand, clients: { tui } }) {
+        const ready = async (window: TuiDriver): Promise<{ key: string; from: string }[]> => {
+          await window.settle(); // the window waits on its images' answers
+          await window.flushLog();
+          return readLogs(stand.layout.log)
+            .filter((record) => record.event === "client_image_ready")
+            .map((record) => ({ key: String(record.key), from: String(record.from) }));
+        };
+        const before = new Set(tui.placeholders().map((region) => region.image));
+        writeFileSync(join(stand.project, "shot.jpg"), jpeg(300, 200, 0x60, { seed: 3 }));
+        stand.script([{ toolCalls: [{ name: "read", args: { path: "shot.jpg" } }] }, { text: "the screenshot is read" }]);
+        await tui.type("look at the screenshot");
+        await tui.submit();
+        await tui.waitForText((screen) => screen.includes("the screenshot is read"));
+        const first = await ready(tui);
+        assert.deepEqual(
+          first.map((record) => record.from),
+          ["transcoded"],
+          `transcoded once: ${JSON.stringify(first)}`,
+        );
+        const shown = tui.placeholders().find((region) => !before.has(region.image));
+        assert.ok(shown?.drawn, `its PNG's cells in sight, the terminal holds it: ${JSON.stringify(tui.placeholders())}`);
+
+        // scrolled away and back: drawn again from what the window keeps, nothing asked
+        for (const key of ["\x1b[5~", "\x1b[5~", "\x1b[6~", "\x1b[6~", "\x1b[6~"]) {
+          await tui.press(key);
+        }
+        assert.deepEqual(await ready(tui), first, "not transcoded again");
+
+        // a window started again on this machine: the same image read from the disk's cache
+        const again = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui-again", capabilities: ["component-bridge"] }), {
+          cwd: stand.project,
+          columns: 100,
+          rows: 30,
+          graphics: "kitty",
+          home: tui.home,
+        });
+        try {
+          await again.waitForText((screen) => screen.includes("the screenshot is read"));
+          const all = await ready(again);
+          assert.deepEqual(
+            all.map((record) => record.from),
+            ["transcoded", "cache"],
+            `from the cache: ${JSON.stringify(all)}`,
+          );
+          assert.deepEqual(again.terminal.graphics.refusals, [], "nothing refused");
+        } finally {
+          again.stop();
+        }
       },
     },
   ],

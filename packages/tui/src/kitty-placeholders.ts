@@ -15,6 +15,11 @@
 // window's, so the images are too. The last owner gone, the next frame lets its data go and deletes it
 // from the terminal; drawn again, it is an image anew (another id, sent again).
 //
+// The transcript's own images (images.ts) come keyed: an `a=T` line with no data and the control
+// `harness=<key>`, the data given by `keyed` — held by that key, nothing of the data concatenated or
+// hashed on the window's thread. Such a line never reaches the terminal: it is made only where the
+// placeholders are drawn, and only within their numbers.
+//
 // kitty (0.28 and later) and Ghostty draw placeholders; another terminal of the kitty protocol
 // keeps pi-tui's own placement (`usePlaceholders`).
 
@@ -119,9 +124,12 @@ export class KittyPlaceholders {
   /** 24-bit ids, from a random start: another program's images on the same terminal are unlikely to meet them. */
   private next = 1 + Math.floor(Math.random() * 0xf00000);
   private readonly write: (sequence: string) => void;
+  /** The data of a keyed transmission, by its key (images.ts). */
+  private readonly keyed: (key: string) => string | undefined;
 
-  constructor(write: (sequence: string) => void) {
+  constructor(write: (sequence: string) => void, keyed: (key: string) => string | undefined = () => undefined) {
     this.write = write;
+    this.keyed = keyed;
   }
 
   /** The images held (the data kept), for tests. */
@@ -145,7 +153,8 @@ export class KittyPlaceholders {
       if (sent === undefined || !(columns > 0) || !(rows > 0) || columns > DIACRITICS.length || rows > DIACRITICS.length) {
         out.push(line); // text, or an image the placeholders cannot number
       } else {
-        const image = this.image(sent.data, columns, rows);
+        const key = sent.controls.get("harness");
+        const image = key !== undefined ? this.keyedImage(key, columns, rows) : this.image(sent.data, columns, rows);
         drawn.add(image);
         const before = line.slice(0, sent.start);
         const after = line.slice(sent.end);
@@ -244,6 +253,20 @@ export class KittyPlaceholders {
       const made = { id: this.next, data, columns, rows, refs: 0 };
       this.next = this.next >= 0xffffff ? 1 : this.next + 1;
       this.held.set(key, made);
+      return made;
+    }
+  }
+
+  /** A keyed image (images.ts): held by its key, its data asked once. */
+  private keyedImage(key: string, columns: number, rows: number): Held {
+    const held = `${columns}x${rows}:harness:${key}`;
+    const known = this.held.get(held);
+    if (known !== undefined) {
+      return known;
+    } else {
+      const made = { id: this.next, data: this.keyed(key) ?? "", columns, rows, refs: 0 };
+      this.next = this.next >= 0xffffff ? 1 : this.next + 1;
+      this.held.set(held, made);
       return made;
     }
   }

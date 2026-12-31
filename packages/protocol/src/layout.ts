@@ -7,7 +7,8 @@
 //             config.json, sessions/, index.db (the sessions' journals' index), attachments/,
 //             clients/ (the web clients' stores)
 //   client/   this machine's clients': remotes.json, window.json, settings.json, sessions.db (the hubs' journals),
-//             files/ (copies of the files shown in sessions of other machines' hubs)
+//             files/ (copies of the files shown in sessions of other machines' hubs), cache/images/
+//             (the transcript's images as PNG by the SHA-256 of their source: a cache, removable whole)
 //   browser/  the machine's browser (the hub's browser host): profile/ (Chrome's user data directory)
 //   magic-context/  harness's own magic-context, apart from any other on the machine: its data
 //             (context.db, …) and its user configuration, magic-context.jsonc
@@ -57,6 +58,8 @@ export type Layout = {
   sessionsDb: string;
   /** This machine's TUIs' copies of the files shown in their hubs' sessions (`<hub>/<session>/<name>`), removed with their session's copy. */
   clientFiles: string;
+  /** The transcript's images as PNG by the SHA-256 of their source (tui/src/image-cache.ts): a cache, removable whole, made again. */
+  clientImages: string;
   run: string;
   socket: string;
   /** Who holds the hub on this machine (a window's or a service's pid). */
@@ -118,6 +121,7 @@ export function layoutOf(home: string): Layout {
     clientLayout: at("client", "layout.json"),
     sessionsDb: at("client", "sessions.db"),
     clientFiles: at("client", "files"),
+    clientImages: at("client", "cache", "images"),
     run: at("run"),
     socket: at("run", "hub.sock"),
     browserProfile: at("browser", "profile"),

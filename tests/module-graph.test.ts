@@ -133,6 +133,24 @@ test("mermaid and resvg are not in the window's graph of modules: they load on t
   assert.ok(window.modules.has("packages/tui/src/mermaid.ts") && window.modules.has("packages/client/src/diagrams/block.ts"), "the window's own part is in its graph");
 });
 
+/** The images' cache, transcoding and placeholders: an images' thread's, never a window's. */
+const IMAGE_MODULES = ["packages/tui/src/image-cache.ts", "packages/tui/src/image-placeholder.ts", "packages/tui/src/image-queue.ts"];
+
+test("the images' cache, transcoding and placeholders are not in the window's graph of modules: they run on the images' thread", () => {
+  const window = staticGraph(ENTRIES.cli);
+  assert.deepEqual(
+    IMAGE_MODULES.filter((path) => window.modules.has(path)),
+    [],
+  );
+  // the walk finds them where they are
+  const thread = staticGraph(ENTRIES["tui-image-worker"]);
+  assert.deepEqual(
+    IMAGE_MODULES.filter((path) => thread.modules.has(path)),
+    IMAGE_MODULES,
+  );
+  assert.ok(window.modules.has("packages/tui/src/images.ts") && window.modules.has("packages/tui/src/image-size.ts"), "the window's own part is in its graph");
+});
+
 test("every process entry is a module of the sources, imported by none", () => {
   const sources = productSources();
   for (const [name, path] of Object.entries(ENTRIES)) {

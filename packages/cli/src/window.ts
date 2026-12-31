@@ -21,6 +21,7 @@ import { fileCopies } from "#tui/file-copies.ts";
 import { downloadsDir, saveInto, systemFileEffects, type FileEffects } from "#tui/file-desk.ts";
 import { isLogLevel } from "#protocol/log.ts";
 import { App, clientThemes } from "#tui/app.ts";
+import { openImageWorker } from "#tui/image-client.ts";
 import { tuiUiRows } from "#tui/ui-settings.ts";
 import type { Clipboard } from "#tui/clipboard.ts";
 import { copyToClipboard } from "#tui/pi-internals.ts";
@@ -189,6 +190,8 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     ...(options.clipboard !== undefined ? { clipboard: options.clipboard } : {}),
     ...(options.openUrl !== undefined ? { openUrl: options.openUrl } : {}),
     ...(options.callbackPort !== undefined ? { callbackPort: options.callbackPort } : {}),
+    // the transcript's images transcoded on their thread, kept in client/cache/images
+    images: openImageWorker(layoutOf(options.home).clientImages),
     copyText,
   });
   await app.start();

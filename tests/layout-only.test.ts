@@ -36,6 +36,7 @@ const ALLOWED: Record<string, { kind: Kind; calls: number; why: string }> = {
   "packages/hub/src/journal-index.ts": { kind: "derived", calls: 1, why: "the hub's index of journals built anew" },
 
   "packages/tui/src/file-copies.ts": { kind: "cache", calls: 1, why: "the copies of a session's shown files, gone with the session's copy" },
+  "packages/tui/src/image-cache.ts": { kind: "cache", calls: 1, why: "the transcript's images as PNG, those unused for long removed at the images' thread's start" },
   "packages/extension/src/core/instruction-sets.ts": { kind: "cache", calls: 4, why: "skills laid out by their content's hash: one made beside and renamed in, those unused for long removed" },
 
   "packages/hub/src/log-files.ts": { kind: "logs", calls: 1, why: "days past log.retentionDays" },

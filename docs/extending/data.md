@@ -89,6 +89,14 @@ the card names (it is given the card's time when whole; a part, `<name>.part`, i
 size), and the copies of a session go when its hub's list drops it. A file of this machine's hub is
 taken where it is.
 
+The TUI keeps the images of the transcript it transcoded for kitty (every one not PNG) in
+`~/.harness/client/cache/images/<sha256 of the source>.png` (`client/cache/images/`), shared by the
+machine's windows: its images' thread reads an image there before it transcodes it, and writes what
+it transcoded atomically. A cache: removed whole, nothing is lost; a file that does not read as a
+whole PNG is made again (`client_image_cache_rebuilt` in the client's log). Its thread keeps it
+bounded by use: a file read is marked used, and at the thread's start the files unused for 30 days
+are removed (`client_images_swept`).
+
 ## magic-context's own directory
 
 `~/.harness/magic-context/` is harness's own magic-context's, apart from any other on the machine:

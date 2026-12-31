@@ -38,6 +38,8 @@ import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
 import { customEntryComponent } from "./pi-internals.ts";
 import { KittyPlaceholders, usePlaceholders } from "./kitty-placeholders.ts";
+import type { TranscriptImages } from "./images.ts";
+import { ToolRow } from "./tool-row.ts";
 import { textParts, type BlockDiagrams, type DiagramOwner, type Diagrams } from "./mermaid.ts";
 import { IntroTable } from "./intro-table.ts";
 import { DocumentView } from "./document-view.ts";
@@ -94,6 +96,8 @@ export type TranscriptOptions = {
   transformers: () => readonly MarkdownTransformer[];
   /** The Mermaid fences of the blocks, drawn by their thread (mermaid.ts). */
   diagrams: Diagrams;
+  /** The tool results' images in a kitty terminal, transcoded on their thread (images.ts). */
+  images: TranscriptImages;
   tools: () => ToolExecutionOptions;
   /** A click on a link of a document shown (the help's). */
   openLink: (item: TranscriptItem & { kind: "document" }, href: string) => void;
@@ -139,9 +143,13 @@ function releaseCalls(before: readonly Component[], after: readonly Component[])
   }
 }
 
+let storeIds = 0;
+
 /** An agent's blocks and the transcript's lines made of them. */
 class BlockStore {
   readonly model: AgentModel;
+  /** Its images' keys start with it (images.ts): another agent's calls may have the same ids. */
+  readonly id = (storeIds += 1);
   blocks: Block[] = [];
   readonly byKey = new Map<string, Block>();
   /** The items the blocks show (the model's, in order). */
@@ -196,7 +204,10 @@ export class TranscriptView implements Component {
 
   constructor(tui: TUI, theme: () => Theme, renderers: Renderers, cwd: string, options: TranscriptOptions) {
     this.tui = tui;
-    this.placeholders = new KittyPlaceholders((sequence) => tui.terminal.write(sequence));
+    this.placeholders = new KittyPlaceholders(
+      (sequence) => tui.terminal.write(sequence),
+      (key) => options.images.png(key),
+    );
     this.theme = theme;
     this.renderers = renderers;
     this.cwd = cwd;
@@ -425,6 +436,7 @@ export class TranscriptView implements Component {
   private release(block: Block | undefined): void {
     if (block !== undefined) {
       this.placeholders.release(block);
+      this.options.images.release(block);
     } else {
       // no block
     }
@@ -457,6 +469,29 @@ export class TranscriptView implements Component {
           redrawn = true;
         } else {
           // its diagrams did not change
+        }
+      }
+    }
+    if (redrawn) {
+      this.tui.requestRender();
+    } else {
+      // every one went meanwhile
+    }
+  }
+
+  /**
+   * Blocks whose images changed (an answer of the images' thread), drawn again at the next frame:
+   * their rows draw their images anew at each draw (tool-row.ts), so only their lines go.
+   */
+  redrawImages(owners: ReadonlySet<object>): void {
+    let redrawn = false;
+    for (const store of this.stores.values()) {
+      for (const block of [...store.blocks, ...(store.live !== undefined ? [store.live] : [])]) {
+        if (owners.has(block)) {
+          block.lines = undefined;
+          redrawn = true;
+        } else {
+          // its images did not change
         }
       }
     }
@@ -764,7 +799,7 @@ export class TranscriptView implements Component {
   }
 
   private toolComponent(store: BlockStore, name: string, id: string, args: unknown, blockKey?: string): ToolExecutionComponent {
-    const component = new ToolExecutionComponent(name, id, args, this.options.tools(), this.renderers.tool(name) as never, this.tui, this.cwd);
+    const component = new ToolRow(name, id, args, this.options.tools(), this.renderers.tool(name) as never, this.tui, this.cwd, { images: this.options.images, place: `${store.id}/${id}` });
     component.setExpanded(store.expanded || (blockKey !== undefined && this.opened.has(blockKey)));
     (component as unknown as { toolCallId: string }).toolCallId = id;
     return component;
@@ -949,12 +984,17 @@ export class TranscriptView implements Component {
     } else {
       // made already
     }
-    const drawn: string[] = [];
-    for (const component of block.components) {
-      for (const line of component.render(width)) {
-        drawn.push(line);
+    const components = block.components;
+    // the images it draws are its own (images.ts), in place of those it drew before
+    const drawn = this.options.images.drawing(block, () => {
+      const lines: string[] = [];
+      for (const component of components) {
+        for (const line of component.render(width)) {
+          lines.push(line);
+        }
       }
-    }
+      return lines;
+    });
     const lines: string[] = [];
     const lane = block.lane;
     // a lane's lines: its mark in the column the transcript keeps at the left
@@ -1093,6 +1133,13 @@ export class TranscriptView implements Component {
       // stays on its row, so what is in sight is known again after each pass
       while (this.drawInSight(store, width, height)) {
         // the next pass: the blocks now in sight
+      }
+      // the images of the blocks in sight transcoded first; those no block draws any more let go
+      {
+        const range = view.range(0);
+        const inSight = store.blocks.slice(range.from, Math.min(range.to, store.blocks.length));
+        this.options.images.sight(store.live !== undefined ? [...inSight, store.live] : inSight);
+        this.options.images.sweep();
       }
       const top = view.top;
       this.scroll.place(top, view.following);

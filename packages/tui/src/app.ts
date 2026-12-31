@@ -76,6 +76,8 @@ import { spaced } from "#client/input/paste.ts";
 import { copyToClipboard, getTheme, openBrowser, systemClipboard, themeController, themeHexColors, type ThemeController } from "./pi-internals.ts";
 import { Diagrams } from "./mermaid.ts";
 import { openDiagramWorker, type DiagramChannel } from "./diagram-client.ts";
+import type { ImageChannel } from "./image-client.ts";
+import { TranscriptImages } from "./images.ts";
 import { usePlaceholders } from "./kitty-placeholders.ts";
 import { WindowTui } from "./window-tui.ts";
 import { mermaidModeOf } from "#client/diagrams/block.ts";
@@ -106,6 +108,8 @@ export type AppOptions = {
   callbackPort?: (port: number) => number;
   /** Where the transcript's Mermaid diagrams are drawn (a fake in tests): their own thread by default. */
   diagrams?: DiagramChannel;
+  /** Where the transcript's images are transcoded and kept (image-client.ts: their own thread, the client's cache). */
+  images: ImageChannel;
 };
 
 /**
@@ -215,6 +219,8 @@ export class App {
   private readonly transcriptScroll: MainScroll;
   /** The transcript's Mermaid fences, drawn on their thread. */
   private readonly diagrams: Diagrams;
+  /** The tool results' images in kitty, transcoded on their thread. */
+  private readonly images: TranscriptImages;
   /** The theme's colours of a diagram's image, for the theme they were taken from. */
   private diagramColors: { theme: string | undefined; colors: Omit<DiagramColors, "dark">; key: string } | undefined;
   private prefillApplied: string | undefined;
@@ -329,7 +335,7 @@ export class App {
       const transcript = this.screen?.agent !== undefined && this.screen.tab?.agent !== undefined && this.screen.zones.main.kind === "transcript";
       const restoring = transcript && (this.pendingScroll !== undefined || (this.transcript.waiting && this.screen?.agent?.complete === false));
       // what the transcript shows, still to be told: its window follows it; a diagram asked for, still to come
-      return [...(this.refreshDue ? ["redraw"] : []), ...(restoring ? ["scroll"] : []), ...(this.transcript.sightDue ? ["window"] : []), ...(this.diagrams.waiting ? ["diagrams"] : [])];
+      return [...(this.refreshDue ? ["redraw"] : []), ...(restoring ? ["scroll"] : []), ...(this.transcript.sightDue ? ["window"] : []), ...(this.diagrams.waiting ? ["diagrams"] : []), ...(this.images.waiting ? ["images"] : [])];
     };
     // the theme as pi applies it (before any component draws): the client's UI theme (dark unless
     // chosen); pi's system theme, when chosen, from the terminal's colors with light/dark followed
@@ -367,6 +373,12 @@ export class App {
       pad: () => this.settings.getOutputPad(),
       redraw: (owners) => this.transcript.redrawDiagrams(owners),
       note: (event, fields) => this.client.log.info(event, fields),
+    });
+    this.images = new TranscriptImages({
+      channel: options.images,
+      redraw: (owners) => this.transcript.redrawImages(owners),
+      note: (level, event, fields) => this.client.log[level](event, fields),
+      fallback: (text) => getTheme().fg("toolOutput", text),
     });
     this.transcript = new TranscriptView(this.tui, theme, this.renderers, this.cwd, this.transcriptOptions());
     // a file found changed or gone: its row says so
@@ -479,6 +491,7 @@ export class App {
     this.setProgramStatus({ state: "clear" });
     this.callbackListener.stop();
     void this.diagrams.close();
+    void this.images.close();
     this.tui.stop();
   }
 
@@ -1216,6 +1229,7 @@ export class App {
       outputPad: () => this.settings.getOutputPad(),
       transformers: () => this.renderers.markdownTransformers,
       diagrams: this.diagrams,
+      images: this.images,
       tools: () => ({ showImages: this.settings.getShowImages(), imageWidthCells: this.settings.getImageWidthCells(), outputPad: this.settings.getOutputPad() }),
       openLink: (item, href) => {
         // another of harness's documents shows here too; any other link opens on this machine

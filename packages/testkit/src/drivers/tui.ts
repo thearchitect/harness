@@ -42,6 +42,8 @@ export type TuiDriverOptions = {
   start?: WindowStart;
   /** The terminal shows images by the kitty graphics protocol (none by default, as a terminal pi-tui does not know). */
   graphics?: "kitty";
+  /** The window's own home (its copies of files, its images' cache): another window's, a window started again on its machine; a new one by default. */
+  home?: string;
   /**
    * Where a sign-in's way back listens (the TUI's callbackPort): any free port by default — the
    * stand's "other machine" is this one, its sign-in listens on the port itself; `same`: the port,
@@ -119,7 +121,7 @@ export class TuiDriver {
       setPlaceholders(false);
     }
     // the window's own home holds nothing here but its copies of files: the stand's hub keeps everything
-    const home = mkdtempSync(join(tmpdir(), "tw-"));
+    const home = options.home ?? mkdtempSync(join(tmpdir(), "tw-"));
     const outside = { opened: [] as string[], copied: [] as string[], files: [] as { effect: "open" | "reveal" | "copyFile"; path: string }[], home };
     const record =
       (effect: "open" | "reveal" | "copyFile") =>

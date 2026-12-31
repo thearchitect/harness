@@ -200,6 +200,17 @@ image's data is held while a block of the transcript's window draws it, and let 
 one, deleted from the terminal too. A terminal of the kitty protocol without placeholders (WezTerm,
 Warp) keeps pi-tui's placement.
 
+A deviation from pi's semantics: who draws a tool result's images in kitty and Ghostty. pi's tool
+row draws them with pi-tui's Image, which transcodes every image but PNG (kitty's only format) on the
+thread that draws, at every new Image: up to seconds a screenshot. The TUI's tool row
+(`packages/tui/src/tool-row.ts`) gives pi the result without its images and draws them itself where
+pi would (`packages/tui/src/images.ts`): the window's thread knows an image by its place in the
+session, its size by its header's bytes alone, and hashes, decodes and transcodes nothing; a thread
+of the images' own (`tui-image-worker`, started at the first one) answers an image's PNG from a cache on
+disk (`client/cache/images/`, by the SHA-256 of its source) or transcoded by pi's converter, and a
+placeholder of its size meanwhile — its place has its height from the first frame. A PNG is drawn as
+it is. In other terminals the row is pi's.
+
 A deviation from pi's semantics: Mermaid blocks in the TUI. pi draws them with its own renderer
 (lovely-mermaid, text only, on the thread that draws); the TUI's transcript draws them with its own
 (`packages/tui/src/mermaid.ts`) by the engine every client shares (mermaid 13,
@@ -317,8 +328,8 @@ The graph is checked by `tests/boundaries.test.ts`: allowed imports per package,
   is shown (`TranscriptSource`), the TUI's view the drawn blocks of that window alone — a block
   that leaves it is let go and keeps its height alone, a kitty image is held while a block draws
   it, a diagram's drawing lives in its block. What the store does not hold yet is drawn as
-  `loading...`, never as an empty transcript. The store's and the diagrams' threads
-  (`tui-store-worker`, `tui-diagram-worker`) are the window's process too: the memory budget
+  `loading...`, never as an empty transcript. The store's, the diagrams' and the images' threads
+  (`tui-store-worker`, `tui-diagram-worker`, `tui-image-worker`) are the window's process too: the memory budget
   (`tests/smoke/memory-budget.test.ts`) holds the three heaps together, on a stand of tabs of long
   outputs, images and diagrams.
 
