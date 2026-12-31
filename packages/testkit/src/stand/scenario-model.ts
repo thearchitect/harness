@@ -48,7 +48,10 @@ export type ScriptedTurn = {
   writing?: string;
   /** Begins to think, then holds the first words of its `thinking` until the test opens this gate. */
   mulling?: string;
-  /** The runs it is played in: "operator" (started by the operator's message), "event" (started by an event); any when absent. */
+  /**
+   * The runs it is played in: "operator" (started by the operator's message), "event" (started by an event); any when absent.
+   * A task's end during the run that started it joins that run: a script that wants a run of its own holds the end on a gate (`until`).
+   */
   on?: "operator" | "event";
   /** The HTTP response's headers its answer comes with, as a provider's (pi's `after_provider_response`). */
   headers?: Record<string, string>;

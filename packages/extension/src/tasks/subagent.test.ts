@@ -28,15 +28,19 @@ function storedSession(file: string, cwd: string): void {
   writeFileSync(file, `${JSON.stringify(header)}\n${JSON.stringify(message)}\n`);
 }
 
-/** Subagents over children the test plays: each launch is kept, a new session gets a stored file in its cwd, every prompt is kept. */
-function setup(clock?: ManualClock) {
+/**
+ * Subagents over children the test plays: each launch is kept, a new session gets a stored file in
+ * its cwd, every prompt is kept and answered as `answer` says (at once by default); a child's exit
+ * is told to its listeners when the test says so.
+ */
+function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> = () => Promise.resolve(undefined)) {
   const root = mkdtempSync(join(dir, "case-"));
   const calls: string[] = [];
   const entries: { customType: string; data: unknown }[] = [];
   const sessionsDir = join(root, "sessions");
   const launches: ChildLaunch[] = [];
   const prompts: string[] = [];
-  const children: { say: (...records: ChildRecord[]) => void }[] = [];
+  const children: { say: (...records: ChildRecord[]) => void; exit: (code: number | null) => void }[] = [];
   const childAgents: ChildAgents = {
     start: (launch, follower) => {
       launches.push(launch);
@@ -49,25 +53,33 @@ function setup(clock?: ManualClock) {
         sessionFile = launch.sessionFile; // its stored session
       }
       follower.load({ running: false, messages: 1, state: initialHarnessState() });
+      const exitListeners = new Set<(code: number | null, error: string | undefined) => void>();
       const agent: ChildAgent = {
         agentId: `a${launches.length}`,
         sessionId: `s${launches.length}`,
         sessionFile,
-        onExit: () => () => undefined,
+        onExit: (listener) => {
+          exitListeners.add(listener);
+          return () => exitListeners.delete(listener);
+        },
         call: (record) => {
           calls.push(record.type);
           if (record.type === "harness_prompt") {
             prompts.push(String(record.text));
+            return answer(String(record.text)) as Promise<never>;
           } else {
             // other calls answer nothing
+            return Promise.resolve(undefined as never);
           }
-          return Promise.resolve(undefined as never);
         },
         detach: () => Promise.resolve(),
         background: () => Promise.resolve(),
         close: () => Promise.resolve(),
       };
-      children.push({ say: (...records) => records.forEach((record) => follower.record(record)) });
+      children.push({
+        say: (...records) => records.forEach((record) => follower.record(record)),
+        exit: (code) => exitListeners.forEach((listener) => listener(code, undefined)),
+      });
       return Promise.resolve(agent);
     },
   };
@@ -79,9 +91,12 @@ function setup(clock?: ManualClock) {
   journal.attach(pi, ctx);
   const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir, ...(clock !== undefined ? { clock } : {}) });
 
+  /** A task started, its prompt not sent yet. */
+  const started = (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork"> & Partial<Pick<SubagentStartOptions, "expectMs" | "timeoutMs" | "mode">>) =>
+    subagents.start({ prompt: "the task", mode: "build", resultMode: "build", foreground: false, expectMs: 3_600_000, pi, ctx, ...options });
   /** A task begun: its prompt sent. */
-  const start = async (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork"> & Partial<Pick<SubagentStartOptions, "expectMs" | "timeoutMs" | "mode">>) => {
-    const task = await subagents.start({ prompt: "the task", mode: "build", resultMode: "build", foreground: false, expectMs: 3_600_000, pi, ctx, ...options });
+  const start = async (options: Parameters<typeof started>[0]) => {
+    const task = await started(options);
     await subagents.begin(task.id);
     return task;
   };
@@ -97,7 +112,7 @@ function setup(clock?: ManualClock) {
     );
   /** The texts of the events the journal recorded. */
   const events = () => entries.filter((entry) => entry.customType === "harness-event").map((entry) => String((entry.data as { text?: unknown }).text));
-  return { root, sessionsDir, launches, prompts, calls, children, start, ends, book, events };
+  return { root, sessionsDir, launches, prompts, calls, children, started, start, ends, book, events, subagents };
 }
 
 test("past its expected time, and each time the time doubles, a subagent's event says how long it ran, its cost, its last line, its own tasks with their logs", async () => {
@@ -164,6 +179,28 @@ test("a subagent's timeout stops its work: its end says it was stopped by its ti
   assert.equal(book.get(task.id)?.state, "stopped");
   assert.equal(book.get(task.id)?.stoppedBy, "timeout");
   assert.match(events().at(-1) ?? "", /stopped by its timeout \(60 s\)/);
+});
+
+test("a subagent's agent that exits under its prompt's call: its exit ends the task, failed, told once; the call's failure after it adds nothing", async () => {
+  let fail: (error: Error) => void = () => undefined;
+  const { root, started, subagents, children, book, events } = setup(undefined, () => new Promise((_resolve, reject) => (fail = reject)));
+  const task = await started({ name: "doomed", cwd: root });
+  const begun = subagents.begin(task.id);
+  children.at(-1)?.exit(null);
+  fail(new Error("agent a1 exited before it answered"));
+  await begun;
+  assert.equal(book.get(task.id)?.state, "failed");
+  assert.equal(events().length, 1, "its end, told once");
+  assert.match(events()[0] ?? "", /its agent exited \(code none\)/);
+});
+
+test("a prompt that never reaches its subagent, its agent alive: the task fails and says so, the call's error rethrown", async () => {
+  const { root, started, subagents, book, events } = setup(undefined, () => Promise.reject(new Error("the hub went away")));
+  const task = await started({ name: "unreached", cwd: root });
+  await assert.rejects(subagents.begin(task.id), /the hub went away/);
+  assert.equal(book.get(task.id)?.state, "failed");
+  assert.equal(events().length, 1);
+  assert.match(events()[0] ?? "", /its prompt did not reach the subagent: the hub went away/);
 });
 
 test("a later work of the same name continues its task (its id) and its session in its directory, in the mode of its new work; another directory is refused with the fork named", async () => {

@@ -80,7 +80,8 @@ in `hap` frames from the attach on, before the answer and after it alike: the sn
 last record it includes ([hap.md](hap.md#snapshot-and-stream)).
 
 An agent's exit (`agent_exited`, with its code and the number of its last record) is told after its
-stream ended: every record it wrote reaches the clients first, its last summary too. A terminal's
+stream ended: every record it wrote reaches the clients first, its last summary too. A call to it
+still unanswered then never will be: the client fails it (`agent_failed`). A terminal's
 output and exit are numbered the same way in the terminal's own stream (`terminal_output`,
 `terminal_exit`), and `terminal_open` answers with the screen and the last of them it includes.
 

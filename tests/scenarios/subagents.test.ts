@@ -111,14 +111,17 @@ export const scenario = defineScenario({
         memo.main = main;
         stand.script([
           { toolCalls: [subagent("probe", "Report the weather.")] },
-          { text: "delegated" },
-          { agent: "probe", toolCalls: [{ name: "bash", args: { command: 'echo "launch in env: ${HARNESS_SUBAGENT:-none}"; echo "agent: $(ps -o command= -p $PPID)"', timeout: 600 } }] },
+          { text: "delegated to probe" },
+          // its end held until the agent's run is over: it then wakes a run of its own
+          { agent: "probe", toolCalls: [{ name: "bash", args: { command: 'echo "launch in env: ${HARNESS_SUBAGENT:-none}"; echo "agent: $(ps -o command= -p $PPID)"', timeout: 600 } }], until: "probe delegated" },
           { agent: "probe", text: "probe report: sunny" },
           { text: "got the report", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to probe", mode: "build" });
         await until(main.model, () => startResult(main.model) !== undefined);
         assert.match(startResult(main.model) ?? "", /state: running/, "the task, at once");
+        await until(main.model, () => says(main.model, "assistant", "delegated to probe") && !main.model.running, "the agent's run over");
+        stand.open("probe delegated");
         await until(main.model, () => says(main.model, "custom", "probe report: sunny"), "its end told");
         await until(main.model, () => main.model.state.tasks.some((task) => task.kind === "subagent" && task.name === "probe" && task.state === "done"));
         await until(main.model, () => says(main.model, "assistant", "got the report") && !main.model.running);
@@ -139,12 +142,14 @@ export const scenario = defineScenario({
         const target = join(stand.project, "planned.txt");
         stand.script([
           { toolCalls: [subagent("planner", "Write planned.txt.", { mode: "plan" })] },
-          { text: "delegated" },
-          { agent: "planner", toolCalls: [{ name: "write", args: { path: target, content: "x" } }] },
+          { text: "delegated to planner" },
+          { agent: "planner", toolCalls: [{ name: "write", args: { path: target, content: "x" } }], until: "planner delegated" },
           { agent: "planner", text: "PLAN refused the write" },
           { text: "noted the refusal", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to planner", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "delegated to planner") && !main.model.running, "the agent's run over");
+        stand.open("planner delegated");
         await until(main.model, () => says(main.model, "assistant", "noted the refusal") && !main.model.running);
         assert.ok(says(main.model, "custom", "PLAN refused the write"));
         assert.equal(existsSync(target), false);
@@ -157,7 +162,7 @@ export const scenario = defineScenario({
         const target = join(stand.project, "built.txt");
         stand.script([
           { toolCalls: [subagent("builder", "Write built.txt.")] },
-          { text: "delegated" },
+          { text: "delegated to builder" },
           { agent: "builder", toolCalls: [{ name: "write", args: { path: target, content: "built" } }] },
           { agent: "builder", text: "written" },
           { text: "the change is in", on: "event" },
@@ -170,6 +175,8 @@ export const scenario = defineScenario({
         const request = childModel.interactions[0];
         assert.equal(request?.kind, "gate");
         assert.equal(request?.kind === "gate" ? request.payload.by : undefined, "builder");
+        // its end, held by its gate until the agent's run is over, then wakes a run of its own
+        await until(main.model, () => says(main.model, "assistant", "delegated to builder") && !main.model.running, "the agent's run over");
         await raw.api.call(child.id, { type: "harness_interaction_response", interactionId: request?.id ?? "", answer: { action: "allow" } });
         await until(main.model, () => says(main.model, "assistant", "the change is in") && !main.model.running);
         assert.equal(existsSync(target), true);
@@ -231,7 +238,7 @@ export const scenario = defineScenario({
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
           { toolCalls: [subagent("waiter", "Build it and report.")] },
-          { text: "delegated the build" },
+          { text: "delegated the build to waiter" },
           { agent: "waiter", toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "slow build", timeout_s: 600, expect_s: 600 } } }] },
           // it ends its run, waiting for its command, as the rules say
           { agent: "waiter", text: "waiting for the slow build" },
@@ -249,6 +256,8 @@ export const scenario = defineScenario({
         );
         const waiter = main.model.state.tasks.find((task) => task.kind === "subagent" && task.name === "waiter");
         assert.equal(waiter?.state, "running", "its work goes on");
+        // its end, which the stop below brings, wakes a run of its own
+        await until(main.model, () => says(main.model, "assistant", "delegated the build to waiter") && !main.model.running, "the agent's run over");
 
         // the operator stops its command: its end wakes the subagent, whose work then ends
         const build = childModel.state.tasks.find((task) => task.name === "slow build");
@@ -280,10 +289,15 @@ export const scenario = defineScenario({
         await raw.api.call(main.id, { type: "harness_prompt", text: "delegate the keeping", mode: "build" });
         await until(
           main.model,
-          () => main.model.state.tasks.some((task) => task.kind === "subagent" && task.name === "keeper" && (task.facts.tasks ?? []).filter((own) => own.state === "running").length === 2),
-          "its two tasks running under it",
+          () =>
+            main.model.state.tasks.some(
+              (task) => task.kind === "subagent" && task.name === "keeper" && (task.facts.tasks ?? []).filter((own) => own.state === "running").length === 2 && task.facts.report === "keeping them",
+            ),
+          "its two tasks running under it, its run's answer given",
         );
         const keeper = main.model.state.tasks.find((task) => task.kind === "subagent" && task.name === "keeper");
+        // its end, which the stop brings, wakes a run of its own
+        await until(main.model, () => says(main.model, "assistant", "delegated the keeping") && !main.model.running, "the agent's run over");
         await raw.api.call(main.id, { type: "harness_task_stop", taskId: keeper?.id ?? "" });
         await until(main.model, () => says(main.model, "assistant", "the keeper is stopped") && !main.model.running, "its end told");
         const stopped = main.model.state.tasks.find((task) => task.id === keeper?.id);
@@ -306,10 +320,12 @@ export const scenario = defineScenario({
           { toolCalls: [subagent("doomed", "Work.")] },
           { text: "started doomed" },
           // its own agent killed under it: no end of its run will come from it
-          { agent: "doomed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID", timeout: 600 } }] },
-          { text: "doomed failed: noted" },
+          { agent: "doomed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID", timeout: 600 } }], until: "doomed started" },
+          { text: "doomed failed: noted", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to doomed", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "started doomed") && !main.model.running, "the agent's run over");
+        stand.open("doomed started");
         await until(main.model, () => says(main.model, "assistant", "doomed failed: noted") && !main.model.running);
         const task = main.model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.name === "doomed");
         assert.equal(task?.state, "failed");
@@ -324,11 +340,13 @@ export const scenario = defineScenario({
         stand.script([
           { toolCalls: [subagent("mapper", "Map it.", { cwd: "app" })] },
           { text: "mapping" },
-          { agent: "mapper", toolCalls: [where] },
+          { agent: "mapper", toolCalls: [where], until: "mapping" },
           { agent: "mapper", text: "mapped the app" },
           { text: "the app mapped", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "map app", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "mapping") && !main.model.running, "the agent's run over");
+        stand.open("mapping");
         await until(main.model, () => says(main.model, "assistant", "the app mapped") && !main.model.running, "the app mapped");
         stand.script([{ toolCalls: [subagent("mapper", "Map the web.", { cwd: "web" })] }, { text: "refused: forking" }]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "now web", mode: "build" });
@@ -340,11 +358,13 @@ export const scenario = defineScenario({
         stand.script([
           { toolCalls: [subagent("surveyor", "Map the web.", { cwd: "web", fork: "mapper" })] },
           { text: "forking" },
-          { agent: "surveyor", toolCalls: [where] },
+          { agent: "surveyor", toolCalls: [where], until: "forking" },
           { agent: "surveyor", text: "surveyed the web" },
           { text: "forked", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "fork it", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "forking") && !main.model.running, "the agent's run over");
+        stand.open("forking");
         await until(main.model, () => says(main.model, "assistant", "forked") && !main.model.running, "the fork's report read");
         assert.ok(says(main.model, "custom", "surveyed the web"));
         const seen = JSON.stringify(requests().filter((request) => request.agent === "surveyor").at(-1)?.context.messages);
@@ -359,12 +379,14 @@ export const scenario = defineScenario({
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
           { toolCalls: [subagent("parent", "Delegate further.")] },
-          { text: "delegated" },
-          { agent: "parent", toolCalls: [subagent("grandchild", "x")] },
+          { text: "delegated to parent" },
+          { agent: "parent", toolCalls: [subagent("grandchild", "x")], until: "parent delegated" },
           { agent: "parent", text: "could not delegate" },
           { text: "parent could not delegate", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to parent", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "delegated to parent") && !main.model.running, "the agent's run over");
+        stand.open("parent delegated");
         await until(main.model, () => says(main.model, "assistant", "parent could not delegate") && !main.model.running);
         const requests = stand.requests() as { agent: string; context: { messages: unknown[] } }[];
         assert.match(JSON.stringify(requests.filter((request) => request.agent === "parent").at(-1)?.context.messages), /a subagent starts no subagents of its own/);

@@ -232,18 +232,23 @@ describe("subagents' folders", () => {
     stand.script([
       { toolCalls: [task("mapper", { cwd: tree })] },
       { text: "delegated" },
-      { agent: "mapper", text: "mapped the tree" },
+      // its end held until the agent's run is over: it then wakes a run of its own
+      { agent: "mapper", text: "mapped the tree", until: "mapper delegated" },
       { text: "mapper reported", on: "event" },
     ]);
     await workbench.prompt("map the tree", "build");
+    await until(answered("delegated"), "the agent's run over");
+    stand.open("mapper delegated");
     await until(answered("mapper reported"), "mapper's report read");
     stand.script([
       { toolCalls: [task("surveyor", { cwd: forkedTree, fork: "mapper" })] },
       { text: "forking" },
-      { agent: "surveyor", text: "surveyed the tree" },
+      { agent: "surveyor", text: "surveyed the tree", until: "surveyor forked" },
       { text: "surveyor reported", on: "event" },
     ]);
     await workbench.prompt("fork mapper", "build");
+    await until(answered("forking"), "the agent's run over");
+    stand.open("surveyor forked");
     await until(answered("surveyor reported"), "surveyor's report read");
 
     // mapper's session: marked, its first harness entry, with its name, the agent's session and its own id

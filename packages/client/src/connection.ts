@@ -31,10 +31,13 @@ export type ChannelFrame = Extract<HubFrame, { k: "chan_open" | "chan" | "chan_e
 
 type Waiter = { resolve(data: unknown): void; reject(error: Error): void };
 
+/** A HAP call's waiter: the agent it went to, whose exit fails it. */
+type HapWaiter = Waiter & { agent: string };
+
 export class HubConnection {
   private readonly transport: Transport;
   private readonly waiters = new Map<string, Waiter>();
-  private readonly hapWaiters = new Map<string, Waiter>();
+  private readonly hapWaiters = new Map<string, HapWaiter>();
   private readonly eventListeners = new Set<(event: HubEvent) => void>();
   private readonly hapListeners = new Set<(agent: string, record: HapRecord) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
@@ -109,6 +112,12 @@ export class HubConnection {
         for (const listener of this.eventListeners) {
           listener(frame.event);
         }
+        if (frame.event.ev === "agent_exited") {
+          // told after its whole stream: a call to it still unanswered never will be
+          this.failCalls(frame.event.agent);
+        } else {
+          // no call ends with another event
+        }
         break;
       case "hap": {
         const record = frame.rec as { type?: string; id?: unknown; ok?: boolean; success?: boolean; data?: unknown; error?: unknown };
@@ -180,9 +189,21 @@ export class HubConnection {
     this.counter += 1;
     const id = `${this.tag}-h${this.counter}`;
     return this.traced(id, record.type, agent, (resolve, reject) => {
-      this.hapWaiters.set(`${agent}.${id}`, { resolve, reject });
+      this.hapWaiters.set(`${agent}.${id}`, { agent, resolve, reject });
       this.transport.send({ k: "hap", agent, rec: { ...record, id } as HapRecord });
     }) as Promise<T>;
+  }
+
+  /** Fails every call to an agent that exited without answering it. */
+  private failCalls(agent: string): void {
+    for (const [key, waiter] of this.hapWaiters) {
+      if (waiter.agent === agent) {
+        this.hapWaiters.delete(key);
+        waiter.reject(new RequestError({ code: "agent_failed", message: `agent ${agent} exited before it answered` }));
+      } else {
+        // a call to another agent: still waiting for its answer
+      }
+    }
   }
 
   /** A request with its trace: sent, then answered (how long, and why not). */

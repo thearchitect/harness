@@ -268,10 +268,14 @@ export class Subagents {
       try {
         await run.session.send(prompt, "agent", run.task.facts.mode, this.deps.operatorMachine?.());
       } catch (error) {
-        // its subagent never took it: the task ends here, its waits with it
-        const message = error instanceof Error ? error.message : String(error);
-        this.finish(run, "failed", "", `its prompt did not reach the subagent: ${message}`);
-        throw error;
+        if (run.task.endedAt !== undefined) {
+          // its agent exited under the call: the exit, told first, ended the task and said why
+        } else {
+          // its subagent never took it: the task ends here, its waits with it
+          const message = error instanceof Error ? error.message : String(error);
+          this.finish(run, "failed", "", `its prompt did not reach the subagent: ${message}`);
+          throw error;
+        }
       }
     }
   }

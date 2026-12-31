@@ -182,10 +182,13 @@ export const scenario = defineScenario({
         const model = memo.model as AgentModel;
         const lanes = laned(model).length;
 
-        stand.claude([{ text: "in its own window" }]);
+        // its end held until the agent's run is over: it then wakes a run of its own
+        stand.claude([{ text: "in its own window", until: "behind started" }]);
         const items = model.items.length;
         stand.script([{ toolCalls: [builder("behind", "behind", {})] }, { text: "started" }, { text: "noted", on: "event" }]);
         await raw.api.call(agent, { type: "harness_prompt", text: "delegate in the background", mode: "build" });
+        await until(model, () => model.items.slice(items).some((item) => item.kind === "message" && item.message.role === "assistant" && text(item).includes("started")) && !model.running);
+        stand.open("behind started");
         await until(model, () => model.items.slice(items).some((item) => text(item).includes("noted")) && !model.running);
         const behind = model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.name === "behind");
         assert.equal(behind?.kind === "subagent" ? behind.facts.foreground : "", undefined);
