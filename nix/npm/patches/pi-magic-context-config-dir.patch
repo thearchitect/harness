@@ -1,9 +1,9 @@
 Package: @cortexkit/pi-magic-context
-Version: 0.49.182
+Version: 0.49.184
 Until: the CortexKit plugin that replaces this one, if it lets a host set the config directory (cortexkit/magic-context#1233: declined for this plugin), and reads session notes by project
 Test: tests/smoke/magic-context.test.ts
 
-pi-magic-context 0.49.182: its data's directory is its own variable (MAGIC_CONTEXT_STORAGE_DIR), its
+pi-magic-context 0.49.184: its data's directory is its own variable (MAGIC_CONTEXT_STORAGE_DIR), its
 user configuration's is only $XDG_CONFIG_HOME|~/.config + cortexkit/magic-context.jsonc — shared with
 every magic-context of the machine (pi, OpenCode). harness keeps its own, apart, in its home: with
 MAGIC_CONTEXT_CONFIG_DIR set (absolute) the user's file is $MAGIC_CONTEXT_CONFIG_DIR/magic-context.jsonc,
@@ -33,9 +33,162 @@ read by ids, it is shown for this session's notes only. ctx_note's description s
 by the project and no longer points to memory (ctx_memory is off). tests/smoke/magic-context.test.ts
 proves the sharing; the golden tools hold the text.
 
-diff -ru a/dist/index-672pzbzr.js b/dist/index-672pzbzr.js
---- a/dist/index-672pzbzr.js
-+++ b/dist/index-672pzbzr.js
+diff -ru a/dist/index-fy2stwkm.js b/dist/index-fy2stwkm.js
+--- a/dist/index-fy2stwkm.js
++++ b/dist/index-fy2stwkm.js
+@@ -296,9 +296,9 @@
+ 
+ ${rows}${footer}`;
+ }
+-function formatNoteBody(note, nowMs) {
++function formatNoteBody(note, nowMs, sessionId) {
+   const touchedAt = noteTouchedAt(note);
+-  const anchor = note.anchorOrdinal !== null ? ` ↳ @msg ${note.anchorOrdinal}` : "";
++  const anchor = note.anchorOrdinal !== null && note.sessionId === sessionId ? ` ↳ @msg ${note.anchorOrdinal}` : "";
+   const head = `- **#${note.id}** · ${formatNoteAge(touchedAt, nowMs)} · ${note.status}: ${note.content}${anchor}`;
+   if (note.type !== "smart")
+     return head;
+@@ -309,8 +309,8 @@
+   return `${head}
+   ${label}: ${condition}${failure}`;
+ }
+-function renderNotesById(entries, nowMs) {
+-  const lines = entries.map(({ noteId, note }) => note ? formatNoteBody(note, nowMs) : `- Note #${noteId}: not_found`);
++function renderNotesById(entries, nowMs, sessionId) {
++  const lines = entries.map(({ noteId, note }) => note ? formatNoteBody(note, nowMs, sessionId) : `- Note #${noteId}: not_found`);
+   return `## Notes by ID
+ 
+ ${lines.join(`
+@@ -418,7 +418,7 @@
+     clearNoteNudgeTriggerOnly(db, sessionId);
+     return null;
+   }
+-  const notes = getSessionNotes(db, sessionId);
++  const notes = getSessionNotes(db, sessionId, projectIdentity);
+   const readySmartNotes = projectIdentity ? getReadySmartNotes(db, projectIdentity) : [];
+   const totalCount = notes.length + readySmartNotes.length;
+   if (totalCount === 0) {
+@@ -3723,7 +3723,7 @@
+ }
+ 
+ // ../plugin/src/tools/ctx-note/constants.ts
+-var CTX_NOTE_DESCRIPTION = `Session notes are pending intentions: work you intend to return to, with its findings attached.
++var CTX_NOTE_DESCRIPTION = `Notes are pending intentions, shared by every session of this project on this machine: work you intend to return to, with its findings attached.
+ 
+ Use notes for:
+ - A finding to revisit when you return to the intended work
+@@ -3731,7 +3731,7 @@
+ - A backlog item with evidence already found
+ - Something the user explicitly asks you to note
+ 
+-Don't use notes for: the next few steps; a plan you are actively executing; restart/fold insurance; or a record of how things stand (world-state, a design at a point in time) with nothing you intend to do about it — that goes stale silently; a fact worth keeping is memory, the rest is nothing. Use todos for active work. If the detail already lives in a file, record the path and what to inspect — don't copy the file into a note. Durable project facts belong in ctx_memory, not notes.
++Don't use notes for: the next few steps; a plan you are actively executing; restart/fold insurance; or a record of how things stand (world-state, a design at a point in time) with nothing you intend to do about it — that goes stale silently. Use todos for active work. If the detail already lives in a file, record the path and what to inspect — don't copy the file into a note.
+ 
+ First line is the title (under 80 chars), followed by detail. Operations:
+ - write: save a new note (content required)
+@@ -3740,7 +3740,7 @@
+ - dismiss: retire 1–50 notes (note_ids). Dismiss a note when its work lands or is abandoned; a queue you never dismiss from stops being read.
+ - surface_condition: make it a smart note — an outside checker periodically tests the condition using only externally verifiable signals (GitHub state, files, git, releases, web), never this conversation or future actions; the note is parked until the condition holds.`;
+ var SMART_NOTES_DISABLED_REPLY = "Error: Smart notes are disabled; surface_condition is unavailable.";
+-var NOTES_FILTER_DESCRIPTION = "Read filter: all, active, pending, ready, dismissed. Omitted: active session notes plus every current project note; active shows only active-status notes.";
++var NOTES_FILTER_DESCRIPTION = "Read filter: all, active, pending, ready, dismissed. Omitted: the project's active notes; active shows only active-status notes.";
+ function withoutSmartNoteText(description) {
+   return description.replace("ready smart notes first, then newest", "newest first").split(`
+ - surface_condition:`)[0].split(" surface_condition parks")[0];
+@@ -5673,7 +5673,7 @@
+   return renderNotesById(noteIds.map((noteId) => ({
+     noteId,
+     note: getNoteByIdInScope(db, noteId, scope)
+-  })), nowMs);
++  })), nowMs, scope.sessionId);
+ }
+ function parseNoteIds(action, value) {
+   const max = action === "update" ? 1 : 50;
+@@ -5683,8 +5683,8 @@
+   return value;
+ }
+ var DEFAULT_READ_LIMIT = 25;
+-function writeTray(db, sessionId) {
+-  const active = getSessionNotes(db, sessionId);
++function writeTray(db, sessionId, projectPath) {
++  const active = getSessionNotes(db, sessionId, projectPath);
+   const oldest = active.reduce((min, note) => {
+     const touchedAt = noteTouchedAt(note);
+     return min === null || touchedAt < min ? touchedAt : min;
+@@ -5744,7 +5744,7 @@
+               content,
+               anchorOrdinal
+             });
+-            return ok3(`${formatWriteReply(note.id, writeTray(deps.db, sessionId), Date.now())}
++            return ok3(`${formatWriteReply(note.id, writeTray(deps.db, sessionId, resolveProject(ctx.cwd)), Date.now())}
+ wake plane active — create a scheduled wake instead; stored as a plain note.`);
+           }
+           if (dreamerEnabled !== true) {
+@@ -5774,7 +5774,7 @@
+           content,
+           anchorOrdinal
+         });
+-        return ok3(formatWriteReply(note.id, writeTray(deps.db, sessionId), Date.now()));
++        return ok3(formatWriteReply(note.id, writeTray(deps.db, sessionId, resolveProject(ctx.cwd)), Date.now()));
+       }
+       if (action === "dismiss") {
+         const projectIdentity = resolveProject(ctx.cwd);
+@@ -5868,7 +5868,7 @@
+ function readGlanceNotes(args) {
+   const projectIdentity = args.resolveProjectIdentity(args.cwd);
+   if (args.filter === undefined) {
+-    const sessionNotes = getSessionNotes(args.db, args.sessionId);
++    const sessionNotes = getSessionNotes(args.db, args.sessionId, projectIdentity);
+     const readySmartNotes = projectIdentity ? getReadySmartNotes(args.db, projectIdentity) : [];
+     const pendingSmartNotes = projectIdentity ? getPendingSmartNotes(args.db, projectIdentity) : [];
+     return [...sessionNotes, ...readySmartNotes, ...pendingSmartNotes];
+@@ -5883,6 +5883,7 @@
+   const status = statusByFilter[args.filter];
+   const sessionNotes = getNotes(args.db, {
+     sessionId: args.sessionId,
++    sessionProjectPath: projectIdentity,
+     type: "session",
+     status
+   });
+@@ -6055,19 +6056,15 @@
+ // ../plugin/src/tools/ctx-search/constants.ts
+ var CTX_SEARCH_DESCRIPTION = `Search the archive — everything that ever happened in this project, not just what is on your desk.
+ 
+-Retrieval matches meaning and exact words and fuses them, so phrase \`query\` as a natural-language question that still carries the exact terms you expect in the answer (paths, symbols, config keys, error strings); a bare keyword stack finds less.
+-- "where is the invoice template stored?"  (a location you once knew)
+-- "why did we choose SQLite over postgres?"  (a decision and its reasons)
+-- "how does the payment retry work?"  (a mechanism discussed or implemented earlier)
+-- Not: "upload client retry backoff config"
++Retrieval matches words, not meaning: put into \`query\` the exact terms you expect in the answer (paths, symbols, config keys, error strings, names). A hit holds all of them, else some; a paraphrase finds nothing.
++- "invoice template"  (a location you once knew)
++- "SQLite postgres"  (a decision and its reasons)
++- "payment retry"  (a mechanism discussed or implemented earlier)
+ 
+-Results only contain what you CANNOT currently see — memories already in <project-memory> and the live tail are filtered out. A query that is just memory ids (\`#7234\`, \`12, 34\`) resolves them directly.
++Results only contain what you CANNOT currently see — the live tail is filtered out.
+ 
+ Sources (omit for all):
+-- memory — rules, constraints, conventions; "what's our convention for X"
+ - message — the raw conversation behind compacted history; "did we discuss this"; hits carry ordinals for ctx_expand(start=N-10, end=N+5)
+-- git_commit — commit history; "when did this change" (pair with message for regression hunts)
+-- primer — reusable project Q&A distilled from recurring questions; "have we answered this before"
+ - note — parked follow-ups with their recorded text; "did we leave a follow-up"
+ Use from/to to restrict every source to an inclusive UTC date range.`;
+ 
+diff -ru a/dist/index-g7z1bgt4.js b/dist/index-g7z1bgt4.js
+--- a/dist/index-g7z1bgt4.js
++++ b/dist/index-g7z1bgt4.js
+@@ -2418,6 +2418,7 @@
+   const notes = [
+     ...getNotes(args.db, {
+       sessionId: args.sessionId,
++      sessionProjectPath: args.projectPath,
+       type: "session",
+       status: NOTE_SEARCHABLE_STATUSES
+     }),
+diff -ru a/dist/index-jthm72g2.js b/dist/index-jthm72g2.js
+--- a/dist/index-jthm72g2.js
++++ b/dist/index-jthm72g2.js
 @@ -107,14 +107,42 @@
  }
  function getNoteByIdInScope(db, noteId, scope) {
@@ -160,21 +313,10 @@ diff -ru a/dist/index-672pzbzr.js b/dist/index-672pzbzr.js
      };
    })).immediate();
  }
-diff -ru a/dist/index-mkq1nqxy.js b/dist/index-mkq1nqxy.js
---- a/dist/index-mkq1nqxy.js
-+++ b/dist/index-mkq1nqxy.js
-@@ -2418,6 +2418,7 @@
-   const notes = [
-     ...getNotes(args.db, {
-       sessionId: args.sessionId,
-+      sessionProjectPath: args.projectPath,
-       type: "session",
-       status: NOTE_SEARCHABLE_STATUSES
-     }),
-diff -ru a/dist/index-v48hfsf9.js b/dist/index-v48hfsf9.js
---- a/dist/index-v48hfsf9.js
-+++ b/dist/index-v48hfsf9.js
-@@ -764,7 +764,14 @@
+diff -ru a/dist/index-v6500xjf.js b/dist/index-v6500xjf.js
+--- a/dist/index-v6500xjf.js
++++ b/dist/index-v6500xjf.js
+@@ -1971,7 +1971,14 @@
      return xdg;
    return join(homeDir(), ".config");
  }
@@ -189,7 +331,7 @@ diff -ru a/dist/index-v48hfsf9.js b/dist/index-v48hfsf9.js
    return join(configHome(), "cortexkit", CONFIG_FILE_BASENAME);
  }
  function cortexKitProjectConfigBasePath(directory) {
-@@ -795,7 +802,7 @@
+@@ -2002,7 +2009,7 @@
  function resolveLegacyConfigSources(directory) {
    const userPaths = userScopeConfigPaths();
    return {
@@ -198,7 +340,7 @@ diff -ru a/dist/index-v48hfsf9.js b/dist/index-v48hfsf9.js
        ...legacySourcesForBase(join(configHome(), "opencode", CONFIG_FILE_BASENAME), "OpenCode user"),
        ...legacySourcesForBase(join(homeDir(), ".pi", "agent", CONFIG_FILE_BASENAME), "Pi user")
      ],
-@@ -809,12 +816,12 @@
+@@ -2016,12 +2023,12 @@
  function resolveLegacyConfigSourcesForHarness(directory, harness) {
    if (harness === "pi") {
      return {
@@ -213,149 +355,10 @@ diff -ru a/dist/index-v48hfsf9.js b/dist/index-v48hfsf9.js
      project: [
        ...legacySourcesForBase(join(directory, CONFIG_FILE_BASENAME), "project root"),
        ...legacySourcesForBase(join(directory, ".opencode", CONFIG_FILE_BASENAME), "OpenCode project")
-@@ -2788,9 +2795,9 @@
- 
- ${rows}${footer}`;
- }
--function formatNoteBody(note, nowMs) {
-+function formatNoteBody(note, nowMs, sessionId) {
-   const touchedAt = noteTouchedAt(note);
--  const anchor = note.anchorOrdinal !== null ? ` ↳ @msg ${note.anchorOrdinal}` : "";
-+  const anchor = note.anchorOrdinal !== null && note.sessionId === sessionId ? ` ↳ @msg ${note.anchorOrdinal}` : "";
-   const head = `- **#${note.id}** · ${formatNoteAge(touchedAt, nowMs)} · ${note.status}: ${note.content}${anchor}`;
-   if (note.type !== "smart")
-     return head;
-@@ -2801,8 +2808,8 @@
-   return `${head}
-   ${label}: ${condition}${failure}`;
- }
--function renderNotesById(entries, nowMs) {
--  const lines = entries.map(({ noteId, note }) => note ? formatNoteBody(note, nowMs) : `- Note #${noteId}: not_found`);
-+function renderNotesById(entries, nowMs, sessionId) {
-+  const lines = entries.map(({ noteId, note }) => note ? formatNoteBody(note, nowMs, sessionId) : `- Note #${noteId}: not_found`);
-   return `## Notes by ID
- 
- ${lines.join(`
-@@ -2910,7 +2917,7 @@
-     clearNoteNudgeTriggerOnly(db, sessionId);
-     return null;
-   }
--  const notes = getSessionNotes(db, sessionId);
-+  const notes = getSessionNotes(db, sessionId, projectIdentity);
-   const readySmartNotes = projectIdentity ? getReadySmartNotes(db, projectIdentity) : [];
-   const totalCount = notes.length + readySmartNotes.length;
-   if (totalCount === 0) {
-@@ -6776,7 +6783,7 @@
- }
- 
- // ../plugin/src/tools/ctx-note/constants.ts
--var CTX_NOTE_DESCRIPTION = `Session notes are pending intentions: work you intend to return to, with its findings attached.
-+var CTX_NOTE_DESCRIPTION = `Notes are pending intentions, shared by every session of this project on this machine: work you intend to return to, with its findings attached.
- 
- Use notes for:
- - A finding to revisit when you return to the intended work
-@@ -6784,7 +6791,7 @@
- - A backlog item with evidence already found
- - Something the user explicitly asks you to note
- 
--Don't use notes for: the next few steps; a plan you are actively executing; restart/fold insurance; or a record of how things stand (world-state, a design at a point in time) with nothing you intend to do about it — that goes stale silently; a fact worth keeping is memory, the rest is nothing. Use todos for active work. If the detail already lives in a file, record the path and what to inspect — don't copy the file into a note. Durable project facts belong in ctx_memory, not notes.
-+Don't use notes for: the next few steps; a plan you are actively executing; restart/fold insurance; or a record of how things stand (world-state, a design at a point in time) with nothing you intend to do about it — that goes stale silently. Use todos for active work. If the detail already lives in a file, record the path and what to inspect — don't copy the file into a note.
- 
- First line is the title (under 80 chars), followed by detail. Operations:
- - write: save a new note (content required)
-@@ -6793,7 +6800,7 @@
- - dismiss: retire 1–50 notes (note_ids). Dismiss a note when its work lands or is abandoned; a queue you never dismiss from stops being read.
- - surface_condition: make it a smart note — an outside checker periodically tests the condition using only externally verifiable signals (GitHub state, files, git, releases, web), never this conversation or future actions; the note is parked until the condition holds.`;
- var SMART_NOTES_DISABLED_REPLY = "Error: Smart notes are disabled; surface_condition is unavailable.";
--var NOTES_FILTER_DESCRIPTION = "Read filter: all, active, pending, ready, dismissed. Omitted: active session notes plus every current project note; active shows only active-status notes.";
-+var NOTES_FILTER_DESCRIPTION = "Read filter: all, active, pending, ready, dismissed. Omitted: the project's active notes; active shows only active-status notes.";
- function withoutSmartNoteText(description) {
-   return description.replace("ready smart notes first, then newest", "newest first").split(`
- - surface_condition:`)[0].split(" surface_condition parks")[0];
-@@ -8726,7 +8733,7 @@
-   return renderNotesById(noteIds.map((noteId) => ({
-     noteId,
-     note: getNoteByIdInScope(db, noteId, scope)
--  })), nowMs);
-+  })), nowMs, scope.sessionId);
- }
- function parseNoteIds(action, value) {
-   const max = action === "update" ? 1 : 50;
-@@ -8736,8 +8743,8 @@
-   return value;
- }
- var DEFAULT_READ_LIMIT = 25;
--function writeTray(db, sessionId) {
--  const active = getSessionNotes(db, sessionId);
-+function writeTray(db, sessionId, projectPath) {
-+  const active = getSessionNotes(db, sessionId, projectPath);
-   const oldest = active.reduce((min, note) => {
-     const touchedAt = noteTouchedAt(note);
-     return min === null || touchedAt < min ? touchedAt : min;
-@@ -8797,7 +8804,7 @@
-               content,
-               anchorOrdinal
-             });
--            return ok3(`${formatWriteReply(note.id, writeTray(deps.db, sessionId), Date.now())}
-+            return ok3(`${formatWriteReply(note.id, writeTray(deps.db, sessionId, resolveProject(ctx.cwd)), Date.now())}
- wake plane active — create a scheduled wake instead; stored as a plain note.`);
-           }
-           if (dreamerEnabled !== true) {
-@@ -8827,7 +8834,7 @@
-           content,
-           anchorOrdinal
-         });
--        return ok3(formatWriteReply(note.id, writeTray(deps.db, sessionId), Date.now()));
-+        return ok3(formatWriteReply(note.id, writeTray(deps.db, sessionId, resolveProject(ctx.cwd)), Date.now()));
-       }
-       if (action === "dismiss") {
-         const projectIdentity = resolveProject(ctx.cwd);
-@@ -8921,7 +8928,7 @@
- function readGlanceNotes(args) {
-   const projectIdentity = args.resolveProjectIdentity(args.cwd);
-   if (args.filter === undefined) {
--    const sessionNotes = getSessionNotes(args.db, args.sessionId);
-+    const sessionNotes = getSessionNotes(args.db, args.sessionId, projectIdentity);
-     const readySmartNotes = projectIdentity ? getReadySmartNotes(args.db, projectIdentity) : [];
-     const pendingSmartNotes = projectIdentity ? getPendingSmartNotes(args.db, projectIdentity) : [];
-     return [...sessionNotes, ...readySmartNotes, ...pendingSmartNotes];
-@@ -8936,6 +8943,7 @@
-   const status = statusByFilter[args.filter];
-   const sessionNotes = getNotes(args.db, {
-     sessionId: args.sessionId,
-+    sessionProjectPath: projectIdentity,
-     type: "session",
-     status
-   });
-@@ -9108,19 +9116,15 @@
- // ../plugin/src/tools/ctx-search/constants.ts
- var CTX_SEARCH_DESCRIPTION = `Search the archive — everything that ever happened in this project, not just what is on your desk.
- 
--Retrieval matches meaning and exact words and fuses them, so phrase \`query\` as a natural-language question that still carries the exact terms you expect in the answer (paths, symbols, config keys, error strings); a bare keyword stack finds less.
--- "where is the invoice template stored?"  (a location you once knew)
--- "why did we choose SQLite over postgres?"  (a decision and its reasons)
--- "how does the payment retry work?"  (a mechanism discussed or implemented earlier)
--- Not: "upload client retry backoff config"
-+Retrieval matches words, not meaning: put into \`query\` the exact terms you expect in the answer (paths, symbols, config keys, error strings, names). A hit holds all of them, else some; a paraphrase finds nothing.
-+- "invoice template"  (a location you once knew)
-+- "SQLite postgres"  (a decision and its reasons)
-+- "payment retry"  (a mechanism discussed or implemented earlier)
- 
--Results only contain what you CANNOT currently see — memories already in <project-memory> and the live tail are filtered out. A query that is just memory ids (\`#7234\`, \`12, 34\`) resolves them directly.
-+Results only contain what you CANNOT currently see — the live tail is filtered out.
- 
- Sources (omit for all):
--- memory — rules, constraints, conventions; "what's our convention for X"
- - message — the raw conversation behind compacted history; "did we discuss this"; hits carry ordinals for ctx_expand(start=N-10, end=N+5)
--- git_commit — commit history; "when did this change" (pair with message for regression hunts)
--- primer — reusable project Q&A distilled from recurring questions; "have we answered this before"
- - note — parked follow-ups with their recorded text; "did we leave a follow-up"
- Use from/to to restrict every source to an inclusive UTC date range.`;
- 
 diff -ru a/dist/index.js b/dist/index.js
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -61187,6 +61187,7 @@
+@@ -61027,6 +61027,7 @@
      memoryImportanceHistogram,
      sessionNoteCount: safeRead(() => getNotes(deps.db, {
        sessionId,
