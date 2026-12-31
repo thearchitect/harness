@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { VirtualTerminal } from "../drivers/terminal.ts";
-import { gridSnapshot, type GridSnapshot } from "./screens.ts";
+import { gridSnapshot, styleLine, type GridSnapshot } from "./screens.ts";
 
 async function snapshotOf(line: string): Promise<GridSnapshot> {
   const terminal = new VirtualTerminal(60, 1);
@@ -43,4 +43,11 @@ test("a run's time cut short by a narrow column reads the same whatever its digi
   assert.deepEqual(await snapshotOf("│ Took 0│ next"), await snapshotOf("│ Took 1│ next"));
   assert.deepEqual(await snapshotOf("\u001b[2mTook 0\u001b[0m│"), await snapshotOf("\u001b[2mTook 1\u001b[0m│"));
   assert.deepEqual(await snapshotOf("Took 12.│"), await snapshotOf("Took 0.4│"));
+});
+
+test("a style's text is masked before it is cut: a workspace path reads the same on any day", () => {
+  const line = (dir: string): string => styleLine([`/private/tmp/x/hs-abc123/project/.agent-workspace-tmp/${dir}/tasks/1798738774137-P5sVwtQE/`, "rgb(1, 2, 3)", "none", "400"]);
+  const ended = line("2026-12-31--23-59--01a2cd22-f54c-715d-b672-70169c6d28e0");
+  assert.equal(ended, "~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-x │ rgb(1, 2, 3) │ none │ 400");
+  assert.equal(line("2027-01-01--02-07--01a2cd49-6bcc-722b-9512-b858fec76402"), ended);
 });

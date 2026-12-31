@@ -303,8 +303,11 @@ export async function webRules(page: Page): Promise<string[]> {
   });
 }
 
-/** The page's volatile values written as placeholders, so its pixels compare between runs. */
-async function normalizePage(page: Page): Promise<void> {
+/**
+ * The page's volatile values written as placeholders, so its pixels compare between runs; what it
+ * wrote, each text as it was and as it is now, for restorePage.
+ */
+async function normalizePage(page: Page): Promise<[string, string][]> {
   const texts = await page.evaluate(() => {
     const found: string[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -314,6 +317,7 @@ async function normalizePage(page: Page): Promise<void> {
     return found;
   });
   // each text as normalizeText writes it (the same placeholders as the snapshots'), written back where it is still that text
+  const pairs = texts.map((text): [string, string] => [text, normalizeText(text)]);
   await page.evaluate((pairs: [string, string][]) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     let index = 0;
@@ -328,7 +332,38 @@ async function normalizePage(page: Page): Promise<void> {
     for (const field of document.querySelectorAll("textarea, input")) {
       (field as HTMLInputElement).style.caretColor = "transparent";
     }
-  }, texts.map((text): [string, string] => [text, normalizeText(text)]));
+  }, pairs);
+  return pairs;
+}
+
+/**
+ * The page's own texts back where normalizePage wrote placeholders (and its fields' caret), so the
+ * next screen of the page reads what it shows, whichever screen was taken before it.
+ */
+async function restorePage(page: Page, pairs: [string, string][]): Promise<void> {
+  await page.evaluate((pairs: [string, string][]) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let index = 0;
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode(), index += 1) {
+      const [was, is] = pairs[index] ?? ["", ""];
+      if (node.textContent === is && was !== is) {
+        node.textContent = was;
+      } else {
+        // nothing written here, or drawn anew since
+      }
+    }
+    for (const field of document.querySelectorAll("textarea, input")) {
+      (field as HTMLInputElement).style.caretColor = "";
+    }
+  }, pairs);
+}
+
+/**
+ * A visible text's line of the snapshot's styles: its text (masked whole, then cut: a value the cut
+ * would split, a workspace's date, is masked all the same) and its style's fields.
+ */
+export function styleLine([text, ...style]: string[]): string {
+  return [normalizeText(text ?? "").slice(0, 60), ...style].join(" │ ");
 }
 
 /** A page as compared: its accessibility snapshot, its visible texts' styles, its labelled regions' boxes; a line each. */
@@ -368,7 +403,7 @@ export async function pageSnapshot(page: Page): Promise<PageSnapshot> {
       }
       return "none";
     };
-    const styles: string[] = [];
+    const styles: string[][] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
       const element = node.parentElement;
@@ -380,7 +415,7 @@ export async function pageSnapshot(page: Page): Promise<PageSnapshot> {
         if (style.visibility === "hidden" || Number(style.opacity) === 0) {
           continue;
         } else {
-          styles.push([text.slice(0, 60), style.color, background(element), style.fontWeight, style.fontStyle, style.textDecorationLine, style.opacity].join(" │ "));
+          styles.push([text, style.color, background(element), style.fontWeight, style.fontStyle, style.textDecorationLine, style.opacity]);
         }
       }
     }
@@ -409,7 +444,7 @@ export async function pageSnapshot(page: Page): Promise<PageSnapshot> {
     }
     return { styles, regions };
   });
-  return { aria, styles: drawn.styles.map((line) => normalizeText(line)), regions: drawn.regions.map((line) => normalizeText(line)) };
+  return { aria, styles: drawn.styles.map(styleLine), regions: drawn.regions.map((line) => normalizeText(line)) };
 }
 
 /** Where two page snapshots first differ: the section, the line, what it was and what it is. */
@@ -479,15 +514,18 @@ export class ScreenBook {
   /** A web page: its snapshot compared with the baseline, its layout checked, drawn for the sheet. */
   async web(name: string, page: Page): Promise<void> {
     // the snapshot from the page's own text (each volatile value by its own placeholder), then the
-    // picture; the page settled first: the same snapshot two frames apart (a resize's scroll events
-    // still on their way change what a list shows, e.g. its Jump to latest)
+    // picture and the rules of layout on its placeholders, then its own texts back; the page settled
+    // first: the same snapshot two frames apart (a resize's scroll events still on their way change
+    // what a list shows, e.g. its Jump to latest)
     const snapshot = await settledSnapshot(page);
-    await normalizePage(page);
+    const masked = await normalizePage(page);
     const file = `${name}.web`;
     const png = join(this.options.report, `${file}.png`);
     writeFileSync(png, await page.screenshot({ animations: "disabled", caret: "hide" }));
+    const broken = await webRules(page);
+    await restorePage(page, masked);
     const compared = this.compare(file, snapshot, (before: PageSnapshot) => pageDifference(before, snapshot));
-    this.shots.push({ name, client: "web", png, problems: [...compared.problems, ...this.unknown(file, await webRules(page))], changed: compared.changed });
+    this.shots.push({ name, client: "web", png, problems: [...compared.problems, ...this.unknown(file, broken)], changed: compared.changed });
   }
 
   /**
