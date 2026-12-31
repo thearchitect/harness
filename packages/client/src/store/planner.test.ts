@@ -252,6 +252,33 @@ for (const [mode, files] of [
   });
 }
 
+test("a tab's journal the store does not know (not on its hub's list): asked what it has in P1; a file gone told to whoever shows it", async () => {
+  const world = setup({ "h:/shown": 50, "h:/unlisted": 40 });
+  const failed: string[] = [];
+  world.planner.onFailed((hub, file, error) => failed.push(`${hub}:${file} ${error instanceof RequestError ? error.code : String(error)}`));
+  // the lists name the shown one alone; a tab of a journal no list names, and one of a file gone
+  await world.sync.reconcile("h", [{ id: "/shown", path: "/shown", cwd: "/", modified: 0, messageCount: 0, generation: "g", count: 50 } as unknown as SessionListItem], 0);
+  // and an agent's tab: its journal is its hub's to tell, never asked
+  await world.run({ tabs: [tab("h", "/shown"), { ...tab("h", "/unlisted"), probe: true }, { ...tab("h", "/gone"), probe: true }, tab("h", "/agents")], shown: 0, needs: [end("h", "/shown")], prefetch: "tabs" });
+  assert.ok(!world.asked.some((read) => read.file === "/agents"), "an agent's tab not asked");
+  const background = world.asked.filter((read) => read.file !== "/shown");
+  assert.deepEqual(
+    background.filter((read) => read.from === 1 && read.to === 2).map((read) => read.file).sort(),
+    ["/gone", "/unlisted"],
+    "each asked its first entry (P1, or P2 while its hub's P1 read is in flight)",
+  );
+  assert.equal(background.filter((read) => read.file === "/gone").length, 1, "a file gone: asked once");
+  assert.deepEqual(failed, ["h:/gone not_found"]);
+  assert.deepEqual((await world.store.held("h", "/unlisted"))?.missing, [], "read whole");
+});
+
+test("ui.prefetch off: a background tab's journal the store does not know is not read", async () => {
+  const world = setup({ "h:/shown": 50, "h:/unlisted": 40 });
+  await world.sync.reconcile("h", [{ id: "/shown", path: "/shown", cwd: "/", modified: 0, messageCount: 0, generation: "g", count: 50 } as unknown as SessionListItem], 0);
+  await world.run({ tabs: [tab("h", "/shown"), { ...tab("h", "/unlisted"), probe: true }], shown: 0, needs: [end("h", "/shown")], prefetch: "off" });
+  assert.deepEqual([...new Set(world.asked.map((read) => read.file))], ["/shown"]);
+});
+
 test("a store replaced under the window: nothing known of the old one holds, the shown tab read again into the new one", async () => {
   // the store behind the window: switched to a new, empty one as a failed thread's is
   let backing: SessionStore = memoryStore();

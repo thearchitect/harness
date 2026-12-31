@@ -9,7 +9,8 @@
 //   point (its end on opening; a jump, a search match, a kept place: around it), what lies below the
 //   stored branch when the view reaches it, the whole journal while a search is open or the point is
 //   not in the store yet; its lanes whole. Sent at once, one read in flight per file;
-// - P1: the ends of the other tabs, the nearest to the shown one first; one in flight per hub;
+// - P1: the ends of the other tabs, the nearest to the shown one first (a journal no list names asked
+//   what it has: a file gone is told, and its tab goes); one in flight per hub;
 // - P2: the tabs' bodies from their ends back, the shown one first, then by recency; one per hub;
 // - P3: the hubs' lists' sessions: their ends, then their bodies, the most recently changed first;
 //   one in flight for the window.
@@ -79,7 +80,12 @@ export function within(gaps: readonly NumberRange[], range: NumberRange): Number
 export type Need = { hub: string; file: string; point: "end" | number | "unknown"; edge: number | undefined; whole: boolean; probe: boolean; lanes: readonly string[] };
 
 /** A tab of the window: its hub and its session's file (undefined: none written yet). */
-export type AttendedTab = { hub: string; file: string | undefined };
+export type AttendedTab = {
+  hub: string;
+  file: string | undefined;
+  /** Whether its journal, when the store knows nothing of it, is asked what it has: a tab without its agent (an agent's journal is told by its hub). */
+  probe?: boolean;
+};
 
 /** What the window attends to (Workbench.attention): its tabs in order, the shown one, what the shown windows need, the tabs by recency, `ui.prefetch`. */
 export type Attention = { tabs: readonly AttendedTab[]; shown: number | undefined; needs: readonly Need[]; recent: readonly number[]; prefetch: PrefetchMode };
@@ -318,14 +324,18 @@ export class ReadPlanner {
     this.planClass(2, bodies, (held) => ({ ranges: "all", focus: held.count }));
   }
 
-  /** One class over tabs, one read in flight per hub: the first work of each hub sent; the store asked what it holds of every tab it does not know. */
+  /**
+   * One class over tabs, one read in flight per hub: the first work of each hub sent; the store asked
+   * what it holds of every tab it does not know, and a tab's journal it has no count of asked what it
+   * has (its first entry: a file gone answers so, and the window removes its tab).
+   */
   private planClass(cls: ReadClass, tabs: readonly AttendedTab[], wanted: (held: Held) => Wanted): void {
     const engaged = new Set([...this.flying.values()].filter((read) => read.class === cls).map((read) => read.hub));
     for (const tab of tabs) {
       if (tab.file === undefined) {
         // nothing written yet
       } else {
-        const job = this.job(tab.hub, tab.file, cls, false, wanted);
+        const job = this.job(tab.hub, tab.file, cls, tab.probe === true ? "unknown" : false, wanted);
         if (job?.kind === "read" && engaged.has(tab.hub)) {
           // its hub reads one of this class already
         } else {
@@ -384,8 +394,12 @@ export class ReadPlanner {
     }
   }
 
-  /** What a file asks for in a class: undefined when nothing (its hub away, it is left, nothing of it wanted is missing). */
-  private job(hub: string, file: string, cls: ReadClass, probe: boolean, wanted: (held: Held) => Wanted): Job | undefined {
+  /**
+   * What a file asks for in a class: undefined when nothing (its hub away, it is left, nothing of it
+   * wanted is missing). `probe`: whether a journal of no count known is asked what it has — `unknown`,
+   * only one the store knows nothing of (a journal told unwritten is left to its hub to tell).
+   */
+  private job(hub: string, file: string, cls: ReadClass, probe: boolean | "unknown", wanted: (held: Held) => Wanted): Job | undefined {
     const key = keyOf(hub, file);
     const held = this.held.get(key);
     let job: Job | undefined;
@@ -397,7 +411,8 @@ export class ReadPlanner {
       job = { kind: "ask" };
     } else if (held === null || (held.generation === "" && held.count === 0)) {
       // its count not known: asked what it has (its first entry) when it may be asked, else told by its hub
-      job = probe ? { kind: "read", range: { from: 1, to: 2 } } : undefined;
+      const asks = probe === "unknown" ? held === null : probe;
+      job = asks ? { kind: "read", range: { from: 1, to: 2 } } : undefined;
     } else {
       const want = wanted(held);
       const gaps = want.ranges === "all" ? held.missing : want.ranges.flatMap((range) => within(held.missing, range));

@@ -671,7 +671,7 @@ export class Workbench {
     const shown = active !== undefined ? tabs.findIndex((tab) => sameTab(tab, active)) : -1;
     const used = (index: number): number => this.usedAt.get(`${tabs[index]?.hub}/${tabs[index]?.sessionId}`) ?? 0;
     const recent = tabs.map((_, index) => index).sort((a, b) => used(b) - used(a));
-    const attended = tabs.map((tab) => ({ hub: tab.hub, file: tab.sessionFile ?? tab.agent?.sessionFile }));
+    const attended = tabs.map((tab) => ({ hub: tab.hub, file: tab.sessionFile ?? tab.agent?.sessionFile, probe: tab.agent === undefined }));
     const searching = this.searchState !== undefined && active !== undefined && sameTab(this.searchState.tab, active);
     const model = this.shownModel();
     const source = model !== undefined ? this.client.sourceOf(model) : undefined;
@@ -787,6 +787,7 @@ export class Workbench {
     this.followDrafts();
     this.followShown();
     this.followStored();
+    this.decideHelp();
     this.seeShown();
     this.followWindows();
     this.sayKeyProblems();
@@ -941,16 +942,40 @@ export class Workbench {
    * Keeps what is shown true as the tabs change: the shown session's place among its hub's tabs, or
    * (it went) its neighbour; a choice whose session to go back to went goes back to none.
    */
-  /** The session shown without its agent (it starts meanwhile, or not at all): drawn from the store, its model made once. */
+  /**
+   * Every tab without its agent (shown or not, its agent starting meanwhile or not at all): drawn from
+   * the store, its model made once, its state (tasks, mode, footer, name) folded from its file as the
+   * read planner copies it; a window held for it only among those kept (ClientModel.sourceFor).
+   */
   private followStored(): void {
-    const tab = this.activeTab();
-    const file = tab?.sessionFile;
-    if (tab === undefined || tab.agent !== undefined || tab.unavailable !== undefined || file === undefined || file === "") {
-      return; // nothing shown, its agent's model, or nothing written
-    } else if (this.client.storedModel(tab.hub, file) !== undefined || !this.client.connections.has(tab.hub)) {
-      return; // made already, or its hub not here
-    } else {
-      this.client.openStored(tab.hub, file, { sessionId: tab.sessionId, cwd: tab.cwd });
+    for (const tab of this.tabs()) {
+      const file = tab.sessionFile;
+      if (tab.agent !== undefined || tab.unavailable !== undefined || file === undefined || file === "") {
+        // its agent's model, or nothing written
+      } else if (this.client.storedModel(tab.hub, file) !== undefined || !this.client.connections.has(tab.hub)) {
+        // made already, or its hub not here
+      } else {
+        this.client.openStored(tab.hub, file, { sessionId: tab.sessionId, cwd: tab.cwd });
+      }
+    }
+  }
+
+  /** Tabs whose help is decided once their window is ready (by `hub/sessionId`): whether they talked is read from what the store holds then. */
+  private readonly helpPending = new Map<string, string>();
+
+  /** The help of each pending tab decided, once its window is ready; a tab closed, or served by another agent, dropped. */
+  private decideHelp(): void {
+    for (const [key, agentId] of [...this.helpPending]) {
+      const tab = this.tabs().find((candidate) => `${candidate.hub}/${candidate.sessionId}` === key);
+      const model = tab?.agent?.id === agentId ? this.client.full.get(agentKey(tab.hub, agentId)) : undefined;
+      if (tab === undefined || model === undefined) {
+        this.helpPending.delete(key); // closed, or its agent another (or not followed any more)
+      } else if (!model.windowReady) {
+        // not yet: whether it talked is not known
+      } else {
+        this.helpPending.delete(key);
+        this.showHelp(tab);
+      }
     }
   }
 
@@ -3922,8 +3947,11 @@ export class Workbench {
    */
   private showHelp(tab: Tab): void {
     const model = tab.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    if (model === undefined) {
+    if (model === undefined || tab.agent === undefined) {
       return; // no agent yet (it comes with it)
+    } else if (!model.windowReady) {
+      // whether it talked is read from the store: decided once its window is ready (decideHelp)
+      this.helpPending.set(`${tab.hub}/${tab.sessionId}`, tab.agent.id);
     } else if (talked(model)) {
       return; // a conversation: the help is Ctrl+H's
     } else {
