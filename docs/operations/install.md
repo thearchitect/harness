@@ -164,7 +164,8 @@ granted once, to **Harness**.
   own, `~/.harness/macos/signing.keychain-db`, its random password in `signing.password` (0600, in
   `macos/`, 0700). It is made the first time `harness __apps` or the hub needs it, with no
   administrator and no dialog, also outside a GUI session (a remote switch); it is not in your
-  keychains' search list, and it never locks by itself. `harness doctor` checks its modes and that it
+  keychains' search list (but for a signing on a macOS whose codesign finds it only there, such as
+  macOS 26: then for that signing alone), and it never locks by itself. `harness doctor` checks its modes and that it
   opens.
 - **Replacing the copy**: each change is built beside it (`~/Applications/.staging-Harness.app`),
   signed, checked against harness's requirement and swapped in at once — an unsigned app never

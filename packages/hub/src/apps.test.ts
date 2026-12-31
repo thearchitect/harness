@@ -289,10 +289,11 @@ function bundleApp(bundle: string): string {
  * identifier given, the bundle's read from its Info.plist), checked against the requirement and the
  * identifier it names; `plutil` sets and reads a value (fakePlutil); `Harness --swap`
  * exchanges two directories; `lsregister` registers. Every call recorded, with what it was given on
- * stdin. The user's search list: the login keychain under `root`.
+ * stdin. The user's search list: the login keychain under `root`; with `listNeeded`, codesign finds
+ * no identity in a keychain off it (macOS 26).
  */
-function fakeMac(root: string): { run: SystemRun; ran: { command: string; args: string[]; input?: string }[]; searchList: string[]; failVerify: boolean; certificates: number } {
-  const fake = { ran: [] as { command: string; args: string[]; input?: string }[], searchList: [join(root, "login.keychain-db")], failVerify: false, certificates: 0, run: undefined as unknown as SystemRun };
+function fakeMac(root: string): { run: SystemRun; ran: { command: string; args: string[]; input?: string }[]; searchList: string[]; failVerify: boolean; listNeeded: boolean; certificates: number } {
+  const fake = { ran: [] as { command: string; args: string[]; input?: string }[], searchList: [join(root, "login.keychain-db")], failVerify: false, listNeeded: false, certificates: 0, run: undefined as unknown as SystemRun };
   const ok = (stdout = ""): { code: number; stdout: string; stderr: string } => ({ code: 0, stdout, stderr: "" });
   const fail = (stderr: string): { code: number; stdout: string; stderr: string } => ({ code: 1, stdout: "", stderr });
   const keychain = (path: string): { password: string; certificate?: string } => JSON.parse(readFileSync(path, "utf8")) as { password: string; certificate?: string };
@@ -343,6 +344,8 @@ function fakeMac(root: string): { run: SystemRun; ran: { command: string; args: 
         }
       }
       return ok();
+    } else if (name === "codesign" && args[0] === "--force" && fake.listNeeded && !fake.searchList.includes(args[args.indexOf("--keychain") + 1] ?? "")) {
+      return fail(`${args[args.indexOf("--sign") + 1]}: no identity found`);
     } else if (name === "codesign" && args[0] === "--force") {
       const path = args.at(-1) ?? "";
       const certificate = args[args.indexOf("--sign") + 1] ?? "";
@@ -482,6 +485,26 @@ test("macOS: Harness.app copied with its own executables, configured for this us
   assert.equal(harnessAppOf("darwin", join(bare, "bin", "harness")), undefined);
   assert.deepEqual(await ensureApps({ ...updated, harness: undefined }), { signing: "none", harness: "none", browser: "current", kittyConfig: "none" });
   assert.ok(existsSync(path));
+});
+
+// Two placings at once are two processes (the hub's start, `harness __apps`): apps.lock keeps them
+// one after the other (packages/store/src/lock.test.ts proves the lock between processes; within one
+// process it does not exclude), so each signing finds the list as the one before it left it.
+test("macOS: where codesign finds no identity off the search list, each placing signs with ours in the list and off it after", async () => {
+  const root = mkdtempSync(join(tmpdir(), "harness-app-"));
+  const one = desktopBundle(root, "one");
+  const two = desktopBundle(join(root, "next"), "two");
+  const fake = fakeMac(root);
+  fake.listNeeded = true;
+  const login = join(root, "login.keychain-db");
+  const keychain = join(root, "harness", "macos", "signing.keychain-db");
+  assert.equal((await ensureApps(harnessPlace(root, one.executable, fake))).harness, "placed");
+  assert.equal((await ensureApps(harnessPlace(root, two.executable, fake))).harness, "refreshed");
+  assert.equal(readFileSync(join(root, "home", "Applications", "Harness.app", "Contents", "MacOS", "kitty"), "utf8"), "kitty of two");
+  const lists = fake.ran.filter((run) => run.command === "security" && run.args[0] === "list-keychains" && run.args.includes("-s")).map((run) => run.args.slice(run.args.indexOf("-s") + 1));
+  // made (create-keychain adds it, taken off), then each signing joins and leaves in turn
+  assert.deepEqual(lists, [[login], [login, keychain], [login], [login, keychain], [login]]);
+  assert.deepEqual(fake.searchList, [login]);
 });
 
 test("macOS: a harness command without its bundle's Harness.app is told, naming where it looked; none to tell with the app beside it, or on Linux", () => {

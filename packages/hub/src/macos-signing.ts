@@ -5,9 +5,13 @@
 // next build).
 //
 // ~/.harness/macos/ (0700, store/home.ts prepareHome):
-// - signing.keychain-db — a keychain of its own, never in the user's search list, never locked by
-//   time; it holds the self-signed certificate `CN=harness code signing` and its private key, which
-//   codesign alone may use without asking (its partition list);
+// - signing.keychain-db — a keychain of its own, never locked by time; it holds the self-signed
+//   certificate `CN=harness code signing` and its private key, which codesign alone may use without
+//   asking (its partition list). It stays off the user's search list: it never locks, so anything
+//   that walks the user's identities (a browser choosing a client certificate, for one) would find
+//   its key ready. It joins the list only for a signing whose codesign finds no identity off it
+//   (macOS 26 does so even given --keychain and the SHA-1; macOS 27 finds it), and leaves it after
+//   (signApp); the list is the macOS user's, so nothing touches it where signing works off it;
 // - signing.password — the keychain's random password (0600). Not the login keychain: it would
 //   need the login password or a dialog, and does not open outside a GUI session — and the signing
 //   must work on a remote switch.
@@ -124,6 +128,8 @@ export async function ensureSigning(place: SigningPlace, run: SystemRun, openssl
   const password = existsSync(place.password);
   if (keychain && password) {
     await unlockSigning(place, run, readPassword().trim());
+    // a signing cut short between joining the list and leaving it left ours there: taken off at the next opening
+    await leaveSearchList(run, place.keychain);
     return { signing: { keychain: place.keychain, certificate: await certificateOf(place, run) }, outcome: "current" };
   } else if (keychain || password) {
     throw new Error(`${keychain ? place.keychain : place.password} is there without ${keychain ? place.password : place.keychain}: harness makes neither again over it (move both away for a new certificate, and grant Harness's permissions again)`);
@@ -161,7 +167,7 @@ async function makeIdentity(place: SigningPlace, run: SystemRun, openssl: string
   writeAtomic(place.password, `${password}\n`, 0o600);
   await security(run, `create-keychain -p ${password} ${quoted(place.keychain)}`, "creating the signing keychain");
   chmodSync(place.keychain, 0o600);
-  await leaveSearchList(place, run);
+  await leaveSearchList(run, place.keychain);
   // no timeout, no lock at sleep: it stays open for a switch at any time
   await must(run, SECURITY, ["set-keychain-settings", place.keychain], "the signing keychain's settings");
   await unlockSigning(place, run, password);
@@ -192,26 +198,102 @@ async function makeIdentity(place: SigningPlace, run: SystemRun, openssl: string
   }
 }
 
-/** The user's search list without harness's keychain (`create-keychain` may add it): nothing else finds or asks for it. */
-async function leaveSearchList(place: SigningPlace, run: SystemRun): Promise<void> {
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** The user's keychains' search list, in its order (`security list-keychains` quotes each path). */
+async function searchList(run: SystemRun): Promise<string[]> {
   const listed = await must(run, SECURITY, ["list-keychains", "-d", "user"], "the keychains' search list");
-  const keychains = [...listed.matchAll(/"([^"]+)"/g)].map((match) => match[1] as string);
-  if (keychains.includes(place.keychain)) {
-    await must(run, SECURITY, ["list-keychains", "-d", "user", "-s", ...keychains.filter((path) => path !== place.keychain)], "the keychains' search list");
+  return [...listed.matchAll(/"([^"]+)"/g)].map((match) => match[1] as string);
+}
+
+/**
+ * The user's search list without harness's keychain (`create-keychain` may add it, a signing adds it
+ * for a while): nothing else finds or asks for it. The list is read again just before (`-s` replaces
+ * it whole): every other entry stays, in its order.
+ */
+async function leaveSearchList(run: SystemRun, keychain: string): Promise<void> {
+  const keychains = await searchList(run);
+  if (keychains.includes(keychain)) {
+    await must(run, SECURITY, ["list-keychains", "-d", "user", "-s", ...keychains.filter((path) => path !== keychain)], "the keychains' search list");
   } else {
     // not in it
   }
 }
 
+/** harness's keychain at the end of the user's search list (the login keychain stays first). */
+async function joinSearchList(run: SystemRun, keychain: string): Promise<void> {
+  const keychains = await searchList(run);
+  if (keychains.includes(keychain)) {
+    // left there by a signing cut short: taken off after this one
+  } else {
+    await must(run, SECURITY, ["list-keychains", "-d", "user", "-s", ...keychains, keychain], "the keychains' search list");
+  }
+}
+
 /**
- * Signs an app's copy: its nested kitty with the app's identifier first, then the bundle, whose
- * identifier is its Info.plist's — written there before (no --deep: it would sign kitty again under
- * a name of its own).
+ * codesign's two steps on an app's copy: its nested kitty with the app's identifier first, then the
+ * bundle, whose identifier is its Info.plist's (no --deep: it would sign kitty again under a name of
+ * its own). "no identity" when codesign does not find harness's identity; any other failure thrown.
+ */
+async function codesignApp(run: SystemRun, signing: Signing, app: string, identifier: string): Promise<"signed" | "no identity"> {
+  const sign = ["--force", "--timestamp=none", "--keychain", signing.keychain, "--sign", signing.certificate];
+  const steps: [string[], string][] = [
+    [[...sign, "-i", identifier, join(app, "Contents", "MacOS", "kitty")], "signing Harness.app's kitty"],
+    [[...sign, app], "signing Harness.app"],
+  ];
+  for (const [args, what] of steps) {
+    const done = await run(CODESIGN, args);
+    if (done.code === 0) {
+      // signed
+    } else if (/no identity found/.test(done.stderr)) {
+      return "no identity";
+    } else {
+      throw new Error(`${what}: ${done.stderr.trim() || `${CODESIGN} exited with ${done.code}`}`);
+    }
+  }
+  return "signed";
+}
+
+/**
+ * Signs an app's copy, its Info.plist's identifier written before. Off the search list first; when
+ * codesign finds no identity there (macOS 26), with harness's keychain joined to the list for this
+ * signing alone, and taken off it after, whatever the signing came to. Called under the home's
+ * apps.lock, as all signing is (apps.ts ensureApps): one signing never takes the keychain off the
+ * list while another signs. A signing cut short between the two leaves it there until the next
+ * opening of the signing (ensureSigning).
  */
 export async function signApp(run: SystemRun, signing: Signing, app: string, identifier: string): Promise<void> {
-  const sign = ["--force", "--timestamp=none", "--keychain", signing.keychain, "--sign", signing.certificate];
-  await must(run, CODESIGN, [...sign, "-i", identifier, join(app, "Contents", "MacOS", "kitty")], "signing Harness.app's kitty");
-  await must(run, CODESIGN, [...sign, app], "signing Harness.app");
+  if ((await codesignApp(run, signing, app, identifier)) === "signed") {
+    // found off the list
+  } else {
+    await joinSearchList(run, signing.keychain);
+    const retried = await codesignApp(run, signing, app, identifier).then(
+      (outcome) => ({ outcome }),
+      (error: unknown) => ({ error }),
+    );
+    const left = await leaveSearchList(run, signing.keychain).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    let failed: string | undefined;
+    if ("error" in retried) {
+      failed = messageOf(retried.error);
+    } else if (retried.outcome === "no identity") {
+      failed = `signing Harness.app: codesign finds no identity ${signing.certificate}, also with ${signing.keychain} in the search list`;
+    } else {
+      failed = undefined;
+    }
+    if (left !== undefined) {
+      const stays = `${signing.keychain} stays in the search list until the next opening: ${messageOf(left)}`;
+      throw new Error(failed !== undefined ? `${failed}; and ${stays}` : stays);
+    } else if (failed !== undefined) {
+      throw new Error(failed);
+    } else {
+      // signed with the keychain in the list, which it left
+    }
+  }
 }
 
 /** Whether an app's copy satisfies harness's requirement, its kitty too: undefined, else why not. */
