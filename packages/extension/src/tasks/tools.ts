@@ -180,7 +180,7 @@ export type TaskToolsDeps = {
 type TtySendParams = {
   text?: string | undefined;
   keys?: string[] | undefined;
-  mouse?: { action: MouseAction["kind"]; at: [number, number]; button?: MouseButton | "up" | "down" | undefined; mods?: ("shift" | "alt" | "ctrl")[] | undefined } | undefined;
+  mouse?: { action: MouseAction["kind"]; at: number[]; button?: MouseButton | "up" | "down" | undefined; mods?: ("shift" | "alt" | "ctrl")[] | undefined } | undefined;
   resize?: { cols: number; rows: number } | undefined;
 };
 
@@ -688,7 +688,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       mouse: Type.Optional(
         Type.Object({
           action: Type.Union([Type.Literal("click"), Type.Literal("down"), Type.Literal("up"), Type.Literal("move"), Type.Literal("scroll")]),
-          at: Type.Tuple([Type.Integer({ minimum: 1 }), Type.Integer({ minimum: 1 })]),
+          at: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 2, maxItems: 2 }),
           button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("middle"), Type.Literal("right"), Type.Literal("up"), Type.Literal("down")])),
           mods: Type.Optional(Type.Array(Type.Union([Type.Literal("shift"), Type.Literal("alt"), Type.Literal("ctrl")]))),
         }),

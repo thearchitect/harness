@@ -1209,18 +1209,12 @@
             },
             "at": {
               "type": "array",
-              "additionalItems": false,
-              "items": [
-                {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              ],
-              "minItems": 2
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "minItems": 2,
+              "maxItems": 2
             },
             "button": {
               "anyOf": [
