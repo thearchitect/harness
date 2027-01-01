@@ -12,8 +12,8 @@
 // screen.txt: the waits on it and its watched rows.
 
 import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding-agent";
-import { createWriteStream, mkdirSync, readdirSync, readFileSync, writeFileSync, type WriteStream } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { createWriteStream, mkdirSync, readdirSync, readFileSync, type WriteStream } from "node:fs";
+import { writeAtomic } from "#store/atomic.ts";
 import { join } from "node:path";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { TtyChange, TtySnapshot } from "#protocol/tty.ts";
@@ -91,6 +91,24 @@ export async function replayCast(path: string): Promise<ScreenStream> {
   return stream;
 }
 
+/**
+ * screen.txt written whole through the store (writeAtomic), after what is waiting in the event loop
+ * has run: the changes that came meanwhile are in the next screen written (latest wins). A file that
+ * could not be written leaves the last one: the screen is looked at all the same.
+ */
+function screenWritten(path: string, text: string): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(() => {
+      try {
+        writeAtomic(path, text);
+      } catch {
+        // the last screen written stays
+      }
+      resolve();
+    });
+  });
+}
+
 /** The next free number of a picture or a snapshot in a task's directory (shot-1, shot-2…). */
 function nextShot(dir: string): number {
   const taken = readdirSync(dir).map((name) => /^shot-(\d+)\./.exec(name)?.[1]).filter((n): n is string => n !== undefined).map(Number);
@@ -109,13 +127,13 @@ export async function keepScreen(screen: Screen, dir: string, options: { image: 
     const { initRaster, png } = await import("../raster.ts");
     await initRaster();
     kept.image = join(dir, `shot-${shot}.png`);
-    writeFileSync(kept.image, png(screenSvg(screen.cells(), { colors: DARK_TERMINAL }), { scale: 1, fonts: "terminal" }));
+    writeAtomic(kept.image, Buffer.from(png(screenSvg(screen.cells(), { colors: DARK_TERMINAL }), { scale: 1, fonts: "terminal" })));
   } else {
     // no picture asked for
   }
   if (options.snapshot) {
     kept.snapshot = join(dir, `shot-${shot}.txt`);
-    writeFileSync(kept.snapshot, `${screenBlock(screen, { styles: options.styles, ...(options.exit !== undefined ? { exit: options.exit } : {}) })}\n`);
+    writeAtomic(kept.snapshot, `${screenBlock(screen, { styles: options.styles, ...(options.exit !== undefined ? { exit: options.exit } : {}) })}\n`);
   } else {
     // no snapshot asked for
   }
@@ -342,7 +360,7 @@ export class TtyRun {
       this.exit = exit;
       this.logLine(`[tty] ${exitText(exit)}`);
       await this.writing;
-      await writeFile(this.logs.screen, `${screenBlock(this.screen, { styles: false, exit })}\n`).catch(() => undefined);
+      await screenWritten(this.logs.screen, `${screenBlock(this.screen, { styles: false, exit })}\n`);
       await Promise.all([this.combined, this.cast].map((file) => new Promise<void>((resolve) => (file.closed ? resolve() : file.end(() => resolve())))));
       for (const listener of [...this.drawnListeners]) {
         listener();
@@ -382,9 +400,7 @@ export class TtyRun {
     } else {
       this.dirty = false;
       const text = `${screenBlock(this.screen, { styles: false })}\n`;
-      this.writing = writeFile(this.logs.screen, text)
-        .catch(() => undefined) // its file could not be written: the screen is looked at all the same
-        .then(() => {
+      this.writing = screenWritten(this.logs.screen, text).then(() => {
           this.writing = undefined;
           for (const listener of [...this.drawnListeners]) {
             listener();
