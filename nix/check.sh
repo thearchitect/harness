@@ -106,7 +106,10 @@ concurrency=${HARNESS_TEST_CONCURRENCY:-$(node -p 'Math.min(8, Math.max(4, requi
 # which fails the test whose system under test fell silent, saying what it waited for and where; a
 # file whose tests are over but whose process lives on is its too (file-end.ts, in every file's process)
 # The runner's own report (spec on a terminal, tap otherwise, as it picks itself), and the tests
-# skipped for an environment the run lacks, told at its end (packages/testkit/src/report/skips.ts)
+# skipped for an environment the run lacks, told at its end (packages/testkit/src/report/skips.ts);
+# on stderr, a line as each test file starts and ends (packages/testkit/src/report/progress.ts): the
+# runner holds a file's own results until the files ahead of it in its queue are reported, and a run
+# would fall silent for minutes behind a long file
 if [[ -t 1 ]]; then
   reporter=spec
 else
@@ -115,6 +118,7 @@ fi
 node --test --test-concurrency="$concurrency" --import ./packages/testkit/src/file-end.ts \
   --test-reporter="$reporter" --test-reporter-destination=stdout \
   --test-reporter=./packages/testkit/src/report/skips.ts --test-reporter-destination=stdout \
+  --test-reporter=./packages/testkit/src/report/progress.ts --test-reporter-destination=stderr \
   "${tests[@]}" &
 run=$!
 

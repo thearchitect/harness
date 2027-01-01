@@ -7,7 +7,11 @@ the gallery and the VM tests of the NixOS module and the Fly image. While workin
 build themselves for a run whose tests may draw it (every test, `tests/scenarios/`, `tests/smoke/`,
 the gallery) and end a run by saying how many tests skipped for a missing bundle or web build
 (`<N> tests skipped: no bundle (HARNESS_BUNDLE)`): a skip is no failure, and a run of such tests
-alone has checked nothing.
+alone has checked nothing. While a run goes on, both print on stderr a line as each test file starts
+(`▸ <file>`) and as it ends (`✓ <file> 42 passed · 1m 12s`, or `✗ <file> 40 passed, 2 failed · 1m 12s`
+with each failed test's name under it, or its process's end when no test failed): node's runner
+holds a file's own results until the files ahead of it in its queue are reported, and these lines
+do not wait (`packages/testkit/src/report/progress.ts`). The TAP or spec on stdout stays whole.
 
 A test that wants what a build's sandbox has not — a network, an address besides the loopback (the
 browser's calls, WebRTC) — is a file of `tests/vm/` (`*.vm.ts`, outside the run's own files): on
