@@ -13,9 +13,7 @@
   "  - button \"@review, in PLAN\": \"@review\"",
   "  - button \"@builder, in BUILD\": \"@builder\"",
   "- slider \"Resize the strip\"",
-  "- text: ✓ echo · t4 done (exit 0) after 0s",
-  "- button \"Stop\" [disabled]",
-  "- text: Command printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\" Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Result done (exit 0) Result in PLAN Screen 72×10 Output 58 B Full output harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t4",
+  "- text: ✓ echo · t4 done (exit 0) after 0s Command printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\" Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Result done (exit 0) Result in PLAN Screen 72×10 Output 58 B Full output harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t4",
   "- button \"copy\"",
   "- text: ctrl+/ takes it over · ↑↓ scroll · esc back t4 · echo · 72×10 · ctrl+/ gives it back ready to type screens got screens [exited 0]"
  ],
@@ -36,7 +34,6 @@
   "✓ │ rgb(51, 126, 88) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "echo · t4 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 700 │ normal │ none │ 1",
   "done (exit 0) after 0s │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "Stop │ rgb(200, 37, 61) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Command │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; r │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Directory │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
@@ -69,7 +66,7 @@
   "hubs │ 0,0 191×52",
   "session items │ 0,805 191×375",
   "Resize the strip │ 188,0 8×1180",
-  "task heading │ 192,0 628×312",
-  "task terminal │ 192,313 628×867"
+  "task heading │ 192,0 628×306",
+  "task terminal │ 192,307 628×873"
  ]
 }

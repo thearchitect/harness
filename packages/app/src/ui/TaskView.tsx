@@ -101,7 +101,7 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
               {heading.title}
             </T>
             <T color={heading.running ? "accent" : heading.failed ? "error" : "muted"}>{heading.state}</T>
-            <Button label="Stop" tone="error" disabled={!heading.running} onPress={() => void workbench.stopTask(main.taskId)} />
+            {heading.stoppable ? <Button label="Stop" tone="error" onPress={() => void workbench.stopTask(main.taskId)} /> : null}
           </View>
           {heading.facts.map((fact) => (
             <View key={fact.label} style={{ flexDirection: "row", alignItems: "flex-start" }}>

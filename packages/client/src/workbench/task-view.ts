@@ -3,7 +3,7 @@
 // scrolls under it. A timer's screen is its heading alone (when it ends, its message whole). The
 // words are protocol/tasks.ts's, the same the model reads.
 
-import { taskDuration, taskLabel, taskResult, taskSize, type CommandTask, type TimerTask } from "#protocol/tasks.ts";
+import { taskDuration, taskLabel, taskResult, taskSize, type CommandTask, type Task, type TimerTask } from "#protocol/tasks.ts";
 
 /** One fact: its label and its value; `copy`: a value the operator copies (how `harness output` reads its whole output). */
 export type TaskFact = { label: string; value: string; copy?: true };
@@ -15,6 +15,8 @@ export type TaskHeading = {
   state: string;
   running: boolean;
   failed: boolean;
+  /** Whether it has Stop (taskStoppable): every client's one answer. */
+  stoppable: boolean;
   facts: TaskFact[];
   /** Its keys: scrolling, and Esc back to the session. */
   hint: string;
@@ -38,6 +40,14 @@ export function timerClock(at: number, now: number): string {
   return moment.toDateString() === new Date(now).toDateString() ? time : `${two(moment.getDate())}.${two(moment.getMonth() + 1)} ${time}`;
 }
 
+/**
+ * Whether a task can be stopped: it, or its process, still lives — a command asked to stop and still
+ * running is killed by the next Stop; an ended task has none.
+ */
+export function taskStoppable(task: Task): boolean {
+  return task.endedAt === undefined;
+}
+
 /** `takeKey`: the key that takes a task in a terminal over (terminal.toggle), named in its hint. */
 export function taskHeading(task: CommandTask | TimerTask, now: number, takeKey = "ctrl+/", outputRef?: string): TaskHeading {
   switch (task.kind) {
@@ -59,6 +69,7 @@ function timerHeading(task: TimerTask, now: number): TaskHeading {
     state: waiting ? `ends at ${clockTime(task.facts.at, now)}` : taskResult(task),
     running: waiting,
     failed: false,
+    stoppable: taskStoppable(task),
     facts: [
       { label: "Message", value: task.facts.message },
       { label: "Ends at", value: clockTime(task.facts.at, now) },
@@ -82,6 +93,7 @@ function commandHeading(task: CommandTask, now: number, takeKey: string, outputR
     state: running ? `running ${took}` : `${taskResult(task)} after ${took}`,
     running,
     failed: task.state === "failed",
+    stoppable: taskStoppable(task),
     facts: [
       { label: "Command", value: task.facts.command },
       { label: "Directory", value: task.facts.cwd },

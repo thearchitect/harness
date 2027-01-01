@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AgentSummary, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import type { CommandTask, SubagentTask, Task, TaskState, TimerTask } from "#protocol/tasks.ts";
-import { taskHeading, timerClock } from "./task-view.ts";
+import { taskHeading, taskStoppable, timerClock } from "./task-view.ts";
 import { initialHarnessState, type HarnessState, type RunMode } from "#protocol/state.ts";
 import { cycledTab, glyphOf, itemsOf, placedOf, runningLabel, sessionRowsOf, stripOrder, taskGlyph, taskOwner, type Placed } from "./screen.ts";
 import { droppedRows, Workbench, type SessionRow, type Tab, type TabRecord } from "./workbench.ts";
@@ -274,6 +274,37 @@ describe("a timer in the strip and on its screen", () => {
     const late = { ...timer(now - 600_000, "done"), endedAt: now, facts: { at: now - 600_000, message: "x", lateMs: 600_000 } };
     assert.equal(taskHeading(late, now).facts.find((fact) => fact.label === "Ended")?.value, "08:00:00 · late by 10 min");
     assert.equal(timerClock(now, now), "08:00");
+  });
+});
+
+describe("a task's heading: its lines, its Stop", () => {
+  const now = new Date(2027, 0, 2, 8, 0).getTime();
+
+  test("Stop while it or its process lives: running, waiting, asked to stop and still running; never once ended", () => {
+    const stopping: CommandTask = { ...command("t1", now, "running", 60), state: "stopped" };
+    const waiting: TimerTask = { id: "t2", kind: "timer", title: "later", state: "running", startedAt: now, resultMode: "build", facts: { at: now + 60_000, message: "later" } };
+    const stoppable = [command("t1", now, "running", 60), waiting, stopping].map((task) => [taskStoppable(task), taskHeading(task, now).stoppable]);
+    assert.deepEqual(stoppable, [
+      [true, true],
+      [true, true],
+      [true, true],
+    ]);
+    const ended = (["done", "failed", "stopped"] as const).map((state) => command("t1", now, state, 60));
+    assert.deepEqual(
+      ended.map((task) => [taskStoppable(task), taskHeading(task, now).stoppable]),
+      [
+        [false, false],
+        [false, false],
+        [false, false],
+      ],
+    );
+    assert.equal(taskStoppable(subagent("t3", now, "done")), false);
+  });
+
+  test("its Output: its bytes and the lines it printed (outputLines of its facts)", () => {
+    const done: CommandTask = { ...command("t1", now, "done", 60), facts: { command: "printf 'a\\nb\\n'", cwd: "/", outputBytes: 4, outputLines: 2 } };
+    assert.equal(taskHeading(done, now).facts.find((fact) => fact.label === "Output")?.value, "4 B · 2 lines");
+    assert.equal(taskHeading({ ...done, facts: { ...done.facts, outputLines: 1 } }, now).facts.find((fact) => fact.label === "Output")?.value, "4 B · 1 line");
   });
 });
 

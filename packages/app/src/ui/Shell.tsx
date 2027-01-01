@@ -10,6 +10,7 @@ import type { AgentModel } from "#client/model/agent-model.ts";
 import { radioMark, type PanelId, type PanelItem, type PanelNote, type PanelView } from "#client/workbench/panel.ts";
 import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { tabGrid } from "#client/workbench/panel-tabs.ts";
+import { taskStoppable } from "#client/workbench/task-view.ts";
 import { type Item, type HubRow, type Screen, type SessionRow, type StatusLine, type Workbench } from "#client/workbench/workbench.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { charWidth, fontOf, lineHeight, useTheme, type FontZone, type Token } from "../theme/theme.tsx";
@@ -346,7 +347,7 @@ function Items({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
       x,
       y,
       items: [
-        ...(task !== undefined && task.endedAt === undefined ? [{ label: "Stop", run: () => void workbench.stopTask(task.id) }] : []),
+        ...(task !== undefined && taskStoppable(task) ? [{ label: "Stop", run: () => void workbench.stopTask(task.id) }] : []),
         { label: "Copy the id", run: () => void Clipboard.setStringAsync(item.id) },
       ],
     });

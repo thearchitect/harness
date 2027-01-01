@@ -12,9 +12,7 @@
   "  - button \"@review, in PLAN\": \"@review\"",
   "  - button \"@builder, in BUILD\": \"@builder\"",
   "- slider \"Resize the strip\"",
-  "- text: ✓ build · t3 done (exit 0) after 0s",
-  "- button \"Stop\" [disabled]",
-  "- text: \"Command printf 'compiled 3 files\\\\nall checks pass\\\\n' && \\\\ echo 'a second line of the command' && \\\\ printf 'warning: step %s of the cache is stale, read again from its start; ' 1 2 3 4 >&2 && echo >&2 Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Expected 0m 0s Result done (exit 0) Result in BUILD Output 327 B · 0 lines Full output harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t3\"",
+  "- text: \"✓ build · t3 done (exit 0) after 0s Command printf 'compiled 3 files\\\\nall checks pass\\\\n' && \\\\ echo 'a second line of the command' && \\\\ printf 'warning: step %s of the cache is stale, read again from its start; ' 1 2 3 4 >&2 && echo >&2 Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Expected 0m 0s Result done (exit 0) Result in BUILD Output 327 B · 4 lines Full output harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t3\"",
   "- button \"copy\"",
   "- text: \"↑↓ pgup pgdn scroll · esc back +00:00:00.000 compiled 3 files +00:00:00.000 all checks pass +00:00:00.000 a second line of the command +00:00:00.000 warning: step 1 of the cache is stale, read again from its start; warning: step 2 of the cache is stale, read again from its start; warning: step 3 of the cache is stale, read again from its start; warning: step 4 of the cache is stale, read again from its start;\""
  ],
@@ -32,7 +30,6 @@
   "✓ │ rgb(51, 126, 88) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "build · t3 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 700 │ normal │ none │ 1",
   "done (exit 0) after 0s │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "Stop │ rgb(200, 37, 61) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Command │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "printf 'compiled 3 files\\nall checks pass\\n' && \\ echo 'a se │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Directory │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
@@ -48,7 +45,7 @@
   "Result in │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "BUILD │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Output │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "327 B · 0 lines │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "327 B · 4 lines │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Full output │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t3 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "copy │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
@@ -67,7 +64,7 @@
   "hubs │ 0,0 263×68",
   "session items │ 0,557 263×243",
   "Resize the strip │ 260,0 8×800",
-  "task heading │ 264,0 1016×468",
-  "task output │ 264,469 1016×331"
+  "task heading │ 264,0 1016×462",
+  "task output │ 264,463 1016×337"
  ]
 }

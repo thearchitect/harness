@@ -14,7 +14,7 @@
   "                  │ Expected     0m 0s",
   "                  │ Result       done (exit 0)",
   "                  │ Result in    BUILD",
-  "                  │ Output       327 B · 0 lines",
+  "                  │ Output       327 B · 4 lines",
   "                  │ Full output  harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxx",
   "                  │              xxxxx/t3",
   "                  │ ↑↓ pgup pgdn scroll · esc back",

@@ -6,6 +6,7 @@
 import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
 import type { HarnessState } from "#protocol/state.ts";
 import type { SessionView } from "#protocol/hap.ts";
+import { STORED_FOLD_VERSION } from "#protocol/stored-view.ts";
 import type { Matcher } from "../model/item-text.ts";
 import type { SqlDriver } from "./driver.ts";
 import { dropRows, ingest, type Held, type Ingested, type JournalTold, type NumberRange } from "./ingest.ts";
@@ -265,13 +266,15 @@ export class SqlStore implements SessionStore {
     if (row === undefined || row.stored_view === null || row.stored_view_leaf === null) {
       return undefined;
     } else {
-      const view = JSON.parse(row.stored_view) as Omit<StoredView, "leaf">;
-      return { leaf: row.stored_view_leaf, state: view.state, session: view.session };
+      const view = JSON.parse(row.stored_view) as Omit<StoredView, "leaf"> & { version?: number };
+      // a view another version of the fold told is derived anew, never shown
+      return view.version === STORED_FOLD_VERSION ? { leaf: row.stored_view_leaf, state: view.state, session: view.session } : undefined;
     }
   }
 
+  /** A stored view kept with the version of the fold that told it (STORED_FOLD_VERSION). */
   setStoredView(hub: string, file: string, view: StoredView): void {
-    this.driver.query("UPDATE sessions SET stored_view = ?, stored_view_leaf = ? WHERE hub = ? AND file = ?", [JSON.stringify({ state: view.state, session: view.session }), view.leaf, hub, file]);
+    this.driver.query("UPDATE sessions SET stored_view = ?, stored_view_leaf = ? WHERE hub = ? AND file = ?", [JSON.stringify({ version: STORED_FOLD_VERSION, state: view.state, session: view.session }), view.leaf, hub, file]);
   }
 
   close(): void {

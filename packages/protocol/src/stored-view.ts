@@ -53,9 +53,15 @@ export function lastData<T>(entries: readonly StoredEntry[], def: EntryDef): T |
 const LAST_OF = [ENTRY_TYPES.mode, ENTRY_TYPES.modelRef, ENTRY_TYPES.madness, ENTRY_TYPES.instructions] as const;
 
 /**
+ * The version of what a fold tells: a stored view a client keeps (its store's `stored_view`) of
+ * another version is folded again, never shown. Raised whenever the fold tells a session otherwise.
+ */
+export const STORED_FOLD_VERSION = 2;
+
+/**
  * The state and the view a branch's entries tell, taken one entry at a time in the branch's order
  * (what storedState and storedSession are over an array): it keeps only the last entries of each kind
- * it reads, the tasks by their last records, and the sum of costs.
+ * it reads, the tasks by their last records, the time of the last entry, and the sum of costs.
  */
 export class StoredFold {
   private readonly last = new Map<EntryDef, StoredEntry>();
@@ -67,6 +73,8 @@ export class StoredFold {
   /** The last entry of the session's own (a lane's entries are its caller's). */
   private own: StoredEntry | undefined;
   private cost = 0;
+  /** The time of the latest entry (its `timestamp`): the last moment the journal tells of. */
+  private lastAt: number | undefined;
 
   add(entry: StoredEntry): void {
     for (const def of LAST_OF) {
@@ -79,9 +87,16 @@ export class StoredFold {
     const data = customData<TaskEntryData>(ENTRY_TYPES.task, entry);
     if (data !== undefined) {
       const { task } = data;
-      this.tasks.set(task.id, task.kind === "command" && !taskEnded(task) ? { ...task, state: "stopped", stoppedBy: "session" } : task);
+      this.tasks.set(task.id, task);
     } else {
       // not a task's record
+    }
+    const timestamp = field(entry, "timestamp");
+    const at = typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
+    if (Number.isFinite(at)) {
+      this.lastAt = Math.max(this.lastAt ?? at, at);
+    } else {
+      // an entry without its time
     }
     if (entry.type === "model_change") {
       this.model = entry;
@@ -106,8 +121,8 @@ export class StoredFold {
    * The session's HarnessState: madness, the mode of its last run (SIMPLE of an earlier harness read
    * as BUILD; its `harness-variant` entries not read), the reference it follows, its tasks (each by
    * its last record, the newest first). A command recorded as running ended with the agent that ran
-   * it: shown stopped by the session, as its agent records it when it starts again; a subagent goes
-   * on (its agent follows it again).
+   * it: shown stopped by the session, as its agent records it when it starts again, ended at the
+   * journal's last entry (never before it started); a subagent goes on (its agent follows it again).
    */
   state(): HarnessState {
     const initial = initialHarnessState();
@@ -119,8 +134,17 @@ export class StoredFold {
       instructions: this.lastData<{ name: string }>(ENTRY_TYPES.instructions)?.name ?? initial.instructions,
       mode: readRunMode(mode) ?? "plan",
       ...(ref?.ref !== undefined && ref.resolved !== undefined ? { model: { ref: ref.ref, resolved: ref.resolved } } : {}),
-      tasks: [...this.tasks.values()].sort((a, b) => b.startedAt - a.startedAt || Number(b.id.slice(1)) - Number(a.id.slice(1))),
+      tasks: [...this.tasks.values()].map((task) => this.ended(task)).sort((a, b) => b.startedAt - a.startedAt || Number(b.id.slice(1)) - Number(a.id.slice(1))),
     };
+  }
+
+  /** A task as it is now: a command recorded as running stopped by the session where its journal ends. */
+  private ended(task: Task): Task {
+    if (task.kind === "command" && !taskEnded(task)) {
+      return { ...task, state: "stopped", stoppedBy: "session", endedAt: Math.max(this.lastAt ?? task.startedAt, task.startedAt) };
+    } else {
+      return task; // ended, or one that goes on without its agent (a timer, a subagent)
+    }
   }
 
   /**

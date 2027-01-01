@@ -2,8 +2,10 @@
 // (client/workbench/output-window.ts, output_lines): a big output opens at its end in one read,
 // its start and its end again one read each; a running task's new lines come as its state tells them
 // while the view follows the end, and a view scrolled up keeps its place and reads nothing; a long
-// line wraps under its text, the stamp a column. (Its output read without its agent: tui.test.ts, a
-// new agent that never ran it; shown-session.test.ts, a tab whose agent is gone.)
+// line wraps under its text, the stamp a column; a tab whose agent was closed lists its tasks as its
+// journal tells them, and one opened shows its output with no agent started. (Its output read without
+// its agent: tui.test.ts, a new agent that never ran it; shown-session.test.ts, a tab whose agent is
+// gone.)
 
 import assert from "node:assert/strict";
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -144,6 +146,40 @@ export const scenario = defineScenario({
         assert.equal(text, words);
         await tui.press(ALT_PGUP);
         await tui.waitForText(() => tui.screen().selected === "session");
+      },
+    },
+    {
+      name: "a session whose agent was closed: its task in the strip, opened, its output read, no agent started",
+      async run({ stand, clients: { tui } }) {
+        await tui.workbench.newTab(tui.client.home ?? "", stand.project);
+        await started(stand, tui, "printf 'kept-1\\nkept-2\\n'");
+        await tui.waitForText(() => held(tui).includes("kept-2"));
+        const taskId = tui.screen().selected ?? "";
+        await tui.press(ALT_PGUP);
+        await tui.waitForText(() => tui.screen().selected === "session");
+
+        const tab = tui.workbench.activeTab();
+        assert.ok(tab?.agent !== undefined);
+        const starts = (): number => readLogs(stand.layout.log, { sources: ["hub"] }).filter((record) => record.event === "agent_start" && record.session === tab.sessionId).length;
+        await tui.client.connection(tab.hub).request("agent_close", { agent: tab.agent.id });
+        // its tasks come as the journal's fold tells them, a moment after the agent is gone
+        await tui.waitForText(() => tui.workbench.activeTab()?.agent === undefined && tui.screen().items.some((item) => item.kind === "task" && item.id === taskId));
+        const before = starts();
+
+        await tui.press(ALT_PGDN);
+        await tui.waitForText(() => tui.screen().selected === taskId && held(tui).includes("kept-2"));
+        const main = tui.screen().zones.main;
+        assert.equal(main.kind === "task" ? main.heading?.facts.find((fact) => fact.label === "Output")?.value : undefined, "14 B · 2 lines", "the lines it printed");
+        assert.equal(main.kind === "task" ? main.heading?.stoppable : undefined, false, "an ended task has no Stop");
+        assert.ok(held(tui).includes("kept-1"), "its whole output");
+        assert.equal(tui.workbench.activeTab()?.agent, undefined, "still no agent");
+        assert.equal(starts(), before, "no agent started for it");
+        await tui.press(ALT_PGUP);
+        await tui.waitForText(() => tui.screen().selected === "session");
+
+        // the session shown again: its agent starts (no window is left on a session no agent serves)
+        await tui.workbench.activate(tui.workbench.activeTab()?.index ?? 0);
+        await tui.waitForText(() => tui.workbench.activeTab()?.agent !== undefined);
       },
     },
   ],

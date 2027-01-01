@@ -43,7 +43,7 @@ import { NewSession } from "./new-session.ts";
 import { Drafts, type DraftField, type DraftWrite } from "./drafts.ts";
 import { CallbackRelays, type CallbackRelay } from "./callback-relays.ts";
 import type { CallbackResponse } from "#protocol/callback.ts";
-import type { TaskHeading } from "./task-view.ts";
+import { taskStoppable, type TaskHeading } from "./task-view.ts";
 import { failedPhase, updateAsks, updateRows, type UpdateRowId } from "./update-section.ts";
 import { taskLabel, type CommandTask, type SubagentTask, type TimerTask } from "#protocol/tasks.ts";
 import { OutputWindow, type TaskOutput } from "./output-window.ts";
@@ -3012,7 +3012,8 @@ export class Workbench {
         case "items.next":
         case "items.prev":
           if (tab !== undefined) {
-            const items = this.items(tab, this.client.full.get(agentKey(tab.hub, agentId ?? ""))?.state);
+            // the strip as drawn: a stored session's tasks too (modelOf)
+            const items = this.items(tab, modelOf(this.client, tab)?.state);
             const index = items.findIndex((item) => item.id === this.selectedItem(tab));
             const next = items[Math.max(0, Math.min(items.length - 1, index + (action === "items.next" ? 1 : -1)))];
             this.select(tab, next?.id ?? "session");
@@ -3181,16 +3182,17 @@ export class Workbench {
 
   /**
    * Ctrl+D on a task's view: a running command gets SIGTERM, and once stopped but still running,
-   * SIGKILL; a subagent is stopped with its tasks; an ended task is told so.
+   * SIGKILL; a subagent is stopped with its tasks; an ended task is told so (a stored session's too:
+   * its tasks as its journal tells them).
    */
   private async stopShown(tab: Tab, itemId: string): Promise<void> {
-    const tasks = tab.agent !== undefined ? (this.client.full.get(agentKey(tab.hub, tab.agent.id))?.state.tasks ?? []) : [];
+    const tasks = modelOf(this.client, tab)?.state.tasks ?? [];
     const [own, of] = itemId.split("/");
     const parent = tasks.find((task) => task.id === own);
     const task = of === undefined ? parent : parent?.kind === "subagent" ? parent.facts.tasks?.find((candidate) => candidate.id === of) : undefined;
     if (task === undefined) {
       this.notify("warning", `no task ${itemId}`);
-    } else if (task.endedAt !== undefined) {
+    } else if (!taskStoppable(task)) {
       this.notify("info", `${itemId} has ended`);
     } else if (task.kind === "command" && task.state === "stopped") {
       // asked to stop already and still running: killed

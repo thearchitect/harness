@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { VirtualTerminal } from "../drivers/terminal.ts";
 import { gridSnapshot, normalizeText, styleLine, type GridSnapshot } from "./screens.ts";
 
-async function snapshotOf(line: string): Promise<GridSnapshot> {
-  const terminal = new VirtualTerminal(60, 1);
+async function snapshotOf(line: string, columns = 60): Promise<GridSnapshot> {
+  const terminal = new VirtualTerminal(columns, 1);
   terminal.write(line);
   await terminal.flushed();
   return gridSnapshot(terminal.cells());
@@ -49,6 +49,30 @@ test("a run's time cut short by a narrow column reads the same whatever its digi
   assert.deepEqual(await snapshotOf("│ Took 0│ next"), await snapshotOf("│ Took 1│ next"));
   assert.deepEqual(await snapshotOf("\u001b[2mTook 0\u001b[0m│"), await snapshotOf("\u001b[2mTook 1\u001b[0m│"));
   assert.deepEqual(await snapshotOf("Took 12.│"), await snapshotOf("Took 0.4│"));
+});
+
+test("a command's output named by its session reads the same whatever the id, wherever its row breaks it", async () => {
+  // a random id, and one whose pieces read as spans of days (`1234d`) and counts where a row ends them
+  const ids = ["01a2d1f2-e013-75fa-a622-44f4f9519aac", "1234567d-1234-7123-8123-12345671234d"];
+  const value = (id: string): string => `harness output ${id}/t3`;
+  const rows = async (id: string, at: number): Promise<GridSnapshot[]> => {
+    const whole = value(id);
+    const cut = "harness output ".length + at;
+    return [await snapshotOf(`│ Full output  ${whole.slice(0, cut)}`, 80), await snapshotOf(`│              ${whole.slice(cut)}`, 80)];
+  };
+  for (let at = 1; at <= ids[0]!.length + 1; at += 1) {
+    const [first, second] = await Promise.all(ids.map((id) => rows(id, at)));
+    assert.deepEqual(second, first, `broken after ${at} characters of the id`);
+    const shown = first!.map((row) => (row.rows[0] ?? "").replace(/t3$/, ""));
+    assert.ok(!/[0-9]/.test(shown.join("")), `no digit of the id left, broken after ${at}: ${shown.join(" / ")}`);
+  }
+  assert.deepEqual(await snapshotOf(value(ids[1]!), 80), await snapshotOf(value(ids[0]!), 80), "on one row");
+  assert.equal(normalizeText(value(ids[1]!)), normalizeText(value(ids[0]!)));
+});
+
+test("a task's lines are compared as they are (its command prints them); tokens, entries and records are not", () => {
+  assert.equal(normalizeText("327 B · 4 lines"), "327 B · 4 lines");
+  assert.equal(normalizeText("12 tokens · 3 entries · 7 records"), "00 tokens · 0 entries · 0 records");
 });
 
 test("a style's text is masked before it is cut: a workspace path reads the same on any day", () => {

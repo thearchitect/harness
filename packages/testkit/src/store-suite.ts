@@ -13,6 +13,7 @@ import { JOURNAL_SIZE_LIMIT, NewerStoreError, SCHEMA_VERSION } from "#client/sto
 import { CONTEXT_EDIT_MARK, customMark } from "#client/store/queries.ts";
 import { SqlStore } from "#client/store/store.ts";
 import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
+import { STORED_FOLD_VERSION } from "#protocol/stored-view.ts";
 
 type Entry = { type: string; id: string; parentId: string | null; [key: string]: unknown };
 
@@ -245,6 +246,20 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       store.setLeaf(HUB, FILE, 1);
       store.ingest(HUB, FILE, { generation: "g2", count: 0, lines: [] });
       assert.equal(store.storedView(HUB, FILE), undefined, "another generation: made again");
+    });
+
+    test("a stored view another version of the fold told is folded again, never shown", async () => {
+      const driver = await open();
+      const store = new SqlStore(driver);
+      store.ingest(HUB, FILE, { generation: "g", count: 1, lines: linesOf(conversation(1)) });
+      const view = { leaf: 1, state: { modes: {} }, session: { sessionId: "s", cwd: "/" } } as never;
+      store.setStoredView(HUB, FILE, view);
+      assert.deepEqual(store.storedView(HUB, FILE), view, "this version's: kept");
+      // as a client before the fold's version was kept wrote it
+      driver.query("UPDATE sessions SET stored_view = ? WHERE hub = ? AND file = ?", [JSON.stringify({ state: { modes: {} }, session: { sessionId: "s", cwd: "/" } }), HUB, FILE]);
+      assert.equal(store.storedView(HUB, FILE), undefined, "no version: folded again");
+      driver.query("UPDATE sessions SET stored_view = ? WHERE hub = ? AND file = ?", [JSON.stringify({ version: STORED_FOLD_VERSION - 1, state: { modes: {} }, session: { sessionId: "s", cwd: "/" } }), HUB, FILE]);
+      assert.equal(store.storedView(HUB, FILE), undefined, "an older version: folded again");
     });
   });
 }

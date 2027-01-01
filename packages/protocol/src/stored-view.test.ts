@@ -1,6 +1,6 @@
 // A session read from its file: its state and view as its entries tell them — the mode of its
 // last run, the reference it follows, its tasks by their last records (a command left running is
-// stopped by the session), its model, level, name, cost and context.
+// stopped by the session where its journal ends), its model, level, name, cost and context.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -38,6 +38,29 @@ test("the state: madness, mode, the reference, the tasks newest first; a command
       ["t1", "stopped", "session"],
     ],
   );
+});
+
+test("a command left running ends where its journal ends: stopped by the session at its last entry's time, never before it started", () => {
+  const at = (iso: string): number => Date.parse(iso);
+  const started = { ...command, startedAt: at("2026-12-01T10:00:00.000Z") };
+  const recorded = [
+    { type: "custom", customType: "harness-task", timestamp: "2026-12-01T10:00:00.100Z", data: { task: started } },
+    { type: "message", timestamp: "2026-12-01T10:05:00.000Z", message: { role: "user", content: "later" } },
+    // an entry without its time tells no moment
+    { type: "message", message: { role: "user", content: "no time" } },
+  ];
+  const [task] = storedState(recorded).tasks;
+  assert.deepEqual([task?.state, task?.stoppedBy, task?.endedAt], ["stopped", "session", at("2026-12-01T10:05:00.000Z")]);
+
+  const clockBehind = [{ type: "custom", customType: "harness-task", timestamp: "2026-12-01T09:59:00.000Z", data: { task: started } }];
+  assert.equal(storedState(clockBehind).tasks[0]?.endedAt, started.startedAt, "not before it started");
+  const untimed = [{ type: "custom", customType: "harness-task", data: { task: started } }];
+  assert.equal(storedState(untimed).tasks[0]?.endedAt, started.startedAt, "no time told: when it started");
+
+  const ended = { ...started, state: "done", endedAt: at("2026-12-01T10:01:00.000Z") };
+  const endedLater = [...recorded, { type: "custom", customType: "harness-task", data: { task: ended } }];
+  assert.equal(storedState(endedLater).tasks[0]?.endedAt, ended.endedAt, "an ended one as recorded");
+  assert.equal(storedState(entries).tasks.find((candidate) => candidate.id === "t2")?.endedAt, undefined, "a subagent goes on");
 });
 
 test("the view: model, level, name, cost, context tokens; idle; no context share (the window is the agent's)", () => {

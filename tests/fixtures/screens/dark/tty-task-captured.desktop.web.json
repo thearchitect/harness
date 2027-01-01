@@ -13,9 +13,7 @@
   "  - button \"@review, in PLAN\": \"@review\"",
   "  - button \"@builder, in BUILD\": \"@builder\"",
   "- slider \"Resize the strip\"",
-  "- text: ✓ echo · t4 done (exit 0) after 0s",
-  "- button \"Stop\" [disabled]",
-  "- text: Command printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\" Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Result done (exit 0) Result in PLAN Screen 72×10 Output 58 B Full output harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t4",
+  "- text: ✓ echo · t4 done (exit 0) after 0s Command printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\" Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Result done (exit 0) Result in PLAN Screen 72×10 Output 58 B Full output harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t4",
   "- button \"copy\"",
   "- text: ctrl+/ takes it over · ↑↓ scroll · esc back t4 · echo · 72×10 · ctrl+/ gives it back ready to type screens got screens [exited 0]"
  ],
@@ -36,7 +34,6 @@
   "✓ │ rgb(104, 183, 141) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "echo · t4 │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 700 │ normal │ none │ 1",
   "done (exit 0) after 0s │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "Stop │ rgb(234, 127, 129) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "Command │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; r │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "Directory │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
@@ -69,7 +66,7 @@
   "hubs │ 0,0 263×68",
   "session items │ 0,557 263×243",
   "Resize the strip │ 260,0 8×800",
-  "task heading │ 264,0 1016×408",
-  "task terminal │ 264,409 1016×391"
+  "task heading │ 264,0 1016×402",
+  "task terminal │ 264,403 1016×397"
  ]
 }

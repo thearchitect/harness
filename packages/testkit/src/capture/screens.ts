@@ -43,6 +43,8 @@ const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?
   [/(?<![\w/])[0-9a-f-]+(?=\/tasks\/)/g, (rest) => rest.replace(/[0-9a-f]/g, "x")],
   // the rest of a session id before a command's output on a row of its own (`harness output <session>/t3`)
   [/(?<![\w/])[0-9a-f-]+(?=\/[tb]\d+\b)/g, (rest) => rest.replace(/[0-9a-f]/g, "x")],
+  // the session id of a command's output (`harness output <session>/t3`), whole or cut short by its row's end anywhere
+  [/(?<=\bharness output )[0-9a-f][0-9a-f-]*/g, (id) => id.replace(/[0-9a-f]/g, "x")],
   // session ids, whole or cut short by a narrow screen
   [/\b[0-9a-f]{8}-[0-9a-f]{1,4}(?:-[0-9a-f-]*)?/g, (id) => id.replace(/[0-9a-f]/g, "x")],
   [/\ba\d+-[0-9a-f]{4}\b/g, (id) => id.replace(/-[0-9a-f]{4}$/, "-xxxx")],
@@ -68,7 +70,8 @@ const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?
   // a context's size and share (magic-context's `mc: 9.8K (12%)`): its form changes with its value, so compared as one form
   [/\b\d+(\.\d+)?[KkMm]?\s?\(\d+%\)/g, (size) => size.replace(/\d/g, "0"), (size) => size.replace(/\d+(\.\d+)?/g, "00")],
   [/\b\d{1,3}%/g, (share) => share.replace(/\d/g, "0"), () => "00%"],
-  [/\b\d+ (tokens?|lines?|entries|records)\b/g, (count) => count.replace(/\d/g, "0")],
+  // (a task's lines are its command's: compared as they are)
+  [/\b\d+ (tokens?|entries|records)\b/g, (count) => count.replace(/\d/g, "0")],
   // the spinner of a run going on (client/spinner.ts SPINNER_FRAMES): its frame is the moment's
   [/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/g, () => "⠋"],
 ];
@@ -80,16 +83,19 @@ export function normalizeText(text: string, form: "compared" | "drawn" = "compar
 
 /** The cells with their volatile values as placeholders (each placeholder as wide as its value): what the screen's picture draws. */
 function normalizeCells(cells: Cell[][]): Cell[][] {
-  return cells.map((row) => {
-    const texts = row.map((cell) => (cell.width === 0 ? "" : cell.chars === "" ? " " : cell.chars));
-    const normalized = normalizeText(texts.join(""), "drawn");
-    let at = 0;
-    return row.map((cell, index) => {
-      const length = texts[index]?.length ?? 0;
-      const chars = normalized.slice(at, at + length);
-      at += length;
-      return cell.width === 0 || cell.chars === "" ? cell : { ...cell, chars };
-    });
+  return cells.map((row) => drawnRow(row, (text) => normalizeText(text, "drawn")));
+}
+
+/** A row's cells with their text written anew by `write`, which keeps its width: each cell its own characters of it. */
+function drawnRow(row: Cell[], write: (text: string) => string): Cell[] {
+  const texts = row.map((cell) => (cell.width === 0 ? "" : cell.chars === "" ? " " : cell.chars));
+  const written = write(texts.join(""));
+  let at = 0;
+  return row.map((cell, index) => {
+    const length = texts[index]?.length ?? 0;
+    const chars = written.slice(at, at + length);
+    at += length;
+    return cell.width === 0 || cell.chars === "" ? cell : { ...cell, chars };
   });
 }
 
@@ -122,9 +128,10 @@ function comparedRow(row: Cell[]): Cell[] {
  * row's end (comparedRow).
  */
 function comparedCells(row: Cell[]): Cell[] {
-  return VOLATILE.reduce((current, [pattern, , compared]) => {
+  // every pattern in normalizeText's order: a value one hides (an id's digits) is never read by a later one as its own (a span of time)
+  return VOLATILE.reduce((current, [pattern, drawn, compared]) => {
     if (compared === undefined) {
-      return current; // a placeholder as wide as its value: the cells stay
+      return drawnRow(current, (text) => text.replace(pattern, drawn)); // a placeholder as wide as its value: the cells stay, their characters hidden
     } else {
       const texts = current.map((cell) => (cell.width === 0 ? "" : cell.chars === "" ? " " : cell.chars));
       const starts: number[] = [];
