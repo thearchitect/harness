@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { initialHarnessState } from "#protocol/state.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
-import { AgentModel, type TranscriptItem, type TranscriptWindow } from "./agent-model.ts";
+import { AgentModel, toolRunning, type TranscriptItem, type TranscriptWindow } from "./agent-model.ts";
 import { itemsOfEntry, type Entry } from "./entry-items.ts";
 
 const session = {
@@ -135,6 +135,27 @@ describe("the agent model", () => {
     assert.deepEqual([...model.tools.keys()], ["c1"], "the call that never ended goes");
     transcript(model, [{ type: "message", id: "r", message: { role: "toolResult", toolCallId: "c1", content: [{ type: "text", text: "out" }] } }]);
     assert.equal(model.tools.size, 0, "its result in the transcript");
+  });
+
+  test("its agent gone, the calls it left unanswered run no more: kept, frozen at its end; an ended one untouched", () => {
+    const model = new AgentModel("a1");
+    model.loadSnapshot(snapshot());
+    model.apply({ type: "tool_execution_start", toolCallId: "c1", toolName: "bash", args: {} });
+    model.apply({ type: "tool_execution_start", toolCallId: "c2", toolName: "bash", args: {} });
+    model.apply({ type: "tool_execution_end", toolCallId: "c1", toolName: "bash", result: { content: [] }, isError: false });
+    const running = model.tools.get("c2");
+    assert.ok(running !== undefined && toolRunning(running), "it runs");
+    let told = 0;
+    model.onChange(() => (told += 1));
+    model.agentGone(1000);
+    assert.equal(told, 1, "told once");
+    const gone = model.tools.get("c2");
+    assert.ok(gone !== undefined && !toolRunning(gone), "it runs no more");
+    assert.equal(gone.agentEnded, 1000, "its end kept");
+    assert.equal(model.tools.get("c1")?.agentEnded, undefined, "the one that ended is as it was");
+    model.agentGone(2000);
+    assert.equal(model.tools.get("c2")?.agentEnded, 1000, "frozen at the first end");
+    assert.equal(told, 1, "nothing more to tell");
   });
 
   test("a tool call's arguments grow while the model writes them, a half-written key keeping the ones before", () => {

@@ -1,6 +1,8 @@
 // The transcript's view (transcript.ts) holds what the model's window holds: a block whose item leaves
 // the window lets everything drawn go, its height kept for the scroll's geometry, and comes back drawn
-// anew, the same; until the window is ready the transcript is one line, `loading...`, in muted.
+// anew, the same; until the window is ready the transcript is one line, `loading...`, in muted. A
+// running call's clock ticks only while it runs: its agent gone, its run settled unanswered or its row
+// let go, it stops.
 
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
@@ -14,8 +16,10 @@ import { TranscriptImages } from "./images.ts";
 import { setPlaceholders } from "./kitty-placeholders.ts";
 import { Diagrams, type DiagramSettings } from "./mermaid.ts";
 import { getTheme } from "./pi-internals.ts";
-import { Renderers } from "./presentation.ts";
+import { loadRenderers, Renderers } from "./presentation.ts";
 import { TranscriptView } from "./transcript.ts";
+import { visibleText } from "./search-paint.ts";
+import type { TranscriptSource } from "#client/model/transcript-source.ts";
 
 before(async () => {
   const { initTheme } = await import("@earendil-works/pi-coding-agent");
@@ -39,11 +43,11 @@ function diagramsOf(channel: FakeDiagramChannel, settings: DiagramSettings, redr
   });
 }
 
-/** A transcript view over a terminal that keeps nothing (or `write`s), its scroll view `rows` high. */
-async function transcriptView(rows: number, diagrams?: Diagrams, write: (data: string) => void = () => undefined, images?: TranscriptImages): Promise<TranscriptView> {
+/** A transcript view over a terminal that keeps nothing (or `write`s), its scroll view `rows` high; tools drawn by `renderers` (none: pi's generic rows). */
+async function transcriptView(rows: number, diagrams?: Diagrams, write: (data: string) => void = () => undefined, images?: TranscriptImages, renderers: Renderers = new Renderers()): Promise<TranscriptView> {
   const { getMarkdownTheme } = await import("@earendil-works/pi-coding-agent");
   const tui = { terminal: { write }, requestRender: () => undefined } as unknown as TUI;
-  const view = new TranscriptView(tui, getTheme, new Renderers(), "/", {
+  const view = new TranscriptView(tui, getTheme, renderers, "/", {
     markdownTheme: () => getMarkdownTheme(),
     outputPad: () => 1,
     transformers: () => [],
@@ -199,4 +203,97 @@ test("a tool's JPEG in kitty: pi's row without it; its place empty, then its pla
     setPlaceholders(undefined);
     resetCapabilitiesCache();
   }
+});
+
+/** The process's timers now: a running call's row ticks by one of its own (pi's clock). */
+function timers(): number {
+  return process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
+}
+
+const CALL = { type: "toolCall", id: "c1", name: "bash", arguments: { command: "sleep 600", timeout: 10 } };
+
+/** A model whose agent writes an answer with a `bash` call (in its stream, or in the journal: `written`) and runs it, printing `out`. */
+async function runningCall(written: boolean): Promise<{ model: AgentModel; source: TranscriptSource }> {
+  const model = new AgentModel("a");
+  const answer = { role: "assistant", content: [CALL], stopReason: "toolUse", timestamp: 10 };
+  const source = await drawJournal(model, [...conversation(1), ...(written ? [{ type: "message", id: "call", message: answer }] : [])]);
+  if (written) {
+    // its answer is an item: the call's row waits for its result
+  } else {
+    model.apply({ type: "message_start", message: answer } as never);
+  }
+  model.apply({ type: "tool_execution_start", toolCallId: "c1", toolName: "bash", args: CALL.arguments } as never);
+  model.apply({ type: "tool_execution_update", toolCallId: "c1", toolName: "bash", args: CALL.arguments, partialResult: { content: [{ type: "text", text: "out" }] } } as never);
+  return { model, source };
+}
+
+/** A view that draws tools as the window does (harness's renderers: `bash`'s row with its clock). */
+async function callView(): Promise<TranscriptView> {
+  return transcriptView(40, undefined, undefined, undefined, await loadRenderers("/", []));
+}
+
+/** The model shown, drawn, and its call fed as the window feeds it at the agent's next record (an item's row is made at its first draw). */
+function showRunning(view: TranscriptView, model: AgentModel): void {
+  view.show(model);
+  view.render(80);
+  view.sync();
+}
+
+/** The row's time as drawn. */
+function timeLine(view: TranscriptView): string | undefined {
+  return view
+    .render(80)
+    .map((line) => visibleText(line).trim())
+    .find((line) => line.startsWith("Elapsed") || line.startsWith("Took"));
+}
+
+for (const written of [false, true]) {
+  test(`a running call's clock stops when its agent is gone (its row ${written ? "an item's" : "the stream's"}): its time frozen at the end, still Elapsed, nothing ticks`, async () => {
+    const { model } = await runningCall(written);
+    const view = await callView();
+    const before = timers();
+    showRunning(view, model);
+    assert.match(timeLine(view) ?? "", /^Elapsed /, "it runs");
+    assert.equal(timers(), before + 1, "its clock ticks");
+
+    model.agentGone();
+    view.sync();
+    assert.equal(timers(), before, "its clock stopped");
+    const frozen = timeLine(view);
+    assert.match(frozen ?? "", /^Elapsed /, "its time as at the end, not `Took`: the call did not end");
+    assert.ok(view.render(80).some((line) => visibleText(line).includes("out")), "what it printed stays");
+    view.sync();
+    assert.equal(timeLine(view), frozen);
+    assert.equal(timers(), before, "nothing ticks again");
+  });
+}
+
+test("a call whose run settled unanswered (an item's row) stops its clock as its run leaves the model", async () => {
+  const { model } = await runningCall(true);
+  const view = await callView();
+  const before = timers();
+  showRunning(view, model);
+  assert.match(timeLine(view) ?? "", /^Elapsed /);
+  assert.equal(timers(), before + 1, "its clock ticks");
+
+  model.apply({ type: "agent_settled" } as never);
+  assert.equal(model.tools.size, 0, "the run left the model");
+  view.sync();
+  assert.equal(timers(), before, "its clock stopped");
+  assert.match(timeLine(view) ?? "", /^Elapsed /);
+});
+
+test("another model shown: the streaming message's calls of the one let go stop their clocks", async () => {
+  const { model, source } = await runningCall(false);
+  const view = await callView();
+  const before = timers();
+  view.show(model);
+  view.render(80);
+  assert.equal(timers(), before + 1, "its clock ticks");
+
+  // its window let go (its follow ended): its blocks go with the next model shown
+  source.release();
+  assert.equal(model.windowHeld, false);
+  view.show(new AgentModel(""));
+  assert.equal(timers(), before, "its clock stopped with its row");
 });

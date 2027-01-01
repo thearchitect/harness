@@ -27,7 +27,7 @@ import {
   type ToolExecutionOptions,
 } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, sliceByColumn, Spacer, Text, type Component, type MarkdownTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
-import { gapText, type AgentModel, type Message, type TranscriptItem } from "#client/model/agent-model.ts";
+import { gapText, toolRunning, type AgentModel, type Message, type TranscriptItem } from "#client/model/agent-model.ts";
 import { sentFrom } from "#protocol/entry-types.ts";
 import { sameSight, TranscriptViewport, type Sight, type ViewportJump } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
@@ -172,6 +172,8 @@ class BlockStore {
   expanded = false;
   /** Draws since this store was shown (counted by tests). */
   drawn = 0;
+  /** The calls its rows drew in flight, with what they printed last: one that leaves the model unanswered stops its row's clock. */
+  readonly fed = new Map<string, unknown>();
   /** What its view showed as last told (Sight). */
   told: Sight | undefined;
 
@@ -365,6 +367,8 @@ export class TranscriptView implements Component {
             this.options.diagrams.release(block);
           }
           this.letGo(kept.live);
+          // its streaming message's calls drawn no more: their clocks stop
+          releaseCalls(kept.live?.components ?? [], []);
           this.stores.delete(other);
         } else {
           // shown, or its window held
@@ -767,29 +771,83 @@ export class TranscriptView implements Component {
     }
   }
 
-  /** Tool calls in flight: their rows show what they printed so far. */
+  /**
+   * Tool calls in flight: their rows show what they printed so far. A call that runs no more without
+   * its result (its agent gone, its run settled unanswered) keeps what it printed, its clock stopped.
+   */
   private syncTools(store: BlockStore): void {
     for (const run of store.model.tools.values()) {
-      const waiting = store.tools.get(run.toolCallId);
-      const live = store.live?.components?.find((component) => (component as unknown as { toolCallId?: string }).toolCallId === run.toolCallId) as ToolExecutionComponent | undefined;
-      const component = waiting?.component ?? live;
-      if (component !== undefined) {
-        component.markExecutionStarted();
+      const row = this.callRow(store, run.toolCallId);
+      if (row === undefined) {
+        // the call's block is not made yet, or older than what is loaded
+      } else if (run.agentEnded !== undefined) {
+        this.stopClock(row, run.partialResult);
+      } else {
+        // running, or ended with its result on its way
+        row.component.markExecutionStarted();
         if (run.partialResult !== undefined) {
-          component.updateResult({ ...(run.partialResult as { content: [] }), isError: false }, true);
+          row.component.updateResult({ ...(run.partialResult as { content: [] }), isError: false }, true);
         } else {
           // started, no output yet
         }
-        if (waiting !== undefined) {
-          waiting.block.lines = undefined;
+        if (row.block !== undefined) {
+          row.block.lines = undefined;
         } else {
           // the live block is drawn at every frame
         }
+      }
+      store.fed.set(run.toolCallId, run.partialResult);
+    }
+    // the rows drawn running whose runs left the model: those with no result on the branch stop
+    for (const [id, partial] of store.fed) {
+      if (store.model.tools.has(id)) {
+        // still in flight
       } else {
-        // the call's block is not made yet, or older than what is loaded
+        store.fed.delete(id);
+        const row = !store.model.answered(id) ? this.callRow(store, id) : undefined;
+        if (row !== undefined) {
+          this.stopClock(row, partial);
+        } else {
+          // its result drew it, or its row is not made
+        }
       }
     }
   }
+
+  /** A call's row: an item's waiting for its result (its block), or the streaming message's (drawn at every frame). */
+  private callRow(store: BlockStore, id: string): { component: ToolExecutionComponent; block: Block | undefined } | undefined {
+    const waiting = store.tools.get(id);
+    const live = store.live?.components?.find((component) => (component as unknown as { toolCallId?: string }).toolCallId === id) as ToolExecutionComponent | undefined;
+    if (waiting !== undefined) {
+      return { component: waiting.component, block: waiting.block };
+    } else if (live !== undefined) {
+      return { component: live, block: undefined };
+    } else {
+      return undefined;
+    }
+  }
+
+  /**
+   * A row whose call runs no more without a result: what it printed, `Elapsed` frozen at its end, still
+   * pending — pi's clock stops on an error's partial (render-utils.ts toolTimerText), not on a final
+   * result, which would say `Took`, a call that ended. Once per row.
+   */
+  private stopClock(row: { component: ToolExecutionComponent; block: Block | undefined }, partial: unknown): void {
+    if (this.stopped.has(row.component)) {
+      // stopped already
+    } else {
+      this.stopped.add(row.component);
+      row.component.updateResult({ ...((partial ?? { content: [] }) as { content: [] }), isError: true }, true);
+      if (row.block !== undefined) {
+        row.block.lines = undefined;
+      } else {
+        // the live block is drawn at every frame
+      }
+    }
+  }
+
+  /** The rows whose clocks were stopped. */
+  private readonly stopped = new WeakSet<ToolExecutionComponent>();
 
   // ── components of an item ───────────────────────────────────────────────────
 
@@ -1125,7 +1183,8 @@ export class TranscriptView implements Component {
       }
       // a tool running draws itself again as it goes (its Elapsed): its block is drawn anew each frame
       for (const [callId, waiting] of store.tools) {
-        if (store.model.tools.get(callId)?.done === false) {
+        const run = store.model.tools.get(callId);
+        if (run !== undefined && toolRunning(run)) {
           waiting.block.lines = undefined;
         } else {
           // not started, or its result is on its way

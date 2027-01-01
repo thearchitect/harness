@@ -931,6 +931,8 @@ export class ClientModel {
    */
   private dropFollowed(key: AgentKey, reason: string): void {
     const source = this.sources.get(key);
+    // nothing of its agent comes to it any more: the calls it left unanswered run no more
+    this.full.get(key)?.agentGone();
     this.full.delete(key);
     this.sources.delete(key);
     if (source !== undefined) {

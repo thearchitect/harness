@@ -184,9 +184,15 @@ const EMPTY_WINDOW: TranscriptWindow = {
 
 /**
  * A tool running, or ended and its result not in the transcript yet (`done`, `result`);
- * `startedAt`: when this client heard it start (undefined: started before it came).
+ * `startedAt`: when this client heard it start (undefined: started before it came); `agentEnded`: when
+ * its agent ended (exited, crashed, lost) with the call unanswered — it runs no more, its time frozen there.
  */
-export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number };
+export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number; agentEnded?: number };
+
+/** Whether a call runs now: not ended, and its agent not gone (its clock ticks only then). */
+export function toolRunning(run: ToolRun): boolean {
+  return !run.done && run.agentEnded === undefined;
+}
 
 export type Notice = { id: number; level: "info" | "warning" | "error"; message: string; at: number };
 
@@ -568,6 +574,27 @@ export class AgentModel {
   }
 
   /**
+   * Its agent is gone (exited, crashed, its follow ended): the calls it left unanswered run no more —
+   * kept, their time frozen at `at`, until the transcript holds their results or the model goes.
+   */
+  agentGone(at: number = Date.now()): void {
+    let ended = false;
+    for (const [id, tool] of this.tools) {
+      if (toolRunning(tool)) {
+        this.tools.set(id, { ...tool, agentEnded: at });
+        ended = true;
+      } else {
+        // ended already, or frozen at an earlier end
+      }
+    }
+    if (ended) {
+      this.changed();
+    } else {
+      // nothing was running
+    }
+  }
+
+  /**
    * A session read from its file without its agent: its state and view as its entries tell them
    * (protocol/stored-view.ts); its agent's snapshot replaces them.
    */
@@ -898,5 +925,10 @@ export class AgentModel {
   /** The tool call's result message in the transcript, if it has one. */
   toolResult(toolCallId: string): Message | undefined {
     return this.window.results.get(toolCallId);
+  }
+
+  /** Whether the branch shown holds a call's result, whether the window holds it or not. */
+  answered(toolCallId: string): boolean {
+    return this.window.results.has(toolCallId) || this.window.saved.tools.has(toolCallId);
   }
 }

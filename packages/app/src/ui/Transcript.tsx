@@ -7,7 +7,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import * as Clipboard from "expo-clipboard";
 import { Platform, Pressable, ScrollView, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import { gapText, type AgentModel, type Message, type ToolRun, type TranscriptItem } from "#client/model/agent-model.ts";
+import { gapText, toolRunning, type AgentModel, type Message, type ToolRun, type TranscriptItem } from "#client/model/agent-model.ts";
 import { sameSight, TranscriptViewport, type Sight } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import { drawnLive } from "#client/workbench/thinking.ts";
@@ -315,9 +315,13 @@ export function ToolRow({ call, result, live, expanded }: { call: Block; result:
   );
 }
 
-/** A tool's time, as pi's rows show it: `Elapsed 4.2s` while it runs (each second), `Took 4.2s` once done. */
+/**
+ * A tool's time, as pi's rows show it: `Elapsed 4.2s` while it runs (each second), `Took 4.2s` once
+ * done; a call its agent left unanswered, `Elapsed` frozen at the agent's end.
+ */
 function ToolTime({ live, result }: { live: ToolRun | undefined; result: Message | undefined }) {
-  const running = result === undefined && live?.startedAt !== undefined;
+  const running = result === undefined && live !== undefined && toolRunning(live) && live.startedAt !== undefined;
+  const ended = result === undefined ? live?.agentEnded : undefined;
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (running) {
@@ -328,7 +332,15 @@ function ToolTime({ live, result }: { live: ToolRun | undefined; result: Message
     }
   }, [running]);
   const took = typeof result?.durationMs === "number" ? result.durationMs : undefined;
-  const text = took !== undefined ? `Took ${formatDuration(took)}` : running && live?.startedAt !== undefined ? `Elapsed ${formatDuration(Math.max(now, live.startedAt) - live.startedAt)}` : undefined;
+  const started = live?.startedAt;
+  const text =
+    took !== undefined
+      ? `Took ${formatDuration(took)}`
+      : started !== undefined && ended !== undefined
+        ? `Elapsed ${formatDuration(Math.max(ended, started) - started)}`
+        : running && started !== undefined
+          ? `Elapsed ${formatDuration(Math.max(now, started) - started)}`
+          : undefined;
   // the theme's muted: dim is not readable on a tool's background
   return text !== undefined ? (
     <T zone="chat" color="muted">
