@@ -57,7 +57,7 @@ const FROM_ORDER: InventorySource["kind"][] = ["harness", "user", "project", "pa
 
 const KIND_ORDER: InventoryKind[] = ["extension", "package", "skill", "prompt", "theme", "mcp", "context", "system", "settings"];
 
-/** The whole set: the session's commands and what it loaded, its problems under them. `key`: whose tables. */
+/** The whole set: the session's commands and what it loaded, its problems and then its warnings under them. `key`: whose tables. */
 export function inventoryTables(key: string, inventory: Inventory): TableDraft[] {
   const commands: TableDraft = {
     kind: "local",
@@ -66,6 +66,7 @@ export function inventoryTables(key: string, inventory: Inventory): TableDraft[]
     head: ["command", "what", "from"],
     rows: inventory.commands.map((command) => [`/${command.name}`, short(command.description), sourceLabel(command.from)]),
     errors: [],
+    warnings: [],
     footer: [],
     // a command's description: whole, in its column
     wrap: 1,
@@ -80,6 +81,8 @@ export function inventoryTables(key: string, inventory: Inventory): TableDraft[]
       .sort((a, b) => FROM_ORDER.indexOf(a.from.kind) - FROM_ORDER.indexOf(b.from.kind) || byCodePoint(sourceLabel(a.from), sourceLabel(b.from)) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind))
       .map((resource) => [resource.kind, resource.name, sourceLabel(resource.from)]),
     errors: inventory.problems,
+    // an entry written before warnings has none
+    warnings: inventory.warnings ?? [],
     footer: [],
     wrap: undefined,
   };
@@ -96,6 +99,7 @@ function changesTable(key: string, added: InventoryRow[], removed: InventoryRow[
     head: ["", "what", "name", "from"],
     rows: [...added.map(row("+")), ...removed.map(row("−"))],
     errors: [],
+    warnings: [],
     footer: [],
     flex: 2,
     wrap: 2,

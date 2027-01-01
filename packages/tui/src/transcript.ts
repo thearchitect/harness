@@ -854,6 +854,7 @@ export class TranscriptView implements Component {
             new Spacer(1),
             new IntroTable(item, pad, { cell: dim, head: (text) => theme.bold(dim(text)) }),
             ...item.errors.map((error) => new Text(theme.fg("error", `✗ ${error}`), pad, 0)),
+            ...item.warnings.map((warning) => new Text(theme.fg("warning", `⚠ ${warning}`), pad, 0)),
             ...item.footer.map((note) => new Text(dim(note), pad, 0)),
           );
           break;

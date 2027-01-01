@@ -11,7 +11,7 @@
 
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { layoutOf } from "#protocol/layout.ts";
 import type { PermissionState } from "#protocol/hub.ts";
 import { join } from "node:path";
@@ -515,7 +515,64 @@ const STATES: State[] = [
       await tui.waitForText((text) => !text.includes("its agent crashed") && !text.includes("starting...") && agentsSettled(text));
     },
   },
+  // what a new session loaded, with the tools whose schemas the standard finds something in (the
+  // project's extensions): under the loaded table, `✗ …` in the error color (the tool not declared),
+  // then `⚠ …` in the warning color (declared); the session's tab closed after, its extensions gone
+  {
+    name: "loaded-problems",
+    async setup(tui, home) {
+      const extensions = join(home.project, ".harness", "extensions");
+      mkdirSync(extensions, { recursive: true });
+      writeFileSync(join(extensions, "tuple-tool.ts"), schemaExtension("tuple_probe", { type: "object", properties: { at: { type: "array", items: [{ type: "integer" }, { type: "integer" }] } } }));
+      writeFileSync(join(extensions, "ref-tool.ts"), schemaExtension("ref_probe", { type: "object", properties: { choice: { oneOf: [{ type: "string" }, { type: "integer" }] } } }));
+      await tui.act("tabs.new");
+      await tui.waitForText((text) => text.includes("folder ⇒"));
+      // the recent folder under `folder ⇒`: the project's
+      await tui.key("down");
+      await tui.key("enter");
+      await tui.waitForText((text) => !text.includes("folder ⇒"));
+      // a message: the session joins the workspace, the web's to open
+      home.script([{ text: "the tools are checked" }]);
+      await tui.type("check the tools");
+      await tui.submit();
+      await tui.waitForText((text) => text.includes("the tools are checked") && agentsSettled(text));
+    },
+    web: async (web) => {
+      // every session of the project has one title: the web goes to where a new session is, the end of
+      // the first block (the last tab before the first separator or `+ new`)
+      const { sessions } = await web.screen();
+      const firstBlock = sessions.findIndex((row) => row.kind !== "tab");
+      const target = (firstBlock === -1 ? sessions.length : firstBlock) - 1;
+      while ((await web.screen()).active !== target) {
+        const { active } = await web.screen();
+        await web.key(`alt+${GLOBAL_ACTIONS["tabs.next"].key}`);
+        await web.waitForScreen((screen) => screen.active !== active);
+      }
+    },
+    shows: "the tools are checked",
+    ready: {
+      tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("⚠ tool ref_probe")),
+      web: (page) => page.getByText(/^⚠ tool ref_probe/).first().waitFor(),
+    },
+    leave: undefined,
+    async after(tui, home) {
+      rmSync(join(home.project, ".harness", "extensions"), { recursive: true });
+      await tui.act("tabs.close");
+      await tui.waitForText((text) => !text.includes("the tools are checked"));
+    },
+  },
 ];
+
+/** A project's extension of one tool with these parameters (a raw JSON schema, as an extension may write one). */
+function schemaExtension(name: string, parameters: object): string {
+  return [
+    "export default function (pi) {",
+    `  pi.registerTool({ name: ${JSON.stringify(name)}, label: ${JSON.stringify(name)}, description: "A tool of the screens", parameters: ${JSON.stringify(parameters)},`,
+    "    async execute() { return { content: [{ type: \"text\", text: \"done\" }], details: {} }; } });",
+    "}",
+    "",
+  ].join("\n");
+}
 
 /** A row's label as the TUI draws it: the cell of its first letter. */
 function labelCell(cells: Cell[][], label: string): Cell | undefined {

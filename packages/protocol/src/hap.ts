@@ -116,11 +116,13 @@ export type Favorite = { pattern: string; ref?: string; provider: string; id: st
  */
 export type ModelListing = { models: ListedModel[]; favorites: Favorite[]; favoritesLocked?: string; levels: Record<string, string>; default?: { model: string; thinking?: string } };
 
-/** What a session loaded (its resources, each with where it came from), its commands, what failed to load. */
+/** What a session loaded (its resources, each with where it came from), its commands, what failed to load, what loaded with a warning. */
 export type Inventory = {
   resources: { kind: InventoryKind; name: string; from: InventorySource }[];
   commands: { name: string; description: string; from: InventorySource }[];
   problems: string[];
+  /** What loaded but the operator is told of (a tool's schema outside the portable core); none in an entry written before it. */
+  warnings?: string[];
 };
 
 export type LoginProvider = { id: string; name: string; authType: "oauth" | "api_key"; configured: boolean; subscription: boolean };

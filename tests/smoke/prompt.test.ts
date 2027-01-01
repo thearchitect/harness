@@ -2,7 +2,11 @@
 // system prompt and the tools of a session's agent against golden files of each current instruction
 // set (tests/fixtures/<…>.<set>.golden.*), the invariants behind them, and the same prompt and tools
 // reaching Claude Code for a subagent on a claude-code model. A change of the
-// prompt or of a tool's schema fails here until the golden files are written again on purpose:
+// prompt or of a tool's schema fails here until the golden files are written again on purpose. Every
+// declared tool's schema is in the portable core of JSON Schema 2020-12 (core/tool-schemas.ts), and the
+// session tells of no tool left undeclared or outside it: a dependency's update that brings such a
+// schema fails here, naming the set, the tool and the path.
+//
 //
 //   HARNESS_BUNDLE=$(readlink -f result) HARNESS_UPDATE_GOLDEN=1 nix/check.sh tests/smoke/prompt.test.ts
 
@@ -14,6 +18,9 @@ import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getCurrentSystemPrompt, getCurrentTools, type Message } from "@earendil-works/pi-ai";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
+import { checkToolSchema } from "#extension/core/tool-schemas.ts";
+import { customData, ENTRY_TYPES, isCustom } from "#protocol/documents/entries.ts";
+import type { InventoryEntryData } from "#protocol/inventory.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : false;
@@ -129,6 +136,7 @@ describe("what the bundle sends to models", { skip }, () => {
     assert.match(section(prompt, "project_context"), /Project rule: run the local checks\./);
 
     goldens(DEFAULT_INSTRUCTIONS, prompt, tools, stand);
+    await schemasInCore(DEFAULT_INSTRUCTIONS, tools, client, agent.id);
 
     // a subagent on Claude Code: harness's prompt in place of Claude's, the agent's own (with the note
     // on its tools' names), its declared tools through the bridge, loaded upfront; its bash call run by pi
@@ -168,6 +176,7 @@ describe("what the bundle sends to models", { skip }, () => {
       const request = (stand.requests() as Request[]).find((candidate) => candidate.agent === "main");
       assert.ok(request !== undefined, "the session's model got a request");
       goldens(set, getCurrentSystemPrompt(request.context.messages), getCurrentTools(request.context.messages), stand);
+      await schemasInCore(set, getCurrentTools(request.context.messages), client, agent.id);
     });
   }
 
@@ -195,9 +204,32 @@ describe("what the bundle sends to models", { skip }, () => {
       assert.ok(tools.some((tool) => tool.name === "lsp_refactor"), "lsp_refactor declared");
       assert.match(section(prompt, "code_exploration"), /`lsp_references`/);
       goldens(`${set}.lsp`, prompt, tools, stand);
+      await schemasInCore(`${set}.lsp`, tools, client, agent.id);
     });
   }
 });
+
+/**
+ * The standard of the schemas sent to models (core/tool-schemas.ts): every declared tool's schema
+ * valid against JSON Schema 2020-12 and in its portable core; and the session (its latest
+ * `harness-inventory` entry) tells of no tool's schema, for a tool left undeclared is in no golden file.
+ */
+async function schemasInCore(set: string, tools: ReturnType<typeof getCurrentTools>, client: Awaited<ReturnType<Stand["connect"]>>, agent: string): Promise<void> {
+  const found = tools.flatMap((tool) => {
+    const { invalid, outsideCore } = checkToolSchema(tool.parameters);
+    return [...invalid.map((problem) => `${set}: ${tool.name}: invalid at ${problem}`), ...outsideCore.map((problem) => `${set}: ${tool.name}: outside the core at ${problem}`)];
+  });
+  const { agents } = await client.request("agents_list", {});
+  const sessionFile = agents.find((candidate) => candidate.id === agent)?.sessionFile ?? "";
+  const entries = readFileSync(sessionFile, "utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as { type: string });
+  const inventory = customData<InventoryEntryData>(ENTRY_TYPES.inventory, entries.findLast((entry) => isCustom(ENTRY_TYPES.inventory, entry)))?.inventory;
+  assert.ok(inventory !== undefined, `${set}: the session recorded what it loaded`);
+  const told = [...inventory.problems, ...(inventory.warnings ?? [])].filter((line) => line.startsWith("tool ")).map((line) => `${set}: told: ${line}`);
+  assert.deepEqual([...found, ...told], [], `${set}: every tool's schema in the portable core of JSON Schema 2020-12`);
+}
 
 /** A current set's golden files: the prompt, and the tools' names, descriptions and parameters. */
 function goldens(set: string, prompt: string, tools: ReturnType<typeof getCurrentTools>, stand: Stand): void {

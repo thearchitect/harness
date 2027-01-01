@@ -137,6 +137,11 @@ function IntroBlock({ item }: { item: TranscriptItem & { kind: "local" } }) {
           {`✗ ${error}`}
         </T>
       ))}
+      {item.warnings.map((warning, index) => (
+        <T key={`warning:${index}`} zone="chat" color="warning" selectable>
+          {`⚠ ${warning}`}
+        </T>
+      ))}
       {item.footer.map((note, index) => (
         <T key={`note:${index}`} zone="chat" color="dim" selectable>
           {note}

@@ -44,6 +44,33 @@ harness's agents as it is; what the interface does with its calls is the clients
 | Renderers (`registerTool` renderCall/renderResult, `registerEntryRenderer`, `registerMessageRenderer`, `registerToolRenderer`) | the same; they run in the client, so they must draw from their arguments only |
 | `getAgentDir()`, `CONFIG_DIR_NAME` | `~/.harness/agent` and `.harness` (the library is named harness) |
 
+## Parameters in the portable core
+
+A tool's parameters reach every model API the session may use, and some (Anthropic's) check each
+tool's schema against JSON Schema 2020-12 before they answer: one schema they refuse fails the whole
+request, every tool's and every session's on that model. So a tool's parameters use only the
+portable core of JSON Schema 2020-12 — the words every dialect reads alike: `type`, `properties`,
+`required`, `additionalProperties`, `items` (one schema), `enum`, `const`, `anyOf`, `description`,
+`title`, `default`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `minItems`,
+`maxItems`. Not `$ref` and `$defs`, `oneOf`, `allOf`, `not`, `prefixItems`, `nullable` or other
+OpenAPI words.
+
+A tuple is an array of a fixed length, never `Type.Tuple`: TypeBox writes it in draft-07's form
+(`items` as an array), which a 2020-12 API refuses.
+
+```ts
+// a cell of the screen: [column, row]
+at: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 2, maxItems: 2 }),
+```
+
+An agent checks every tool it declares when it loads its extensions and at each `/reload`
+(`packages/extension/src/core/tool-schemas.ts`): a tool whose schema is invalid against the 2020-12
+meta-schema (or whose `pattern` is no regular expression) is not declared to the model, and the
+session's resources show it as `✗ tool <name> (<extension>): schema invalid at <path>: <reason>`; a
+tool with a word outside the core is declared, shown as `⚠ tool <name> (<extension>): outside the
+portable schema core at <path>: <word>`. Both are in the agent's log as `tool_schema`. The bundle's
+test (`tests/smoke/prompt.test.ts`) holds harness's own tools and the bundled packages' to the same.
+
 ## Draw from the record only
 
 `renderCall` and `renderResult` (and entry and message renderers) run in the client, which may

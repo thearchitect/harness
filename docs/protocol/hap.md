@@ -77,7 +77,7 @@ writes, which the snapshot gives as `lane`, its tools — shown until the lane's
 What the session loaded is an entry of its own (`harness-inventory`, a custom entry the model never
 gets; `packages/protocol/src/inventory.ts`): the agent appends it when it starts and after a reload,
 when the set (extensions, packages, skills, prompts, themes, MCP servers, context files, settings,
-commands, problems) differs from the last one recorded. Each holds the whole set; `shown` says what
+commands, problems, warnings — an entry written before warnings has none) differs from the last one recorded. Each holds the whole set; `shown` says what
 a client draws of it: `full` (the first one of a session without messages), `baseline` (the first
 one of a session that talked before: nothing), `changes` (`added`, `removed`). It comes to clients
 as any entry: with the journal once written, among the `unwritten` entries before.

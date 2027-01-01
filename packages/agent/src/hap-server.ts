@@ -29,7 +29,7 @@ import { laneMessages } from "#protocol/lanes.ts";
 import { JournalTell } from "./journal.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
-import { inventory } from "./inventory.ts";
+import { inventory, nameRoots, toolSchemaFindings, toolSchemaProblems, type ToolSchemaFinding } from "./inventory.ts";
 import { INVENTORY_ENTRY, nextInventoryEntry, type InventoryEntryData } from "#protocol/inventory.ts";
 import { customData, ENTRY_TYPES, isCustom, writeEntry } from "#protocol/documents/entries.ts";
 import { ResourceWatch } from "./resource-watch.ts";
@@ -99,6 +99,8 @@ export class HapServer {
   private prompts: Promise<unknown> = Promise.resolve();
 
   private readonly log: Logger;
+  /** The tools' schema findings of the first bind, logged once hello is told: the hub takes no record before it. */
+  private findingsBeforeHello: ToolSchemaFinding[] | undefined = [];
 
   constructor(options: HapServerOptions) {
     this.runtime = options.runtime;
@@ -240,6 +242,9 @@ export class HapServer {
     const session = this.view();
     this.toldLeaf = session.leaf;
     this.emit({ type: "harness_hello", protocol: PROTOCOL_VERSION, harness: this.harnessVersion, session });
+    const findings = this.findingsBeforeHello ?? [];
+    this.findingsBeforeHello = undefined;
+    this.logToolSchemas(findings);
     this.emit({ type: "harness_state", state: this.controller.state() });
     // the file as pi opened it (a migration, a fork written before any method of the instance ran)
     this.journal.told(this.session.sessionManager);
@@ -324,18 +329,34 @@ export class HapServer {
   /**
    * What the session loaded, into the session (inventory.ts of the protocol): an entry when the set
    * differs from the last one recorded, never the model's; the clients get it from the journal, as
-   * any entry.
+   * any entry. The tools whose schemas the standard finds something in are logged here, at the start
+   * and at each reload (the extension leaves an invalid one undeclared at each run's start).
    */
   private recordInventory(): void {
     const manager = this.session.sessionManager;
+    const findings = toolSchemaFindings(this.session.getAllTools(), new Set(this.session.getActiveToolNames()), nameRoots(this.session));
+    if (this.findingsBeforeHello !== undefined) {
+      this.findingsBeforeHello = findings; // the first bind: logged once hello is told (start)
+    } else {
+      this.logToolSchemas(findings);
+    }
     const branch = manager.getBranch();
     const previous = customData<InventoryEntryData>(ENTRY_TYPES.inventory, branch.findLast((entry) => isCustom(ENTRY_TYPES.inventory, entry)));
     const talked = branch.some((entry) => entry.type === "message");
-    const next = nextInventoryEntry(previous, inventory(this.session, this.controller), talked);
+    const next = nextInventoryEntry(previous, inventory(this.session, this.controller, findings), talked);
     if (next !== undefined) {
       manager.appendCustomEntry(INVENTORY_ENTRY, writeEntry(ENTRY_TYPES.inventory, next));
     } else {
       // the set recorded last
+    }
+  }
+
+  /** Each tool whose schema the standard finds something in, as a warning of the agent's log. */
+  private logToolSchemas(findings: readonly ToolSchemaFinding[]): void {
+    for (const finding of findings) {
+      const { invalid, outsideCore } = toolSchemaProblems(finding);
+      // `from`, not `source`: the record's own source (the agent) stays
+      this.log.warn("tool_schema", { tool: finding.tool, from: finding.source, declared: invalid.length === 0, problems: [...invalid, ...outsideCore] });
     }
   }
 

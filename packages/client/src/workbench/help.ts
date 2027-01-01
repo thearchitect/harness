@@ -30,6 +30,7 @@ export function helpItems(key: string, keymap: Keymap, clientCommands: { name: s
       head: [group, ""],
       rows: rows.filter((row) => row.group === group).map((row) => [row.label, row.description]),
       errors: [],
+      warnings: [],
       footer: index === groups.length - 1 ? KEYS_FOOTER : [],
       wrap: undefined,
     }),
@@ -41,6 +42,7 @@ export function helpItems(key: string, keymap: Keymap, clientCommands: { name: s
     head: ["command", "what", "from"],
     rows: clientCommands.map((command) => [`/${command.name}`, short(command.description), "harness"]),
     errors: [],
+    warnings: [],
     footer: [],
     wrap: 1,
   };

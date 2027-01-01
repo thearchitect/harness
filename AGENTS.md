@@ -417,6 +417,17 @@ rollout are its part, never the operator's.
   browser, the desktop, Telegram), a tool a skill opens, and a tool whose
   values pass between the calls of a script without reaching the context live
   in codemode. The declared list never changes during a run.
+- A schema harness sends to a model — a tool's parameters, whoever declares
+  the tool — is in the portable core of JSON Schema 2020-12: `type`,
+  `properties`, `required`, `additionalProperties`, `items` (one schema),
+  `enum`, `const`, `anyOf`, `description`, `title`, `default`, `minimum`,
+  `maximum`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`. A
+  tuple is an array with `minItems` and `maxItems`, never `Type.Tuple`
+  (TypeBox writes it in draft-07's form, which a 2020-12 model API refuses,
+  and the whole request with it). The bundle's test checks every declared
+  schema against the 2020-12 meta-schema and the core; an agent declares no
+  tool whose schema is invalid, and tells the operator of it and of one
+  outside the core in the session's resources.
 - There are several current instruction sets: `current-fable` (the default),
   `current-points` and `current-prose`. They are one set of meanings, and a
   session takes the one its configuration names, `current-fable` unless set.

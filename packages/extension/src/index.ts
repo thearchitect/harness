@@ -73,6 +73,7 @@ import { registerBanner } from "./tools/banner.ts";
 import { bannerKitOf } from "./banner/draw.ts";
 import { registerAnswerLimit } from "./tools/answer-limit.ts";
 import { isLspTool, registerLsp } from "./tools/lsp/index.ts";
+import { checkToolSchema } from "./core/tool-schemas.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
 import { sendFileRenderers } from "./presentation/display_file.ts";
 import { SettingsOwners, settingsTools } from "./tools/settings.ts";
@@ -1043,17 +1044,21 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       cycleStart = Date.now();
       baselineCost = sessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
-      // the hub's switch, read at each run's start: the lsp_* tools are this run's while it is on
+      // the tools declared this run, one list for the whole run, made at its start: the lsp_* tools
+      // while the hub's switch is on (read at each run's start); no tool whose schema is invalid
+      // (core/tool-schemas.ts: a model API refuses the whole request for one), whoever declares it and
+      // however pi activated it again (a reload, a late registration) — the session's resources tell it
       const lsp = lspOn(hubSettings.read());
       {
         const active = pi.getActiveTools();
-        const lspTools = pi.getAllTools().map((tool) => tool.name).filter(isLspTool);
-        if (lsp && active.filter(isLspTool).length < lspTools.length) {
-          pi.setActiveTools([...active.filter((name) => !isLspTool(name)), ...lspTools]);
-        } else if (!lsp && active.some(isLspTool)) {
-          pi.setActiveTools(active.filter((name) => !isLspTool(name)));
+        const tools = pi.getAllTools();
+        const invalid = new Set(tools.filter((tool) => checkToolSchema(tool.parameters).invalid.length > 0).map((tool) => tool.name));
+        const lspTools = tools.map((tool) => tool.name).filter(isLspTool);
+        const declared = [...active.filter((name) => !isLspTool(name)), ...(lsp ? lspTools : [])].filter((name) => !invalid.has(name));
+        if (declared.length !== active.length || declared.some((name) => !active.includes(name))) {
+          pi.setActiveTools(declared);
         } else {
-          // as the switch says already
+          // as the switch and the schemas say already
         }
       }
       // the project's settings alone, never the global ones

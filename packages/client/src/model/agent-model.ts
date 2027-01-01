@@ -46,7 +46,10 @@ export type TranscriptItem =
       title: string;
       head: string[];
       rows: string[][];
+      /** Under the table, `✗ …` in the error colour. */
       errors: string[];
+      /** After the errors, `⚠ …` in the warning colour. */
+      warnings: string[];
       /** Notes under the table, dim. */
       footer: string[];
       /** Its columns' widths in characters, shared by the tables shown together: their columns start alike. */

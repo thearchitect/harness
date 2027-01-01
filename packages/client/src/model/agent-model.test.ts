@@ -220,7 +220,7 @@ describe("the agent model", () => {
 
   test("the client's own items stay where they were put while the journal's grow or are drawn anew; put again, they replace those there", () => {
     const model = new AgentModel("");
-    const local = (key: string) => ({ kind: "local" as const, key, title: key, head: [], rows: [], errors: [], footer: [], widths: [], flex: 0, wrap: undefined });
+    const local = (key: string) => ({ kind: "local" as const, key, title: key, head: [], rows: [], errors: [], warnings: [], footer: [], widths: [], flex: 0, wrap: undefined });
     const first = { type: "message", id: "1", message: { role: "user", content: "a" } };
     transcript(model, [first]);
     model.setLocal(undefined, [local("first")]);

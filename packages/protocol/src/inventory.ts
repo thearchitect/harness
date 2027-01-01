@@ -11,7 +11,7 @@ import { ENTRY_TYPES } from "./documents/entries.ts";
 export const INVENTORY_ENTRY = ENTRY_TYPES.inventory.type;
 
 /** A row of the set, as it is compared: what it is, its name, where it comes from. */
-export type InventoryRow = { what: InventoryKind | "command" | "problem"; name: string; from: string };
+export type InventoryRow = { what: InventoryKind | "command" | "problem" | "warning"; name: string; from: string };
 
 export type InventoryEntryData = {
   inventory: Inventory;
@@ -35,12 +35,13 @@ export function sourceLabel(from: InventorySource): string {
   }
 }
 
-/** The set as rows: a command by its name and where it comes from (not its description). */
+/** The set as rows: a command by its name and where it comes from (not its description); an entry without warnings has none. */
 export function inventoryRows(inventory: Inventory): InventoryRow[] {
   return [
     ...inventory.resources.map((resource): InventoryRow => ({ what: resource.kind, name: resource.name, from: sourceLabel(resource.from) })),
     ...inventory.commands.map((command): InventoryRow => ({ what: "command", name: `/${command.name}`, from: sourceLabel(command.from) })),
     ...inventory.problems.map((problem): InventoryRow => ({ what: "problem", name: problem, from: "" })),
+    ...(inventory.warnings ?? []).map((warning): InventoryRow => ({ what: "warning", name: warning, from: "" })),
   ];
 }
 

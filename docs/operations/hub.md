@@ -221,7 +221,8 @@ per source under `~/.harness/log/<source>/<YYYY-MM-DD>.jsonl`:
   terminals and the prompt editor, the network, pairing codes made and used (never the codes),
   wrong codes with their address, devices refused, renamed, revoked, going to sleep, the move of
   `~/.harness`.
-- `agent`: each agent's start (versions, the session, the model, extensions' problems), every
+- `agent`: each agent's start (versions, the session, the model, extensions' problems, the tools
+  whose schemas are invalid or outside the portable core: `tool_schema`, again at each reload), every
   request by its id with a prompt's text, each run with its answers (model, stop reason, tokens,
   cost, text), tools with their results, retries, compactions, questions and answers, errors with
   their stacks. Agents send it to their hub; their raw stderr goes to `log/agents/<id>.stderr`, removed once the agent ended and the file is older than `log.retentionDays` ([data.md](data.md#logs)).

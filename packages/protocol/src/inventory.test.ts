@@ -37,6 +37,18 @@ test("later: nothing for the same set; the rows added and removed for another", 
   });
 });
 
+test("warnings: an entry written before them has none; a changed set of them is a change", () => {
+  const before = { inventory: BASE, shown: "full" as const };
+  assert.equal(nextInventoryEntry(before, { ...BASE, warnings: [] }, true), undefined, "no warnings field: none");
+  const warned: Inventory = { ...BASE, warnings: ["tool x (x.ts): outside the portable schema core at /: oneOf"] };
+  assert.deepEqual(nextInventoryEntry({ inventory: { ...BASE, warnings: [] }, shown: "full" }, warned, true), {
+    inventory: warned,
+    shown: "changes",
+    added: [{ what: "warning", name: "tool x (x.ts): outside the portable schema core at /: oneOf", from: "" }],
+    removed: [],
+  });
+});
+
 test("a package's resources by the package's name", () => {
   const packaged: Inventory = { resources: [{ kind: "extension", name: "x", from: { kind: "package", source: "npm:x", name: "x" } }], commands: [], problems: [] };
   assert.deepEqual(inventoryChanges({ resources: [], commands: [], problems: [] }, packaged).added, [{ what: "extension", name: "x", from: "x" }]);
