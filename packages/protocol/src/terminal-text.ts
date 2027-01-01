@@ -11,6 +11,13 @@
 const ESC = "\u001B";
 const TAB_STOP = 8;
 
+/** A line's time since its command started, of one width: `+HH:MM:SS.mmm`. */
+export function stampOf(ms: number): string {
+  const at = Math.max(0, Math.floor(ms));
+  const pad = (n: number, width: number): string => String(n).padStart(width, "0");
+  return `+${pad(Math.floor(at / 3_600_000), 2)}:${pad(Math.floor(at / 60_000) % 60, 2)}:${pad(Math.floor(at / 1000) % 60, 2)}.${pad(at % 1000, 3)}`;
+}
+
 /** The time stamp a line of a command's full log starts with (`+HH:MM:SS.mmm `): since the command started. */
 export const OUTPUT_STAMP = /^\+\d{2,}:\d{2}:\d{2}\.\d{3} /;
 

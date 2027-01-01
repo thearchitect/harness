@@ -317,6 +317,38 @@ test("an action on a copy not whole: its rest P0 — sent at once past a read in
   assert.ok(world.asked.length > 1, "the background goes on once the copy is whole");
 });
 
+test("a task's output in sight is P0: its read sent at once, one in flight for the window, the background held back while it waits", async () => {
+  const world = setup({ "h:/old": 600 });
+  await world.listed();
+  world.state.lists = [tab("h", "/old")];
+  world.state.attention = { tabs: [], shown: undefined, needs: [], recent: [], prefetch: "all" };
+  const wanted: string[] = ["first", "second"];
+  const sent: string[] = [];
+  const held: (() => void)[] = [];
+  world.planner.useOutput({
+    urgent: () =>
+      wanted.slice(0, 1).map((read) => ({
+        hub: "h",
+        key: "h/s/t1",
+        step: async () => {
+          sent.push(read);
+          await new Promise<void>((resolve) => held.push(resolve));
+          wanted.shift();
+        },
+      })),
+  });
+  await until(() => sent.length === 1, "the output's read sent");
+  world.planner.replan();
+  assert.deepEqual(sent, ["first"], "one in flight for the window");
+  assert.equal(world.asked.length, 0, "nothing of P1–P3 while it waits");
+  held.shift()?.();
+  await until(() => sent.length === 2, "the next read, once the first answered");
+  held.shift()?.();
+  await world.planner.settled();
+  assert.deepEqual(sent, ["first", "second"]);
+  assert.ok(world.asked.length > 0, "the background goes on once nothing of the output waits");
+});
+
 test("a slow hub holds back only its own reads: the other hub's tabs are read meanwhile, one in flight per hub and class", async () => {
   const world = setup({ "slow:/a": 1000, "slow:/b": 1000, "fast:/c": 1000, "fast:/d": 1000 });
   await world.listed();

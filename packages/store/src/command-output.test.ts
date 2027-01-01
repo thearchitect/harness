@@ -70,12 +70,15 @@ test("lines are numbered across channels, committed in one batch with their coun
   reader.close();
 });
 
-test("a range, the first and the last lines of a selection, and its lines one at a time", () => {
+test("a range, the first and the last lines of a selection, its lines one at a time, and its last line's number", () => {
   const { writer } = store();
   const { key } = writer.begin({ kind: "task", task: "t1", toolCallId: "c1", command: "seq", startedAt: 0, terminal: false });
+  assert.equal(writer.lastNumber(key), 0, "none yet");
   for (let index = 1; index <= 10; index += 1) {
     writer.line(key, line(index % 2 === 0 ? "stderr" : "stdout", String(index)));
   }
+  writer.line(key, line("shown", "10"));
+  assert.equal(writer.lastNumber(key), 11, "on any channel");
   const texts = (lines: { text: string }[]): string[] => lines.map((stored) => stored.text);
   assert.deepEqual(texts(writer.readLines(key, { channels: ["stdout", "stderr"], from: 3, to: 5 })), ["3", "4", "5"]);
   assert.deepEqual(texts(writer.readLines(key, { channels: ["stdout", "stderr"], first: 2 })), ["1", "2"]);

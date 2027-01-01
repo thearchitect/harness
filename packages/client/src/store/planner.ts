@@ -8,7 +8,9 @@
 // - P0: what a shown window needs (store/../model/transcript-source.ts `need`): the page around its
 //   point (its end on opening; a jump, a search match, a kept place: around it), what lies below the
 //   stored branch when the view reaches it, the whole journal while a search is open or the point is
-//   not in the store yet; its lanes whole. Sent at once, one read in flight per file;
+//   not in the store yet; its lanes whole. Sent at once, one read in flight per file; and the lines of
+//   a task's output in sight (workbench/output-window.ts: read from its hub, never stored), one read
+//   in flight for the window;
 // - P1: the ends of the other tabs, the nearest to the shown one first (a journal no list names asked
 //   what it has: a file gone is told, and its tab goes); one in flight per hub;
 // - P2: the tabs' bodies from their ends back, the shown one first, then by recency; one per hub;
@@ -106,6 +108,12 @@ export type FileJob = { hub: string; key: string; step(): Promise<void> };
 /** The copies of shown files: those an action waits on (P0), and the next to copy in the background (P4) of the hubs reachable. */
 export type FileSource = { urgent(): readonly FileJob[]; next(online: ReadonlySet<string>): FileJob | undefined };
 
+/** The next read of a task's output shown (workbench/output-window.ts): `key` names its window; `step` reads the lines and keeps them. */
+export type OutputJob = { hub: string; key: string; step(): Promise<void> };
+
+/** The windows of tasks' output shown: the read each waits on now, P0 (what is in sight). */
+export type OutputSource = { urgent(): readonly OutputJob[] };
+
 /** What a file asks for now: a page read, the store asked what it holds, or nothing until a read or a question in flight on it ends. */
 type Job = { kind: "read"; range: NumberRange } | { kind: "ask" } | { kind: "busy" };
 
@@ -136,6 +144,9 @@ export class ReadPlanner {
   /** The copies of shown files (none: this client keeps none), and their pieces in flight by copy (true: P0, an action waits). */
   private files: FileSource | undefined;
   private readonly filesFlying = new Map<string, boolean>();
+  /** The windows of tasks' output shown (none: this window shows none), and the window whose read is in flight. */
+  private output: OutputSource | undefined;
+  private outputFlying: string | undefined;
   private readonly failedListeners = new Set<(hub: string, file: string, error: unknown) => void>();
   private readonly settledListeners = new Set<() => void>();
   private listing = 0;
@@ -179,7 +190,13 @@ export class ReadPlanner {
 
   /** Whether a read, a question to the store or a list is in flight. */
   get busy(): boolean {
-    return this.flying.size > 0 || this.asking.size > 0 || this.listing > 0 || this.filesFlying.size > 0;
+    return this.flying.size > 0 || this.asking.size > 0 || this.listing > 0 || this.filesFlying.size > 0 || this.outputFlying !== undefined;
+  }
+
+  /** The windows of tasks' output this client shows (workbench/output-window.ts): their reads are P0. */
+  useOutput(output: OutputSource): void {
+    this.output = output;
+    this.replan();
   }
 
   /** The copies of shown files this client keeps (client/files/): read in P0 when an action waits, else in P4. */
@@ -285,7 +302,8 @@ export class ReadPlanner {
   private plan(attention: Attention): void {
     this.online = new Set(this.hubs());
     const actions = this.planActedFiles();
-    const waiting = this.planShown(attention) || actions;
+    const output = this.planOutput();
+    const waiting = this.planShown(attention) || actions || output;
     if (waiting || attention.prefetch === "off") {
       return; // the window waits on P0, or nothing goes ahead
     } else {
@@ -311,6 +329,29 @@ export class ReadPlanner {
       }
     }
     return urgent.length > 0;
+  }
+
+  /** P0 of tasks' output: the read a window in sight waits on, one in flight for the window; whether any waits. */
+  private planOutput(): boolean {
+    const urgent = this.output?.urgent() ?? [];
+    const job = urgent.find((candidate) => this.online.has(candidate.hub));
+    if (this.outputFlying !== undefined) {
+      return true; // its answer comes first
+    } else if (job === undefined) {
+      return false; // nothing to read, or its hub away
+    } else {
+      this.begin();
+      this.reads += 1;
+      this.outputFlying = job.key;
+      void job
+        .step()
+        .catch((error: unknown) => this.log().warn("output_read_failed", { hub: job.hub, key: job.key, ...errorFields(error) }))
+        .finally(() => {
+          this.outputFlying = undefined;
+          this.replan();
+        });
+      return true;
+    }
   }
 
   /** P4: the next piece of the next copy, one in flight for the window. */

@@ -18,6 +18,7 @@ import type { CallbackRelay } from "./callback-relays.ts";
 import type { HubDialog } from "./hub-dialog.ts";
 import type { KeysDialog } from "./keys-dialog.ts";
 import type { NewSession } from "./new-session.ts";
+import { emptyOutput, type TaskOutput } from "./output-window.ts";
 import { startingMatch } from "./search.ts";
 import { matcherOf } from "../model/item-text.ts";
 import { taskHeading, timerClock } from "./task-view.ts";
@@ -103,8 +104,8 @@ export type WindowData = {
   readonly starting: ReadonlySet<string>;
   /** The last task end the operator has looked at, by session. */
   readonly tasksSeen: ReadonlyMap<string, number>;
-  /** The output read of the tasks shown, by taskKey. */
-  readonly taskOutputs: ReadonlyMap<string, { readonly shown: string }>;
+  /** The window of the task's output shown (output-window.ts): its lines held, its key the task's taskKey. */
+  readonly output: TaskOutput | undefined;
   readonly notice: { readonly level: "info" | "warning" | "error"; readonly message: string; readonly at: number } | undefined;
   /** What is new for the window's own bundle. */
   readonly news: BundleNews | undefined;
@@ -472,18 +473,24 @@ export function taskOwner(id: string, agentId: string, tasks: readonly Task[]): 
   }
 }
 
-/** The task an item of the strip names: the session's (`t3`), or a subagent's own (`t7/t1`). */
-/** How `harness output` names a task's output: its session's id and its id there (a subagent's task: that subagent's session). */
-function outputRef(selected: string, tasks: readonly Task[], sessionId: string | undefined): string | undefined {
-  const [own, of] = selected.split("/");
-  const parent = tasks.find((candidate) => candidate.id === own);
+/** The session whose store holds a task's output, and its id there: the session's own (`t3`), or its subagent's (`t7/t1`: the subagent's session). */
+function outputOwner(id: string, sessionId: string, tasks: readonly Task[]): { session: string; ref: string } | undefined {
+  const [own, of] = id.split("/");
   if (of === undefined) {
-    return sessionId !== undefined ? `${sessionId}/${selected}` : undefined;
+    return { session: sessionId, ref: id };
   } else {
-    return parent?.kind === "subagent" ? `${parent.facts.session}/${of}` : undefined;
+    const parent = tasks.find((task) => task.id === own);
+    return parent?.kind === "subagent" ? { session: parent.facts.session, ref: of } : undefined;
   }
 }
 
+/** How `harness output` names a task's output: its session's id and its id there. */
+function outputRef(selected: string, tasks: readonly Task[], sessionId: string): string | undefined {
+  const owner = outputOwner(selected, sessionId, tasks);
+  return owner !== undefined ? `${owner.session}/${owner.ref}` : undefined;
+}
+
+/** The task an item of the strip names: the session's (`t3`), or a subagent's own (`t7/t1`). */
 function taskOf(selected: string, tasks: readonly Task[]): Task | undefined {
   const [own, of] = selected.split("/");
   const task = tasks.find((candidate) => candidate.id === own);
@@ -520,8 +527,9 @@ function mainZoneOf(w: WindowData, session: ShownSession | undefined): MainZone 
       kind: "task",
       taskId: selected,
       task: command,
-      heading: command !== undefined ? taskHeading(command, w.now, w.keymap.hint("terminal.toggle"), outputRef(selected, tasks, session?.agent?.sessionId)) : undefined,
-      output: w.taskOutputs.get(taskKey(tab, selected))?.shown ?? "",
+      heading: command !== undefined ? taskHeading(command, w.now, w.keymap.hint("terminal.toggle"), outputRef(selected, tasks, tab.sessionId)) : undefined,
+      // its lines as the window holds them; a command not read yet is loading, a timer has none
+      output: w.output !== undefined && w.output.key === taskKey(tab, selected) ? w.output : emptyOutput(taskKey(tab, selected), command?.kind === "command" && command.facts.tty === undefined),
       terminal: tty?.terminal,
       captured: tty?.captured === true,
     };
@@ -712,18 +720,31 @@ export function wantedAgents(w: WindowData): WantedAgent[] {
   }
 }
 
-/** The task whose output the main area shows: where it is kept, the agent it is read from, whether it runs in a terminal (its directory). */
-export type TaskTarget = { key: string; hub: string; agentId: string; taskId: string; tty: { cwd: string } | undefined };
+/**
+ * The task whose output the main area shows: where the window keeps it (`key`), its hub, the session
+ * whose store holds its output and its id there (a subagent's task: the subagent's session), its
+ * lines as its state tells them; in a terminal, its directory and the agent its screen comes from
+ * (none without its agent: nothing of it is shown then).
+ */
+export type TaskTarget = { key: string; hub: string; session: string; ref: string; lines: number; agentId: string | undefined; taskId: string; tty: { cwd: string } | undefined };
 
 export function shownTask(w: WindowData): TaskTarget | undefined {
   const session = shownSessionOf(w, tabsOf(w.client, w.own));
   const tab = session?.tab;
   const agent = modelOf(w.client, tab);
   const main = mainZoneOf(w, session);
+  const tasks = agent?.state.tasks ?? [];
   // a timer has no output to read
-  const owner = main.kind === "task" && main.task?.kind !== "timer" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
-  const tty = main.kind === "task" && main.task?.kind === "command" && main.task.facts.tty !== undefined ? { cwd: main.task.facts.cwd } : undefined;
-  return main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId, tty } : undefined;
+  const command = main.kind === "task" && main.task?.kind !== "timer" ? main : undefined;
+  const stored = command !== undefined && tab !== undefined ? outputOwner(command.taskId, tab.sessionId, tasks) : undefined;
+  const owner = command !== undefined && tab?.agent !== undefined ? taskOwner(command.taskId, tab.agent.id, tasks) : undefined;
+  const facts = command?.task?.kind === "command" ? command.task.facts : undefined;
+  const tty = facts?.tty !== undefined ? { cwd: facts.cwd } : undefined;
+  if (command === undefined || tab === undefined || stored === undefined) {
+    return undefined;
+  } else {
+    return { key: taskKey(tab, command.taskId), hub: tab.hub, ...stored, lines: facts?.outputLines ?? 0, agentId: owner?.agentId, taskId: owner?.taskId ?? command.taskId, tty };
+  }
 }
 
 /** Whether something of the session shown goes by time (a run, a tool, a task): its screen moves on by itself. */

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { readLogs } from "#hub/log-files.ts";
 import { CLIENT_COMMANDS } from "#client/workbench/workbench.ts";
+import { outputText } from "#client/workbench/output-window.ts";
 import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import { until, untilValue } from "#testkit/wait.ts";
 import { homedir, tmpdir } from "node:os";
@@ -686,7 +687,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { tui } }) {
         const output = (): string => {
           const main = tui.screen().zones.main;
-          return main.kind === "task" ? main.output : "";
+          return main.kind === "task" ? outputText(main.output) : "";
         };
         const shown = async (command: string, text: string): Promise<void> => {
           // the runs a task's end starts take none of these: they are the operator's message's
@@ -719,11 +720,11 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "a task's output comes from its log: after its agent's restart the window still shows it",
+      name: "a task's output comes from its store: after its agent's restart the window still shows it",
       async run({ stand, clients: { tui } }) {
         const output = (): string => {
           const main = tui.screen().zones.main;
-          return main.kind === "task" ? main.output : "";
+          return main.kind === "task" ? outputText(main.output) : "";
         };
         await tui.workbench.newTab(tui.client.home ?? "", stand.project);
         stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo gamma-output", timeout_s: 30, expect_s: 30 } } }], on: "operator" }, { text: "started", on: "operator" }]);
@@ -760,7 +761,7 @@ export const scenario = defineScenario({
         await tui.press("\x1b[6;3~"); // Alt+PgDn: the task
         const output = (): string => {
           const main = tui.screen().zones.main;
-          return main.kind === "task" ? main.output : "";
+          return main.kind === "task" ? outputText(main.output) : "";
         };
         await tui.waitForText(() => output().includes("WARN colored"));
         // each line after its time stamp, played from the line's own start

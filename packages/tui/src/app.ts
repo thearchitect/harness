@@ -39,7 +39,6 @@ import { type EditorZone, type OverlayKind, type Screen, type StatusLine, type T
 import type { ScrollAnchor, TabView } from "#client/workbench/view-state.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { modeOfText } from "#protocol/modes.ts";
-import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
 import { IdleWatch, IDLE_MARKS_ENV } from "./idle.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
@@ -48,6 +47,7 @@ import { GateDialog, selectListTheme } from "#extension/presentation/tui/gate.ts
 import { SecretDialog } from "#extension/presentation/tui/secret.ts";
 import { choiceDialog, piDialog } from "#extension/presentation/tui/dialogs.ts";
 import { ActionLines, Lines, SideStrip, VRule, Workspace, type StripRow } from "./columns.ts";
+import { OutputView } from "./output-view.ts";
 import { NewSessionView } from "./new-session.ts";
 import { Footer } from "./footer.ts";
 import type { Renderers } from "./presentation.ts";
@@ -245,7 +245,8 @@ export class App {
   private aheadTimer: NodeJS.Timeout | undefined;
   private readonly copyText: (text: string) => Promise<void>;
   private themeApplied: string;
-  private readonly taskOutput = new Lines();
+  /** A command task's output: the window of its lines, scrolled by its own model (output-view.ts). */
+  private readonly taskOutput: OutputView;
   /** What stays above the main area's scroll: a subagent's line over its transcript, a task's heading over its output. */
   private readonly mainHeading = new MainSlot();
   private readonly sessionHeading = new Lines();
@@ -441,10 +442,13 @@ export class App {
       () => this.tui.requestRender(),
     );
     // the transcript's model decides where it is seen: the scroll view tells its height and shows that place
-    this.transcript.attach({
+    const scroll = {
       height: () => this.transcriptScroll.viewportHeight || this.tui.terminal.rows,
-      place: (top, following) => this.transcriptScroll.place(top, following),
-    });
+      place: (top: number, following: boolean) => this.transcriptScroll.place(top, following),
+    };
+    this.transcript.attach(scroll);
+    // a task's output too, its window told what it shows
+    this.taskOutput = new OutputView(getTheme, scroll, (key, sight) => this.workbench.seeOutput(key, sight), () => this.tui.requestRender());
     const main = new VStack([
       { component: this.mainHeading, basis: "auto", shrink: 1 },
       { component: this.transcriptScroll, basis: 0, grow: 1, minSize: 3 },
@@ -828,12 +832,8 @@ export class App {
         } else {
           // a command's lines
         }
+        this.taskOutput.show(main.output);
         this.swapMain(this.taskOutput);
-        // a line's time stamp (the full log's) recedes; the line stands out
-        this.taskOutput.lines = main.output.split("\n").map((line) => {
-          const stamp = OUTPUT_STAMP.exec(line)?.[0];
-          return stamp !== undefined ? ` ${getTheme().fg("dim", stamp)}${line.slice(stamp.length)}` : ` ${line}`;
-        });
         break;
       }
       case "newSession": {
@@ -879,7 +879,7 @@ export class App {
   private swapMain(component: Component): void {
     this.mainArea.show(component);
     // the transcript's model decides its place; other components keep the scroll view's own
-    this.transcriptScroll.driver = component === this.transcript ? this.transcript : undefined;
+    this.transcriptScroll.driver = component === this.transcript ? this.transcript : component === this.taskOutput ? this.taskOutput : undefined;
   }
 
   /** Transcript blocks drawn so far (tests check that a frame's work does not grow with the session). */

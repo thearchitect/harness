@@ -7,7 +7,8 @@
 // window — its thread, its store's thread and its diagrams' thread — keeps in use (after a
 // collection) no more than its budget, and the hub it holds no more than its own: a window of each
 // shown session, not its text, its images or its diagrams. The longest pause of the window's thread
-// is printed, never judged (a clock's).
+// is printed, never judged (a clock's). A window with a task of a million lines open keeps within the
+// same budget: it holds the lines in sight and their margins, read one screen at a time.
 
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
@@ -45,6 +46,9 @@ const TABS: { turns: number; diagrams: number }[] = [
   { turns: 200, diagrams: 30 },
 ];
 const IMAGES = { count: 12, width: 320, height: 240 };
+
+/** The lines of the task whose output a window opens. */
+const TASK_LINES = 1_000_000;
 
 /** Pages up through a tab's outputs expanded. */
 const EXPANDED_PAGES = 20;
@@ -166,6 +170,40 @@ describe("a memory budget", { skip }, () => {
     const paused = readLogs(home.layout.log, { sources: ["tui"] }).filter((record) => record.event === "loop_stall" && record.pid === tui.pid);
     const pause = paused.reduce((most, record) => Math.max(most, typeof record.ms === "number" ? record.ms : 0), 0);
     t.diagnostic(paused.length > 0 ? `the window's longest pause: ${pause} ms (${paused.length} pauses over 100 ms)` : "the window's longest pause: none over 100 ms");
+  });
+
+  test("a window with a task of a million lines open holds a window of its lines: its first screen in one read, its start and its end one more each", async (t) => {
+    const home = createStandHome();
+    homes.push(home);
+    const session = generateSession(home, { label: "big", name: "big output", turns: 2, outputBytes: 0, seed: 7, task: { lines: TASK_LINES } });
+    openTabs(home, [session]);
+    const tui = await ProductTui.start({ bundle: bundle ?? "", home, args: ["--session", session.id], rows: 60, memoryProbe: true });
+    tuis.push(tui);
+    await tui.waitForText((text) => text.includes("big answer 1:") && /make check\s+0│/.test(text));
+    await tui.settle();
+    const reads = (): number => readLogs(home.layout.log, { sources: ["hub"] }).filter((record) => record.event === "op" && record.op === "output_lines").length;
+
+    // the task's view: its end, in one read
+    await tui.act("items.next");
+    await tui.waitForText((text) => text.includes(`big line ${TASK_LINES}:`));
+    await tui.settle();
+    assert.equal(reads(), 1, "the first screen in one read");
+    const opened = await tui.memory();
+    report(t, "the task's output open at its end", opened);
+    within(opened, "the task's output open");
+
+    // its start, its end again: one read each
+    await tui.key("ctrl+home");
+    await tui.waitForText((text) => /big line 1:/.test(text));
+    await tui.settle();
+    assert.equal(reads(), 2, "its start in one read");
+    await tui.key("ctrl+end");
+    await tui.waitForText((text) => text.includes(`big line ${TASK_LINES}:`));
+    await tui.settle();
+    assert.equal(reads(), 3, "its end in one read");
+    const walked = await tui.memory();
+    report(t, "after the task's start and end", walked);
+    within(walked, "after the task's start and end");
   });
 });
 

@@ -635,12 +635,32 @@ export const scenario = defineScenario({
         await web.submit();
         await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.label.startsWith("printf") && item.glyph === "✓"));
         await web.page.getByRole("list", { name: "session items" }).getByRole("button", { name: /printf/ }).click();
-        // the output whole, each line after its stamp: the progress as it ended, no escape
+        // the output whole, each line after its stamp (a row each): the progress as it ended, no escape
         const output = web.page.getByLabel("task output");
         await output.getByText(/WARN colored/).waitFor();
         const shown = (await output.textContent()) ?? "";
-        assert.match(shown, /\+[\d:.]+ fetch 100%\n\+[\d:.]+ WARN colored/);
+        assert.match(shown, /\+[\d:.]+ fetch 100%\+[\d:.]+ WARN colored/);
         assert.ok(!/fetch 10%[^0]|\u001B/.test(shown), JSON.stringify(shown));
+        await web.page.keyboard.press("Escape");
+        await web.waitForScreen((screen) => screen.editor === "editor");
+      },
+    },
+    {
+      name: "a command's view of 200 000 lines: a window of them, opened at the end, its page no taller than a browser scrolls, its start one key away",
+      async run({ stand, clients: { web } }) {
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "seq 1 200000", timeout_s: 60, expect_s: 60 } } }] }, { text: "started" }]);
+        await web.type("start the seq");
+        await web.submit();
+        await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.label.startsWith("seq") && item.glyph === "✓"));
+        await web.page.getByRole("list", { name: "session items" }).getByRole("button", { name: /seq 1 200000/ }).click();
+        const output = web.page.getByLabel("task output");
+        await output.getByText("200000", { exact: true }).waitFor();
+        const rows = await output.getByText(/^\+\d{2}:\d{2}:\d{2}\.\d{3} $/).count();
+        assert.ok(rows > 0 && rows < 2000, `a window of the lines drawn, not all of them: ${rows}`);
+        const height = await output.evaluate((node) => node.scrollHeight);
+        assert.ok(height > 100_000 && height <= 8_000_000, `the page as tall as the lines, no taller than a browser scrolls: ${height}`);
+        await web.page.keyboard.press("Control+Home");
+        await output.getByText("1", { exact: true }).waitFor();
         await web.page.keyboard.press("Escape");
         await web.waitForScreen((screen) => screen.editor === "editor");
       },
@@ -656,8 +676,8 @@ export const scenario = defineScenario({
         ]);
         await web.type("start two tasks");
         await web.submit();
-        // the two and the earlier steps' two tasks, all ended
-        await web.waitForScreen((screen) => screen.items.filter((item) => item.kind === "task" && item.glyph !== "●").length === 4);
+        // the two and the earlier steps' three tasks, all ended
+        await web.waitForScreen((screen) => screen.items.filter((item) => item.kind === "task" && item.glyph !== "●").length === 5);
         const rows = await web.page.getByRole("list", { name: "session items" }).evaluate((list) => {
           // the tasks scroll under a fixed `agent`: one column for both, clear of the tasks' lane
           const scroller = list.querySelector("[data-scrollable]") as HTMLElement;

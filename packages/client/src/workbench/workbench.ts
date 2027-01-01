@@ -46,7 +46,7 @@ import type { CallbackResponse } from "#protocol/callback.ts";
 import type { TaskHeading } from "./task-view.ts";
 import { failedPhase, updateAsks, updateRows, type UpdateRowId } from "./update-section.ts";
 import { taskLabel, type CommandTask, type SubagentTask, type TimerTask } from "#protocol/tasks.ts";
-import { stampedTerminalText } from "#protocol/terminal-text.ts";
+import { OutputWindow, type TaskOutput } from "./output-window.ts";
 import { startingMatch } from "./search.ts";
 import { matcherOf, type Matcher } from "../model/item-text.ts";
 import { sameSight, type Sight } from "../model/transcript-viewport.ts";
@@ -86,11 +86,6 @@ import { DEFAULT_VIEW, type TabView, type ViewStateStore, type WindowState } fro
 
 /** A window's state is kept at most this often. */
 export const VIEW_SAVE_MS = 500;
-
-/** How often an open task view refreshes its output. */
-export const TASK_OUTPUT_MS = 700;
-/** The characters of a task's output a client keeps (the log has all of it). */
-const TASK_OUTPUT_KEPT = 256 * 1024;
 
 export type PickerItem = { value: string; label: string; description?: string };
 
@@ -197,7 +192,7 @@ export type MainZone =
    * A task in a terminal: its terminal (once followed) in the output's place, and whether the operator
    * took it over (`captured`: every key and click is its program's but the one that gives it back).
    */
-  | { kind: "task"; taskId: string; task: CommandTask | TimerTask | undefined; heading: TaskHeading | undefined; output: string; terminal: TerminalModel | undefined; captured: boolean };
+  | { kind: "task"; taskId: string; task: CommandTask | TimerTask | undefined; heading: TaskHeading | undefined; output: TaskOutput; terminal: TerminalModel | undefined; captured: boolean };
 
 export type EditorZone =
   | { kind: "editor"; mode: RunMode }
@@ -461,12 +456,6 @@ function atNewPlace(sessionId: string, entries: readonly WorkspaceEntry[]): bool
   return !shared || (last?.kind === "session" && last.sessionId === sessionId);
 }
 
-/** What is kept of a cut output: from its first whole line (a cut line could start inside an escape sequence). */
-function keptLines(text: string): string {
-  const newline = text.indexOf("\n");
-  return newline !== -1 ? text.slice(newline + 1) : text;
-}
-
 /** Whether a session's journal has a message of its conversation (the user's or the assistant's; the operator's own command is the session's too: it has an entry, its file is kept for it). */
 function talked(model: AgentModel | undefined): boolean {
   return model?.talked ?? false;
@@ -552,15 +541,9 @@ export class Workbench {
   /** Tasks seen per session: the last task end the user has looked at. */
   private readonly tasksSeen = new Map<string, number>();
   private notice: { level: "info" | "warning" | "error"; message: string; at: number } | undefined;
-  /**
-   * The output of the tasks shown, by `node/sessionId/taskId` (a task's number is its session's
-   * own): the text kept (its whole lines within the last TASK_OUTPUT_KEPT characters), as a
-   * terminal's lines would show it (`shown`, terminal-text.ts), and where the next read starts.
-   */
-  /** The shown tasks' output as read (`next`: the byte offset in its log to read on from); `failed`: the read refused, its message shown. */
-  private readonly taskOutputs = new Map<string, { text: string; shown: string; next: number; failed?: true }>();
-  private taskTimer: unknown;
-  /** The task whose output is read: its key and the agent it is read from. */
+  /** The window of the task's output shown (output-window.ts): a task not shown keeps nothing here. */
+  private output: OutputWindow | undefined;
+  /** The task shown in the main area: its key (and, in a terminal, the agent it is shown from). */
   private taskShown: string | undefined;
   /** The message being written in each tab, against its hub's (drafts.ts). */
   private readonly draftSync: Drafts;
@@ -632,6 +615,8 @@ export class Workbench {
         // not a tab of this window, another failure, or a session not written yet
       }
     });
+    // the lines of the task's output shown: read as what is in sight (P0)
+    client.planner.useOutput({ urgent: () => this.output?.urgent() ?? [] });
     // the window's thread: what was being read when it was held
     this.stopStallWatch = watchStalls((ms) => {
       const reading = client.planner.reading;
@@ -843,7 +828,7 @@ export class Workbench {
       views: this.views,
       starting: this.startsAsked,
       tasksSeen: this.tasksSeen,
-      taskOutputs: this.taskOutputs,
+      output: this.output?.view(),
       notice: this.notice,
       news: this.update?.news?.(),
       picker: this.picker,
@@ -1611,31 +1596,52 @@ export class Workbench {
     }
   }
 
-  /** The output of the task shown in the main area, refreshed while it is shown. */
+  /**
+   * The task shown in the main area: a command's output a window of its lines (its lines told on as
+   * its state changes), a task in a terminal its screen from its agent; another task, or none, lets
+   * the one before go.
+   */
   private followTask(target: TaskTarget | undefined): void {
-    const shown = target !== undefined ? `${target.key}/${target.agentId}${target.tty !== undefined ? "/tty" : ""}` : undefined;
+    const shown = target === undefined ? undefined : target.tty !== undefined ? `${target.key}/${target.agentId ?? ""}/tty` : target.key;
     if (shown === this.taskShown) {
-      return;
+      this.output?.tell(target?.lines ?? 0);
     } else {
       this.taskShown = shown;
-      if (this.taskTimer !== undefined) {
-        this.clock.clearTimeout(this.taskTimer);
-        this.taskTimer = undefined;
-      } else {
-        // no task followed
-      }
+      this.output?.release();
+      this.output = undefined;
       // a task in a terminal shown before stops coming here; taken over, it is given back
       this.ttyShown?.terminal.detach();
       this.ttyShown = undefined;
       this.captured = undefined;
       if (target === undefined) {
         // the main area shows no task, or its session's agent is not up yet
-      } else if (target.tty !== undefined) {
+      } else if (target.tty !== undefined && target.agentId !== undefined) {
         // its screen and its changes come as the session terminal's do: the view opens it
         this.ttyShown = { key: target.key, terminal: this.client.ttyTerminal(target.hub, target.agentId, target.taskId, target.tty.cwd) };
+      } else if (target.tty !== undefined) {
+        // a task in a terminal without its agent: its screen comes with it
       } else {
-        void this.pollTask(target);
+        const hub = target.hub;
+        this.output = new OutputWindow({
+          key: target.key,
+          hub,
+          session: target.session,
+          ref: target.ref,
+          request: (args) => this.client.connection(hub).request("output_lines", args),
+          changed: () => this.client.changed(),
+          log: () => this.client.log,
+        });
+        this.output.tell(target.lines);
       }
+    }
+  }
+
+  /** What a view of a task's output shows, in its lines' numbers (a UI tells it after its frame): its window reads around it. */
+  seeOutput(key: string, sight: Sight): void {
+    if (this.output?.key === key && this.output.see(sight)) {
+      this.client.changed();
+    } else {
+      // another task's view, or told already
     }
   }
 
@@ -1656,36 +1662,6 @@ export class Workbench {
       this.client.changed();
     } else {
       // so already
-    }
-  }
-
-  private async pollTask(target: TaskTarget): Promise<void> {
-    const shown = `${target.key}/${target.agentId}`;
-    if (this.taskShown !== shown) {
-      return;
-    } else {
-      try {
-        // only what came since the last read: the cost of a long task's output does not grow
-        const known = this.taskOutputs.get(target.key) ?? { text: "", shown: "", next: 0 };
-        const output = await this.client.connection(target.hub).call<{ text: string; offset: number; next: number }>(target.agentId, { type: "harness_task_output", taskId: target.taskId, offset: known.next, limit: TASK_OUTPUT_KEPT });
-        if (output.text !== "" || output.offset !== known.next || known.failed === true) {
-          // an offset other than ours (the log shorter than what was read), or a refusal shown before: the text starts again there
-          const text = (output.offset === known.next && known.failed !== true ? known.text : "") + output.text;
-          const kept = text.length > TASK_OUTPUT_KEPT ? keptLines(text.slice(text.length - TASK_OUTPUT_KEPT)) : text;
-          this.taskOutputs.set(target.key, { text: kept, shown: stampedTerminalText(kept), next: output.next });
-          this.client.changed();
-        } else {
-          // nothing new
-        }
-      } catch (error) {
-        const text = error instanceof Error ? error.message : String(error);
-        this.taskOutputs.set(target.key, { text: "", shown: text, next: 0, failed: true });
-      }
-      if (this.taskShown === shown) {
-        this.taskTimer = this.clock.setTimeout(() => void this.pollTask(target), TASK_OUTPUT_MS);
-      } else {
-        // the view moved on
-      }
     }
   }
 

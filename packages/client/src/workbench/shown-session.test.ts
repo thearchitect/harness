@@ -6,11 +6,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AgentSummary } from "#protocol/hub.ts";
 import { initialHarnessState, type RunMode } from "#protocol/state.ts";
-import type { SubagentTask, TaskState } from "#protocol/tasks.ts";
+import type { CommandTask, SubagentTask, TaskState } from "#protocol/tasks.ts";
 import { keymapOf } from "../input/policy.ts";
 import { AgentModel } from "../model/agent-model.ts";
 import { agentKey, type HubAgent } from "../model/client-model.ts";
-import { screenOf, type ClientData, type WindowData } from "./screen.ts";
+import { screenOf, shownTask, type ClientData, type WindowData } from "./screen.ts";
 import { DEFAULT_VIEW } from "./view-state.ts";
 
 const HUB = "h";
@@ -40,8 +40,8 @@ function review(state: TaskState, mode: RunMode): SubagentTask {
   return { kind: "subagent", id: "t1", name: "review", title: "review", state, startedAt: 1, resultMode: "build", facts: { session: "child", agentId: "c", mode, costUsd: 0, files: [] } };
 }
 
-/** What else a window holds: agents gone (by id), sessions whose agent crashed (by session id: why), tabs whose start is unanswered. */
-type Around = { gone?: readonly string[]; crashes?: Record<string, string>; starting?: readonly string[] };
+/** What else a window holds: agents gone (by id), sessions whose agent crashed (by session id: why), tabs whose start is unanswered; the sessions as read from their files. */
+type Around = { gone?: readonly string[]; crashes?: Record<string, string>; starting?: readonly string[]; stored?: AgentModel };
 
 /** A window on one hub showing the tab `parent`, its item `selected` chosen; the parent and its subagent as given. */
 function windowOf(parent: AgentModel, child: AgentModel, selected: string, around: Around = {}): WindowData {
@@ -67,7 +67,7 @@ function windowOf(parent: AgentModel, child: AgentModel, selected: string, aroun
     workspaces: new Map([[HUB, { revision: 1, entries: [{ kind: "session", sessionId: "parent", sessionFile: "/s/parent.jsonl", cwd: "/p" }], editing: [] }]]),
     followed: (hub, agentId) => full.has(agentKey(hub, agentId)),
     hubStatus: () => undefined,
-    storedModel: () => undefined,
+    storedModel: () => around.stored,
     listedName: () => undefined,
     listedSession: () => undefined,
     crashOf: (_hub, sessionId) => around.crashes?.[sessionId],
@@ -85,7 +85,7 @@ function windowOf(parent: AgentModel, child: AgentModel, selected: string, aroun
     views: new Map([[`${HUB}/parent`, { ...DEFAULT_VIEW, selected }]]),
     starting: new Set((around.starting ?? []).map((sessionId) => `${HUB}/${sessionId}`)),
     tasksSeen: new Map(),
-    taskOutputs: new Map(),
+    output: undefined,
     notice: undefined,
     news: undefined,
     picker: undefined,
@@ -103,6 +103,21 @@ function windowOf(parent: AgentModel, child: AgentModel, selected: string, aroun
     restored: 0,
   };
 }
+
+describe("a task's output shown", () => {
+  const command = (id: string): CommandTask => ({ kind: "command", id, title: "make", state: "done", startedAt: 1, endedAt: 2, resultMode: "build", facts: { command: "make", cwd: "/p", outputBytes: 4, outputLines: 7, exitCode: 0 } });
+  const child = modelOf("c", "child", "plan", false, []);
+
+  test("read from the session's store by its id there: the session's own, a subagent's from the subagent's session; no agent needed", () => {
+    const subagentTask = review("done", "plan");
+    const tasks = [command("t2"), { ...subagentTask, facts: { ...subagentTask.facts, tasks: [command("t4")] } }];
+    const stored = modelOf("p", "parent", "build", false, [], tasks as never);
+    const own = shownTask(windowOf(stored, child, "t2", { gone: ["p", "c"], stored }));
+    assert.deepEqual(own, { key: "h/parent/t2", hub: HUB, session: "parent", ref: "t2", lines: 7, agentId: undefined, taskId: "t2", tty: undefined });
+    const subagent = shownTask(windowOf(stored, child, "t1/t4", { gone: ["p", "c"], stored }));
+    assert.deepEqual([subagent?.session, subagent?.ref, subagent?.agentId], ["child", "t4", undefined]);
+  });
+});
 
 describe("a subagent shown is a session shown", () => {
   test("it runs in PLAN under an idle parent in BUILD: its PLANNING over the field, its mode, its footer; the tab frames it", () => {

@@ -1,18 +1,17 @@
 // A background task's screen in the app: its heading stays (name and state, its facts as label and
 // value, the command whole however long, Stop while it runs), its output scrolls under it and
-// follows its end; nothing of the chat under it. The words are the workbench's (task-view.ts), the
+// follows its end (OutputList: the window of its lines, drawn virtually); nothing of the chat under it. The words are the workbench's (task-view.ts), the
 // same as the TUI's; its keys too: ↑/↓ a line, PgUp/PgDn a page, Ctrl+Home/End its ends, Esc back to
 // the session. A task in a terminal: its live screen in the output's place (TerminalView, the
 // session's terminal's view), taken over by a click or Ctrl/Alt+/; its keys then its program's.
 
 import * as Clipboard from "expo-clipboard";
-import { Fragment, useEffect, useRef, type ComponentRef } from "react";
-import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
-import { Platform, ScrollView, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Platform, View } from "react-native";
 import type { MainZone, Workbench } from "#client/workbench/workbench.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { Button, T } from "./primitives.tsx";
-import { Scrollable } from "./Scrollable";
+import { OutputList, type OutputMove } from "./OutputList.tsx";
 import { TerminalView } from "./TerminalView.tsx";
 
 /** The labels' column, in characters of the chat's font. */
@@ -49,16 +48,15 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
   const { main, workbench, keys } = props;
   const theme = useTheme();
   const heading = main.heading;
-  const output = useRef<ComponentRef<typeof ScrollView>>(null);
-  const atEnd = useRef(true);
+  // where the view's keys move its output (OutputList's, while it shows)
+  const pager = useRef<((move: OutputMove) => void) | undefined>(undefined);
   // whether the operator holds its terminal now, read at each key (stable: the listener is not made anew)
   const holdsTask = useRef(() => workbench.taskCaptured).current;
 
   // a browser's keys: the view's, before any other listener of the page
   useEffect(() => {
-    const node = (output.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.();
     const terminal = main.terminal;
-    if (Platform.OS !== "web" || !keys || main.captured || (terminal === undefined && !(node instanceof HTMLElement))) {
+    if (Platform.OS !== "web" || !keys || main.captured) {
       return undefined; // a phone scrolls by touch; a dialog over the view has the keys; a task taken over, its program
     } else {
       const key = (event: KeyboardEvent): void => {
@@ -75,17 +73,15 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
             } else {
               // no session to go back to
             }
-          } else if (terminal !== undefined || !(node instanceof HTMLElement)) {
+          } else if (terminal !== undefined) {
             // a task in a terminal: its history (up: back), a line or a screen at a time
-            const rows = terminal?.rows ?? 1;
+            const rows = terminal.rows;
             const lines = "to" in does ? (does.to === "start" ? Number.MAX_SAFE_INTEGER : -Number.MAX_SAFE_INTEGER) : Math.abs(does.by) < 1 ? Math.sign(-does.by) * (rows - 1) : Math.sign(-does.by);
-            terminal?.scroll(lines);
+            terminal.scroll(lines);
             workbench.client.changed();
-          } else if ("to" in does) {
-            node.scrollTop = does.to === "start" ? 0 : node.scrollHeight;
           } else {
-            // a page is a share of the view's height, a line its pixels
-            node.scrollTop += Math.abs(does.by) < 1 ? does.by * node.clientHeight : does.by;
+            // a command's lines: a page is a share of the view's height, a line its pixels
+            pager.current?.(does);
           }
         }
       };
@@ -131,32 +127,7 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
           />
         </View>
       ) : (
-      <Scrollable
-        ref={output}
-        accessibilityLabel="task output"
-        style={{ flex: 1, borderTopWidth: 1, borderColor: theme.colors.borderMuted }}
-        contentContainerStyle={{ padding: 8 }}
-        onScroll={(event) => {
-          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-          atEnd.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 4;
-        }}
-        scrollEventThrottle={50}
-        onContentSizeChange={() => (atEnd.current ? output.current?.scrollToEnd({ animated: false }) : undefined)}
-      >
-        <T zone="chat" color="toolOutput" selectable>
-          {main.output.split("\n").map((line, index) => {
-            // a line's time stamp (the full log's) recedes; the line stands out
-            const stamp = OUTPUT_STAMP.exec(line)?.[0];
-            return (
-              <Fragment key={index}>
-                {index > 0 ? "\n" : ""}
-                {stamp !== undefined ? <T color="dim">{stamp}</T> : null}
-                {stamp !== undefined ? line.slice(stamp.length) : line}
-              </Fragment>
-            );
-          })}
-        </T>
-      </Scrollable>
+        <OutputList output={main.output} onSight={(key, sight) => workbench.seeOutput(key, sight)} pager={pager} />
       )}
     </View>
   );

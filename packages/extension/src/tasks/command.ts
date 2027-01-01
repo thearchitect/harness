@@ -18,8 +18,8 @@ import { errorFields, type Logger } from "#protocol/log.ts";
 import type { OutputState, OutputView } from "#protocol/output-view.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { taskLabel, taskResult, type CommandFacts, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
-import { DEFAULT_CHANNELS, type CommandEnd, type CommandOutputWriter, type CommandRow } from "#store/command-output.ts";
-import { commandSeconds, countsView, formatLine, stampOf } from "../tools/output-view.ts";
+import type { CommandEnd, CommandOutputWriter, CommandRow } from "#store/command-output.ts";
+import { commandSeconds, countsView, formatLine } from "../tools/output-view.ts";
 import type { Prepared } from "../tools/record.ts";
 import { acksOf, channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, letGo, RECENT_MS, spawnShell, STOP_GRACE_MS, type Channel, type OutputCounts, type OutputLine, type Spawner } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
@@ -780,53 +780,6 @@ export class Commands {
     }
   }
 
-  /**
-   * The operator's view of a command task (the window, until it reads the store itself): its lines
-   * after the line numbered `offset` (0: from its start) on the channels read by default, each
-   * `+HH:MM:SS.mmm text` (a file's lines after a line naming it), at most `limit` bytes of whole
-   * lines (one line alone longer: cut at a character's boundary); `next`, the number of the last line
-   * given. Any command task the session knows — running here, ended, or run before a restart: the
-   * store is its record, this process's memory is not.
-   */
-  output(id: string, query: { offset: number; limit: number }): { text: string; offset: number; next: number } {
-    const task = this.book.get(id);
-    if (task === undefined) {
-      throw new Error(`no task ${id}: task_list lists the tasks of this session`);
-    } else if (task.kind === "subagent") {
-      throw new Error(`${id} is a subagent's task: its output is its transcript`);
-    } else if (task.kind === "timer") {
-      throw new Error(`${id} is a timer: it has no output`);
-    } else {
-      const row = this.row(id);
-      if (row === undefined) {
-        throw new Error(`${id}: its output is not kept — older than ${this.outputs.retentionDays()} days, or from before harness kept output in log/commands/`);
-      } else {
-        const page: string[] = [];
-        let bytes = 0;
-        let next = query.offset;
-        let path: string | undefined;
-        for (const line of this.writer().readLines(row.key, { channels: DEFAULT_CHANNELS, from: query.offset + 1, first: 2000 })) {
-          const named = line.channel === "file" && line.path !== path ? [`${stampOf(line.at - row.startedAt)} → ${line.path ?? ""}`] : [];
-          path = line.channel === "file" ? line.path : undefined;
-          const written = [...named, `${stampOf(line.at - row.startedAt)} ${line.text}`].map((text) => `${text}\n`).join("");
-          const size = Buffer.byteLength(written);
-          if (bytes + size <= query.limit) {
-            page.push(written);
-            bytes += size;
-            next = line.number;
-          } else if (page.length === 0) {
-            page.push(cutAt(written, query.limit));
-            next = line.number;
-            break;
-          } else {
-            break;
-          }
-        }
-        return { text: page.join(""), offset: query.offset, next };
-      }
-    }
-  }
-
   /** The command's end, once told (its event): what waits for it in this process (the session's end, a test). */
   ended(id: string): Promise<HarnessEvent> {
     const proc = this.require(id);
@@ -940,20 +893,4 @@ export class Commands {
       return proc;
     }
   }
-}
-
-/** A text's first `limit` bytes, ended at a character's boundary (a page smaller than one character: that character). */
-function cutAt(text: string, limit: number): string {
-  let cut = "";
-  let bytes = 0;
-  for (const character of text) {
-    const size = Buffer.byteLength(character);
-    if (bytes + size > limit && cut !== "") {
-      break;
-    } else {
-      cut += character;
-      bytes += size;
-    }
-  }
-  return cut;
 }

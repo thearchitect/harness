@@ -9,14 +9,7 @@ import { Type } from "typebox";
 import type { ChannelCounts, StoredLine } from "#store/command-output.ts";
 import { named } from "../core/schema-texts.ts";
 import type { OutputView } from "#protocol/output-view.ts";
-import { terminalText } from "#protocol/terminal-text.ts";
-
-/** A line's time since its command started, of one width: `+HH:MM:SS.mmm`. */
-export function stampOf(ms: number): string {
-  const at = Math.max(0, Math.floor(ms));
-  const pad = (n: number, width: number): string => String(n).padStart(width, "0");
-  return `+${pad(Math.floor(at / 3_600_000), 2)}:${pad(Math.floor(at / 60_000) % 60, 2)}:${pad(Math.floor(at / 1000) % 60, 2)}.${pad(at % 1000, 3)}`;
-}
+import { stampOf, terminalText } from "#protocol/terminal-text.ts";
 
 const COUNT = Type.Integer({ minimum: 0 });
 

@@ -126,6 +126,18 @@ not read, absent when the range was read whole, and the client asks again from i
 malformed line has its number and no entry. Another generation than the one named
 (empty: none known) is the error `generation_changed`, which names the file's (`generation`).
 
+`output_lines { session, ref, from, count, before? }` reads a command's output by line from its
+session's store (`~/.harness/log/commands/<session>.db`, opened read-only for the request: only the
+session's agent writes it, and it need not be up) for a window of a task's output: `ref` a task
+(`t12`) or a bash call (`b57`); `from` a line's number — the lines from it on, at most `count`, and
+up to `before` lines before it — or `"end"`, the last `count`. The lines are those a window shows
+(`stdout`, `stderr`, `file` with its path; never `shown`), each `{ n, ms, channel, path?, text }`
+with its text as a terminal's line shows it; a line the store keeps in pieces comes as its pieces.
+At most 2000 lines or 1 MB of text (one at least), those from `from` on first; `from`–`to` names the
+numbers the answer holds every line of, `end` the number after the command's last line, `total`
+its lines on those channels. An output no longer kept is `not_found`; a task in a terminal is
+`unsupported` (its screen is its output).
+
 The hub indexes the journals (`~/.harness/hub/index.db`: each entry's place, never its text) and
 tells every client — not the agents' own connections — what a pass over a journal found new:
 `journal_appended { file, sessionId, generation, count, entries? }`, the new entries inline when they

@@ -81,6 +81,18 @@ export const JOURNAL_READ_BYTES = 8 * 1024 * 1024;
 /** The most entries and bytes a journal_read answers with (at least one entry, however large). */
 export type JournalPage = { entries: number; bytes: number };
 
+/**
+ * A line of a command's output as a window draws it (output_lines): its number (its address in the
+ * command's output, one numbering across its channels), its time since the command started (ms), its
+ * channel (a file's with the file's path, as the command named it), its text as a terminal's line
+ * shows it (terminal-text.ts). A line longer than the store's piece comes as its pieces, each a line.
+ */
+export type OutputLine = { n: number; ms: number; channel: "stdout" | "stderr" | "file"; path?: string; text: string };
+
+/** At most this many lines, and these many bytes of their text (at least one line), an output_lines answers with. */
+export const OUTPUT_LINES_MAX = 2000;
+export const OUTPUT_LINES_BYTES = 1024 * 1024;
+
 /** The most bytes of a file one files_get answers with: a file comes in pieces, never in one frame. */
 export const FILES_GET_PIECE = 256 * 1024;
 
@@ -130,6 +142,15 @@ export type HubOps = {
    * `generation` is the error `generation_changed` naming the file's.
    */
   journal_read: { args: { file: string; generation: string; from: number; to: number; limit?: JournalPage }; result: { generation: string; count: number; entries: JournalLine[]; next?: number } };
+  /**
+   * A command's output by line, from its session's store (running or not, its agent up or not): the
+   * lines a window shows (stdout, stderr, file; never what the model's filters let through). `from`:
+   * the lines numbered from it on, at most `count`, and up to `before` lines before it; `"end"`: the
+   * last `count`. At most OUTPUT_LINES_MAX lines and OUTPUT_LINES_BYTES bytes (at least one line),
+   * those from `from` on first. `from`–`to` (`to` exclusive): the numbers the answer holds every line
+   * of; `end`, the number after the command's last line; `total`, its lines on the channels shown.
+   */
+  output_lines: { args: { session: string; ref: string; from: number | "end"; count: number; before?: number }; result: { lines: OutputLine[]; from: number; to: number; end: number; total: number } };
   agents_list: { args: Record<string, never>; result: { agents: AgentInfo[] } };
   /** harness's documents of the hub's bundle (the help): `index.md` first, then by path. */
   docs_list: { args: Record<string, never>; result: { docs: { path: string; title: string }[] } };
@@ -491,6 +512,7 @@ export type HubOp = keyof HubOps;
 export const HUB_OPS: readonly HubOp[] = [
   "sessions_list",
   "journal_read",
+  "output_lines",
   "agents_list",
   "docs_list",
   "docs_read",

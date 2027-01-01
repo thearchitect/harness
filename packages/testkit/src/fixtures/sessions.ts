@@ -9,7 +9,11 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { cwdSessionsDir } from "#protocol/layout.ts";
+import { Logger } from "#protocol/log.ts";
+import type { CommandTask } from "#protocol/tasks.ts";
+import { commandOutputPath, CommandOutputWriter } from "#store/command-output.ts";
 import type { StandHome } from "../stand/stand.ts";
 import { png } from "./png.ts";
 
@@ -29,6 +33,11 @@ export type GeneratedShape = {
   images?: { count: number; width: number; height: number };
   /** Answers with a Mermaid diagram (a ```mermaid block after the answer's text), spread over the turns. */
   diagrams?: number;
+  /**
+   * A command task after its turns, ended, of this many lines (`<label> line <n>: <text>`): its
+   * record in the journal, its lines in the session's store of output, as its agent writes them.
+   */
+  task?: { lines: number };
 };
 
 /** The diagrams answers draw, one kind after another; `turn` makes each its own. */
@@ -53,6 +62,27 @@ function diagramOf(turn: number): string {
 /** The turns of `turns` that carry one of `count` things, spread evenly. */
 function spread(turns: number, count: number): Set<number> {
   return new Set(Array.from({ length: Math.min(count, turns) }, (_, index) => Math.floor(((index + 0.5) * turns) / count)));
+}
+
+/** Task t1 of a session: its lines in the session's store of output, then its record (ended) in its journal. */
+function taskOf(home: StandHome, session: SessionManager, label: string, count: number, text: (count: number) => string): void {
+  const startedAt = Date.now();
+  const writer = CommandOutputWriter.open(commandOutputPath(home.layout.commandOutput, session.getSessionId()), { log: new Logger("agent", () => undefined), keepAfter: 0 });
+  let bytes = 0;
+  try {
+    const { key } = writer.begin({ kind: "task", task: "t1", toolCallId: "call-t1", command: "make check", startedAt, terminal: false });
+    for (let n = 1; n <= count; n += 1) {
+      const line = `${label} line ${n}: ${text(1)}`;
+      const size = Buffer.byteLength(line) + 1;
+      bytes += size;
+      writer.line(key, { at: startedAt + n, channel: "stdout", text: line, bytes: size });
+    }
+    writer.ended(key, { state: "done", exitCode: 0, endedAt: startedAt + count });
+  } finally {
+    writer.close();
+  }
+  const task: CommandTask = { id: "t1", kind: "command", title: "make check", state: "done", startedAt, endedAt: startedAt + count, resultMode: "build", facts: { command: "make check", cwd: home.project, outputBytes: bytes, outputLines: count, exitCode: 0 } };
+  session.appendCustomEntry(ENTRY_TYPES.task.type, writeEntry(ENTRY_TYPES.task, { task }));
 }
 
 /** A line's length in the outputs (a terminal's width, about). */
@@ -145,6 +175,12 @@ export function generateSession(home: StandHome, shape: GeneratedShape): Generat
       timestamp,
     });
     entries += 1;
+  }
+  if (shape.task !== undefined) {
+    taskOf(home, session, shape.label, shape.task.lines, text);
+    entries += 1;
+  } else {
+    // no task
   }
   const path = session.getSessionFile();
   if (path === undefined) {

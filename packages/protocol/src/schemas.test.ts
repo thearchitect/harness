@@ -33,6 +33,6 @@ test("harness requests", () => {
   assert.deepEqual(checkHapRequest({ type: "harness_prompt", id: "1", text: "hi", mode: "plan" } as never), { ok: true });
   const bad = checkHapRequest({ type: "harness_prompt", id: "1", text: "hi", mode: "yolo" } as never);
   assert.match(bad.ok ? "" : bad.error, /harness_prompt.*\/mode/);
-  const missing = checkHapRequest({ type: "harness_task_output", id: "1", taskId: "t" } as never);
+  const missing = checkHapRequest({ type: "harness_task_send", id: "1", taskId: "t" } as never);
   assert.equal(missing.ok, false);
 });

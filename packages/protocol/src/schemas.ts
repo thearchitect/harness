@@ -104,6 +104,16 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "A session journal's entries by number, as its file holds them (each line as it is), at most the client's limit and never more than 2000 or 8 MB (at least one) an answer; next, the number of the first entry of the range not read, absent when the range was read whole: the client asks again for the rest. Another generation than the one named is the error generation_changed naming the file's. → { generation, count, entries: [{ n, line }], next? }",
   ),
+  output_lines: Obj(
+    {
+      session: Str("The session whose command it is (its id; a subagent's own session for its tasks)"),
+      ref: Str("The command in that session: a task (t12) or a bash call (b57)"),
+      from: Type.Union([Type.Integer({ minimum: 1, description: "The lines numbered from it on" }), Type.Literal("end", { description: "The last lines" })], { description: "Where the lines start: a line's number, or the command's end" }),
+      count: Type.Integer({ minimum: 1, description: "At most this many lines from `from` on (from the end: the last this many)" }),
+      before: Opt(Int("With a number in from: up to this many lines before it too")),
+    },
+    "A command's output by line, from its session's store, running or not and its agent up or not: the lines a window shows (stdout, stderr, file, each played as a terminal's line shows it, a line over the store's piece in its pieces), each with its number, its time since the command started (ms) and its channel. At most 2000 lines or 1 MB of text (at least one line), those from `from` on first. from–to (to exclusive): the numbers the answer holds every line of; end: the number after the command's last line; total: its lines on those channels. not_found when its output is not kept; a task in a terminal is refused (its screen is its output). → { lines: [{ n, ms, channel, path?, text }], from, to, end, total }",
+  ),
   agents_list: Obj({}, "The agents running on the hub with their summaries. → { agents }"),
   docs_list: Obj({}, "harness's documents of the hub's bundle, for the operator's help: index.md first, then by path. → { docs: [{ path, title }] }"),
   docs_read: Obj({ path: Str("A document's path within docs/, as docs_list gives it") }, "One document whole (up to 256 KB); not_found for anything but a .md within docs/. → { path, title, text }"),
@@ -396,7 +406,6 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   ),
   harness_work_stop: Request("harness_work_stop", {}, "A subagent's work stopped by its agent: its run and every task of it, their ends told to nobody."),
   harness_task_send: Request("harness_task_send", { taskId: Str(), text: Str("A command's stdin as given; a subagent's steering") }, "The operator's text for a running task."),
-  harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("A position in the command's output: 0 from its start; its `next` continues"), limit: Int("Bytes at most: whole lines, a longer line cut") }, "A command's output as the session's store keeps it (stamped lines, the client draws them), after a position: { text, offset, next }."),
   harness_complete: Request("harness_complete", { kind: Type.Union([Type.Literal("path"), Type.Literal("file")]), prefix: Str() }, "Completions of paths on the agent's machine."),
   harness_component_input: Request("harness_component_input", { componentId: Str(), data: Str("Keys as the terminal sends them") }, "Keys for a bridged component."),
   harness_component_resize: Request(

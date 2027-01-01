@@ -4,7 +4,7 @@
 
 The records harness adds to pi's RPC between a client and an agent ([behavior](../hap.md)).
 
-Protocol version: 20.
+Protocol version: 21.
 
 ## Requests
 
@@ -101,19 +101,6 @@ The operator's text for a running task.
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `taskId` | string | yes |  |
 | `text` | string | yes | A command's stdin as given; a subagent's steering |
-
-### `harness_task_output`
-
-A command's output as the session's store keeps it (stamped lines, the client draws them), after a position: { text, offset, next }.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_task_output"` | yes |  |
-| `id` | string | yes | Chosen by the client; harness_response carries it back |
-| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
-| `taskId` | string | yes |  |
-| `offset` | integer | yes | A position in the command's output: 0 from its start; its `next` continues |
-| `limit` | integer | yes | Bytes at most: whole lines, a longer line cut |
 
 ### `harness_complete`
 

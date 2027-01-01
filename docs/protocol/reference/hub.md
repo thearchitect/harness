@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 20.
+Protocol version: 21.
 
 ## Client frames
 
@@ -194,6 +194,18 @@ A session journal's entries by number, as its file holds them (each line as it i
 | `from` | integer | yes | The first entry's number (the file's line, 1 the first after the header) |
 | `to` | integer | yes | The number after the last |
 | `limit` | { entries, bytes } |  | The page the client asks for; the hub's own limits (2000 entries, 8 MB) when absent, and never more than them |
+
+### `output_lines`
+
+A command's output by line, from its session's store, running or not and its agent up or not: the lines a window shows (stdout, stderr, file, each played as a terminal's line shows it, a line over the store's piece in its pieces), each with its number, its time since the command started (ms) and its channel. At most 2000 lines or 1 MB of text (at least one line), those from `from` on first. from–to (to exclusive): the numbers the answer holds every line of; end: the number after the command's last line; total: its lines on those channels. not_found when its output is not kept; a task in a terminal is refused (its screen is its output). → { lines: [{ n, ms, channel, path?, text }], from, to, end, total }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `session` | string | yes | The session whose command it is (its id; a subagent's own session for its tasks) |
+| `ref` | string | yes | The command in that session: a task (t12) or a bash call (b57) |
+| `from` | integer \| `"end"` | yes | Where the lines start: a line's number, or the command's end |
+| `count` | integer | yes | At most this many lines from `from` on (from the end: the last this many) |
+| `before` | integer |  | With a number in from: up to this many lines before it too |
 
 ### `agents_list`
 

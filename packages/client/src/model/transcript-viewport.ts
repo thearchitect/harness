@@ -129,6 +129,20 @@ export class TranscriptViewport {
     }
   }
 
+  /**
+   * The heights measured of rows that are not rows now let go: for a view whose rows are a window it
+   * moves over much more (a task's output), so what it keeps does not grow with what it passed.
+   */
+  forgetOthers(): void {
+    for (const key of [...this.measured.keys()]) {
+      if (this.indexOf.has(key)) {
+        // a row now: its height kept
+      } else {
+        this.measured.delete(key);
+      }
+    }
+  }
+
   /** The height a row was last measured at (undefined: never measured): a row that comes back takes it until drawn. */
   measuredHeight(key: string): number | undefined {
     return this.measured.get(key);

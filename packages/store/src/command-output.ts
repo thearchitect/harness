@@ -246,6 +246,13 @@ export class CommandOutputReader {
     }
   }
 
+  /** The number of a command's last line on any channel (0: none yet): by its key, without a scan. */
+  lastNumber(key: number): number {
+    this.settle();
+    const row = this.db.prepare("SELECT MAX(number) AS last FROM lines WHERE command = ?").get(key) as { last: number | null } | undefined;
+    return Number(row?.last ?? 0);
+  }
+
   /** How many lines of a command a query's channels and range hold. */
   countLines(key: number, query: Pick<LineQuery, "channels" | "from" | "to">): number {
     this.settle();

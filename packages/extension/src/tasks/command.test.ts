@@ -13,7 +13,7 @@ import type { Clock } from "#protocol/clock.ts";
 import { Logger, type LogRecord } from "#protocol/log.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { taskResult, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
-import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
+import { OUTPUT_STAMP, stampOf } from "#protocol/terminal-text.ts";
 import type { TtyChange } from "#protocol/tty.ts";
 import type { OutputChannel } from "#store/command-output.ts";
 import type { Prepared } from "../tools/record.ts";
@@ -107,8 +107,17 @@ function setup(clock?: Clock, outputsDir = mkdtempSync(join(dir, "commands-"))) 
     const event = await commands.ended(id);
     return { task: event.task as CommandTask, event };
   };
-  /** The operator's view of the command: its whole output, stamped. */
-  const viewOf = (id: string): string => commands.output(id, { offset: 0, limit: 1 << 20 }).text;
+  /** The operator's view of the command: its whole output as the store keeps it, stamped. */
+  const viewOf = (id: string): string => {
+    const store = outputs.own();
+    const row = store.find({ task: id });
+    return row !== undefined
+      ? store
+          .readLines(row.key, { channels: ["stdout", "stderr", "file"] })
+          .map((line) => `${stampOf(line.at - row.startedAt)} ${line.text}\n`)
+          .join("")
+      : "";
+  };
   /** The texts of a task's lines on `channels`, as the store keeps them. */
   const linesOf = (id: string, channels: readonly OutputChannel[] = ["stdout", "stderr", "file"]): string[] => {
     const store = outputs.own();
@@ -363,8 +372,8 @@ describe("command tasks", () => {
     assert.throws(() => commands.send(task.id, "late\n"), /has ended/);
   });
 
-  test("a command tells its name, title, command, size and lines; its view comes from the store after a line's number, whole lines within a limit", async () => {
-    const { commands, start, end, viewOf } = setup();
+  test("a command tells its name, title, command, size and lines; its lines are in the store", async () => {
+    const { start, end, viewOf } = setup();
     const task = start("printf 'one\\ntwo\\nthree'", { name: " build " });
     const ended = (await end(task.id)).task;
     assert.equal(ended.name, "build");
@@ -373,26 +382,7 @@ describe("command tasks", () => {
     assert.equal(ended.facts.outputBytes, 13);
     assert.equal(ended.facts.outputLines, 3);
     assert.equal(ended.facts.exitCode, 0);
-    // the view's lines are stamped: after line 1, `two`'s line alone within a limit that ends inside the next
-    const whole = viewOf(task.id);
-    assert.match(whole, /^\+[\d:.]+ one\n\+[\d:.]+ two\n\+[\d:.]+ three\n$/);
-    const two = commands.output(task.id, { offset: 1, limit: 22 });
-    assert.match(two.text, /^\+\d{2}:\d{2}:\d{2}\.\d{3} two\n$/);
-    assert.deepEqual([two.offset, two.next], [1, 2]);
-    // read to its end: nothing more, the number where it ends
-    assert.deepEqual(commands.output(task.id, { offset: 3, limit: 100 }), { text: "", offset: 3, next: 3 });
-  });
-
-  test("a running command's view is read on after a line's number: what came after `next`, nothing before", async () => {
-    const { commands, start, end, lineOf } = setup();
-    const task = start("echo first; read go; echo second");
-    await lineOf(task.id, /^first$/);
-    const before = commands.output(task.id, { offset: 0, limit: 1 << 20 });
-    commands.send(task.id, "go\n");
-    await end(task.id);
-    const after = commands.output(task.id, { offset: before.next, limit: 1 << 20 });
-    assert.equal(after.offset, before.next);
-    assert.match(after.text, /^\+[\d:.]+ second\n$/);
+    assert.match(viewOf(task.id), /^\+[\d:.]+ one\n\+[\d:.]+ two\n\+[\d:.]+ three\n$/);
   });
 
   test("a task run before a restart (no process here, its record restored) is read from the store; one the store holds no more says so", async () => {
@@ -400,21 +390,21 @@ describe("command tasks", () => {
     const ran = (await first.end(first.start("echo kept-on-disk").id)).task;
     first.outputs.close();
     // a new agent of the session: its book holds the task from the session's records, nothing runs it
-    const { book, commands, outputs, outputsDir } = setup(undefined, first.outputsDir);
+    const { book, commands, outputs, outputsDir, viewOf } = setup(undefined, first.outputsDir);
     book.record(ran);
     assert.equal(commands.has(ran.id), false);
-    assert.match(commands.output(ran.id, { offset: 0, limit: 1 << 20 }).text, /^\+[\d:.]+ kept-on-disk\n$/);
+    assert.notEqual(commands.row(ran.id), undefined);
+    assert.match(viewOf(ran.id), /^\+[\d:.]+ kept-on-disk\n$/);
     outputs.close();
     rmSync(join(outputsDir, "session-1.db"));
     const later = setup(undefined, outputsDir);
     later.book.record(ran);
-    assert.throws(() => later.commands.output(ran.id, { offset: 0, limit: 100 }), /^Error: t1: its output is not kept — older than 30 days, or from before harness kept output in log\/commands\/$/);
+    assert.equal(later.commands.row(ran.id), undefined);
   });
 
-  test("tasks are numbered in one sequence; an unknown id is an error that says where to look", () => {
-    const { book, commands } = setup();
+  test("tasks are numbered in one sequence", () => {
+    const { book } = setup();
     assert.equal(book.nextId(), "t1");
-    assert.throws(() => commands.output("t99", { offset: 0, limit: 100 }), /task_list lists the tasks/);
   });
 
   test("a command the session's records hold as running that this agent does not run ended with the agent that ran it: stopped, told in its mode", () => {

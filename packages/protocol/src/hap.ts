@@ -35,8 +35,6 @@ export type HapRequest =
   | { type: "harness_work_stop"; id: string }
   /** The operator's text for a task: a command's stdin as given, a subagent's steering. */
   | { type: "harness_task_send"; id: string; taskId: string; text: string }
-  /** A command's output from `offset` (characters of the whole stream), at most `limit` characters; `next` continues it. */
-  | { type: "harness_task_output"; id: string; taskId: string; offset: number; limit: number }
   | { type: "harness_complete"; id: string; kind: "path" | "file"; prefix: string }
   /** Keys for a bridged component (as the terminal sends them), and the width it is drawn at. */
   | { type: "harness_component_input"; id: string; componentId: string; data: string }
@@ -159,7 +157,6 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_task_stop",
   "harness_work_stop",
   "harness_task_send",
-  "harness_task_output",
   "harness_complete",
   "harness_component_input",
   "harness_component_resize",

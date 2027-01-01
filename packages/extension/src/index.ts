@@ -170,8 +170,6 @@ export type TaskControl = {
   stop(id: string, by: TaskStopper, force?: boolean): Promise<void>;
   /** A command's stdin as given; a subagent's steering. */
   send(id: string, text: string): Promise<void>;
-  /** A command task's log as written, from a byte offset, at most `limit` bytes: running, ended, or of an agent before a restart. */
-  output(id: string, query: { offset: number; limit: number }): Promise<{ text: string; offset: number; next: number }>;
   /** A task in a terminal's screen as a window loads it (tty_open), its changes after it told through the host (tellTty). */
   ttyOpen(id: string): Promise<TtySnapshot & { exited?: number }>;
   stopAll(): Promise<void>;
@@ -718,9 +716,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         } else {
           await subagents.send(id, text, "operator");
         }
-      },
-      async output(id, query) {
-        return await commands.output(id, query);
       },
       async ttyOpen(id) {
         return await commands.ttySnapshot(id);

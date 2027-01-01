@@ -200,7 +200,9 @@ const STATES: State[] = [
   },
   // a command's screen: its heading stays (name, state, its facts, the command whole), its output
   // under it; the list holds it and a subagent's task that ended before it, each its own way. The
-  // build asked for in BUILD: `agent` in BUILD's color, @review in PLAN's (its own), the build in the text's
+  // build asked for in BUILD: `agent` in BUILD's color, @review in PLAN's (its own), the build in the text's.
+  // Its lines: each a column of its time stamp, dim, and its text; a line over the width wrapped under
+  // its text, never under the stamp; what the program wrote to stderr in the theme's error colour
   {
     name: "task",
     async setup(tui, home) {
@@ -219,7 +221,7 @@ const STATES: State[] = [
       // the answer to the review's end, a line of its own: "reviewed the builder's work" of the screen before is on it already
       await tui.waitForText((text) => /(^|│)\s*reviewed\s*$/m.test(text) && agentsSettled(text));
       home.script([
-        { toolCalls: [{ name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'", timeout_s: 60, expect_s: 60 } } }], on: "operator" },
+        { toolCalls: [{ name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command' && \\\n  printf 'warning: step %s of the cache is stale, read again from its start; ' 1 2 3 4 >&2 && echo >&2", timeout_s: 60, expect_s: 60 } } }], on: "operator" },
         { text: "started the build", on: "operator" },
         // the build's end, handled in the mode it was started in
         { text: "the build passed", on: "event" },
@@ -230,7 +232,7 @@ const STATES: State[] = [
     },
     action: "items.next",
     shows: "Result in",
-    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("a second line of the command")), web: (page) => page.getByText("a second line of the command").first().waitFor() },
+    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("warning: step 1 of")), web: (page) => page.getByText(/warning: step 1 of/).first().waitFor() },
     leave: "items.prev",
   },
   // a task in a terminal: its live screen in the task's view, at its own size (72×10), in the frame

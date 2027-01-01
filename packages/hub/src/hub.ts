@@ -55,6 +55,7 @@ import { AgentLink, type AgentRecord } from "./agent-link.ts";
 import { forkSession, isDirectory, listSessions, readJournal, SessionLocks, sessionsDir } from "./sessions.ts";
 import { JournalIndex, type JournalChange, type SessionSummary } from "./journal-index.ts";
 import { LogRetention } from "./log-retention.ts";
+import { readOutputLines } from "./output-lines.ts";
 import { Terminals } from "./terminals.ts";
 import { SettingsStore } from "./settings.ts";
 import { checkClientFrame } from "#protocol/schemas.ts";
@@ -1215,6 +1216,9 @@ export class Hub {
       }
       case "journal_read": {
         return (await readJournal(this.journalIndex, this.config.dataDir, args as HubOps["journal_read"]["args"], this.config.journalPage)) as HubOps[K]["result"];
+      }
+      case "output_lines": {
+        return readOutputLines(layoutOf(this.config.dataDir).commandOutput, args as HubOps["output_lines"]["args"], commandLogRetentionDays(this.settings.read())) as HubOps[K]["result"];
       }
       case "agents_list":
         return { agents: this.agentList() } as HubOps[K]["result"];
