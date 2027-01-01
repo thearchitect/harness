@@ -70,3 +70,27 @@ test("the lock around long work: two processes' work never overlaps; released af
   writeFileSync(join(dir, "h.lock"), "2147483646");
   assert.equal(await withFileLockAsync(join(dir, "h.lock"), async () => "taken"), "taken");
 });
+
+test("the lock around long work: two calls of one process run one after the other; a failing one lets the next one run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "lock-"));
+  const lock = join(dir, "i.lock");
+  const events: string[] = [];
+  const work = async (): Promise<void> => {
+    events.push("start");
+    await new Promise((resolve) => setImmediate(resolve));
+    events.push("end");
+  };
+  await Promise.all(Array.from({ length: 20 }, () => withFileLockAsync(lock, work)));
+  assert.equal(events.length, 40);
+  events.forEach((event, index) => assert.equal(event, index % 2 === 0 ? "start" : "end", `event ${index + 1}: never two at once`));
+
+  const [failed, next] = await Promise.allSettled([
+    withFileLockAsync(lock, async () => {
+      throw new Error("failed");
+    }),
+    withFileLockAsync(lock, async () => "next"),
+  ]);
+  assert.equal(failed.status, "rejected");
+  assert.match(String((failed as PromiseRejectedResult).reason), /failed/);
+  assert.deepEqual(next, { status: "fulfilled", value: "next" });
+});

@@ -3,6 +3,7 @@
 // removed after; a lock whose process is gone is left over from a crash and taken over.
 
 import { closeSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 /** How long a writer waits for another one before it gives up. */
@@ -10,6 +11,8 @@ const LOCK_WAIT_MS = 5_000;
 /** A lock file without its PID yet is being taken; only this old is it left over. */
 const UNWRITTEN_MS = 2_000;
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
+/** The last queued `withFileLockAsync` call of this process on each lock path, settled when it is done. */
+const turns = new Map<string, Promise<void>>();
 
 function alive(pid: number): boolean {
   try {
@@ -36,7 +39,8 @@ function take(path: string): boolean {
       } else if (held === "taking" || (typeof held === "number" && held !== process.pid && alive(held))) {
         return false;
       } else {
-        // left over by a process that is gone (or by this one's crash)
+        // left over by a process that is gone, or by this one's crash: this process's calls hold it
+        // one at a time (`withFileLock` runs through, `withFileLockAsync` waits for its turn)
         rmSync(path, { force: true });
         return take(path);
       }
@@ -81,9 +85,30 @@ export function withFileLock<T>(path: string, change: () => T): T {
 
 /**
  * The same lock around work that takes seconds (signing an app, running the system's commands): its
- * holder's process goes on while another waits, up to `waitMs`.
+ * holder's process goes on while another waits, up to `waitMs`. The calls of one process on one path
+ * run one after the other: each waits for the one before it, then for the file.
  */
 export async function withFileLockAsync<T>(path: string, change: () => Promise<T>, waitMs = 120_000): Promise<T> {
+  const key = resolve(path);
+  const before = turns.get(key) ?? Promise.resolve();
+  const mine = before.then(() => holdFile(path, change, waitMs));
+  const tail = mine.then(
+    () => undefined,
+    () => undefined,
+  );
+  turns.set(key, tail);
+  void tail.then(() => {
+    if (turns.get(key) === tail) {
+      turns.delete(key);
+    } else {
+      // a later call is queued behind this one: the path's turn is its now
+    }
+  });
+  return await mine;
+}
+
+/** Waits for the lock file up to `waitMs` from this call's turn, runs `change` holding it. */
+async function holdFile<T>(path: string, change: () => Promise<T>, waitMs: number): Promise<T> {
   const deadline = Date.now() + waitMs;
   while (!take(path)) {
     if (Date.now() > deadline) {
