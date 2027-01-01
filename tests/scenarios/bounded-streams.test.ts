@@ -77,7 +77,7 @@ test("a subagent's flood of output keeps its parent's and its hub's memory bound
     const model = await client.follow(hub, agent.id);
 
     const long = (n: number) => ({ name: "task_start", args: { command: { command: `sleep 600\n# ${String(n).repeat(LONG)}`, name: `long${n}`, timeout_s: null, expect_s: null } } });
-    const flood = `seq 1 ${LINES} | while read i; do /bin/echo "line $i of the flood, as nix store delete prints a store path"; done`;
+    const flood = `seq 1 ${LINES} | while read i; do (echo "line $i of the flood, as nix store delete prints a store path"); done`;
     stand.script([
       { toolCalls: [{ name: "bash", args: { command: 'echo "pid=$PPID"', timeout: 30 } }] },
       { toolCalls: [long(1), long(2), long(3), { name: "task_start", args: { session: { subagent: true, name: "flood", prompt: "flood", cwd: ".", mode: "build", expect_s: 3600 } } }] },
