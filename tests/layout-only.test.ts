@@ -24,7 +24,7 @@ type Kind =
 
 /** By file: its kind, the number of its calls, why. */
 const ALLOWED: Record<string, { kind: Kind; calls: number; why: string }> = {
-  "packages/store/src/home.ts": { kind: "layout step", calls: 6, why: "the hub's step 2: the old browser's profile moved, the names' file removed, other profiles moved aside; step 4: the browser host's one log file moved into its day's" },
+  "packages/store/src/home.ts": { kind: "layout step", calls: 7, why: "the hub's step 2: the old browser's profile moved, the names' file removed, other profiles moved aside; step 4: the browser host's one log file moved into its day's; step 5: the commands' old log folders in the sessions' workspaces removed" },
   "packages/store/src/magic-context-copy.ts": { kind: "layout step", calls: 4, why: "the hub's step 3: magic-context's earlier data copied beside its place, renamed in whole" },
   "packages/store/src/client-layout.ts": { kind: "layout step", calls: 1, why: "the client's step 1: the transcripts' copies of earlier versions removed" },
   "packages/app/src/layout.ts": { kind: "layout step", calls: 2, why: "the app's step 1: the transcripts' copies of earlier versions removed; its record written beside and moved in place" },
@@ -34,13 +34,14 @@ const ALLOWED: Record<string, { kind: Kind; calls: number; why: string }> = {
   "packages/app/src/sql.ts": { kind: "derived", calls: 1, why: "the app's store built anew when it does not open" },
   "packages/app/src/sql-worker.ts": { kind: "derived", calls: 1, why: "a browser's store built anew when it does not open" },
   "packages/hub/src/journal-index.ts": { kind: "derived", calls: 1, why: "the hub's index of journals built anew" },
+  "packages/store/src/command-output.ts": { kind: "derived", calls: 1, why: "a session's store of output that does not open set aside (with its -wal and -shm) and made anew" },
 
   "packages/tui/src/file-copies.ts": { kind: "cache", calls: 1, why: "the copies of a session's shown files, gone with the session's copy" },
   "packages/tui/src/image-cache.ts": { kind: "cache", calls: 1, why: "the transcript's images as PNG, those unused for long removed at the images' thread's start" },
   "packages/extension/src/core/instruction-sets.ts": { kind: "cache", calls: 4, why: "skills laid out by their content's hash: one made beside and renamed in, those unused for long removed" },
 
   "packages/hub/src/log-files.ts": { kind: "logs", calls: 1, why: "days past log.retentionDays" },
-  "packages/hub/src/log-retention.ts": { kind: "logs", calls: 2, why: "agents' stderr and update's logs past log.retentionDays, commands' logs past commands.logRetentionDays" },
+  "packages/hub/src/log-retention.ts": { kind: "logs", calls: 2, why: "agents' stderr and update's logs past log.retentionDays, the sessions' stores of output past commands.logRetentionDays or gone with their session" },
   "packages/app/src/browser.web.ts": { kind: "logs", calls: 1, why: "a browser's log records past their retention" },
 
   "packages/store/src/atomic.ts": { kind: "runtime", calls: 7, why: "atomic writes: a temporary file renamed over its target, a broken file set aside, its last good copy" },
