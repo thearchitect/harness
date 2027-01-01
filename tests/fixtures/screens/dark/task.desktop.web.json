@@ -14,7 +14,7 @@
   "- slider \"Resize the strip\"",
   "- text: ✓ build · t3 done (exit 0) after 0s",
   "- button \"Stop\" [disabled]",
-  "- text: Command printf 'compiled 3 files\\nall checks pass\\n' && \\ echo 'a second line of the command' Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Expected 0m 0s Result done (exit 0) Result in BUILD Output 62 B · 0 lines Logs ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/",
+  "- text: Command printf 'compiled 3 files\\nall checks pass\\n' && \\ echo 'a second line of the command' Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Expected 0m 0s Result done (exit 0) Result in BUILD Output 62 B · 0 lines Full output harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t3",
   "- button \"copy\"",
   "- text: ↑↓ pgup pgdn scroll · esc back +00:00:00.000 compiled 3 files +00:00:00.000 all checks pass +00:00:00.000 a second line of the command"
  ],
@@ -49,8 +49,8 @@
   "BUILD │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "Output │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "62 B · 0 lines │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "Logs │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-x │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Full output │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t3 │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "copy │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "↑↓ pgup pgdn scroll · esc back │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "+00:00:00.000 │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
@@ -65,7 +65,7 @@
   "hubs │ 0,0 263×68",
   "session items │ 0,557 263×243",
   "Resize the strip │ 260,0 8×800",
-  "task heading │ 264,0 1016×432",
-  "task output │ 264,433 1016×367"
+  "task heading │ 264,0 1016×408",
+  "task output │ 264,409 1016×391"
  ]
 }

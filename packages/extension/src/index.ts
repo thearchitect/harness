@@ -21,6 +21,7 @@ import type { TtySnapshot } from "#protocol/tty.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts, STOPPED_OWN_END, stopLine } from "./core/interrupts.ts";
 import { orphanCalls, orphanResult, projectSession } from "./core/session-projection.ts";
+import { OutputStores } from "./tasks/output-stores.ts";
 import { modeOfText, modeSelector, type RunCause } from "#protocol/modes.ts";
 import { lentServerName } from "#protocol/machine.ts";
 import { activeInstructions, CURRENT_SETS, DEFAULT_INSTRUCTIONS, fillValues, instructions, instructionsStatus, isCurrentSet, sessionInstructions, useInstructions } from "./core/instruction-sets.ts";
@@ -235,9 +236,11 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     }
     refreshSettled();
   });
-  // a removed log is told with the hub's period of commands' logs (its settings, read below)
+  // the sessions' stores of output: this session's written here, its lines kept the hub's period of
+  // commands' logs (its settings, read below) and removed at its opening
   const logRetentionDays = (): number => commandLogRetentionDays(hubSettings.read());
-  const commands = new Commands({ book, journal, log: host.log, logRetentionDays, tellTty: (taskId, change) => host.tellTty(taskId, change) });
+  const outputs = new OutputStores({ dir: layoutOf(host.dataDir).commandOutput, log: host.log, retentionDays: logRetentionDays });
+  const commands = new Commands({ book, journal, log: host.log, outputs, tellTty: (taskId, change) => host.tellTty(taskId, change) });
   // the session's timers: the hub keeps what waits, to start the session's agent at its time (a
   // subagent's tells none: its agent follows it, and its timers end when that agent follows it again)
   const timers = new Timers({
@@ -264,6 +267,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     operatorMachine: () => operatorMachine,
     publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
     sessionsDir: layoutOf(host.dataDir).sessions,
+    outputs,
   });
   const layout = layoutOf(host.dataDir);
   let live: Live | undefined;
@@ -814,7 +818,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return decision;
     };
 
-    registerExtensionParts(pi, host, { interrupts, agentDir: layout.agent, commands, mode: () => store.current.mode, calls: bashCalls }, authorizeWithComment);
+    registerExtensionParts(pi, host, { interrupts, agentDir: layout.agent, commands, mode: () => store.current.mode, calls: bashCalls, outputs }, authorizeWithComment);
     // a reload registers again what machines lend now (the registry is the new extension's)
     lent.clear();
     toolsRunning = 0;
@@ -872,7 +876,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       journal,
       commands,
       timers,
-      logRetentionDays,
+      outputs,
       bashCalls,
       subagents,
       interrupts,
@@ -917,6 +921,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       operatorMachine = lastData<ModeEntryData>(ctx.sessionManager.getBranch(), ENTRY_TYPES.mode)?.machine ?? operatorMachine;
       recordSubagent(pi, ctx);
       recordInstructions(pi, ctx);
+      outputs.attach(ctx.sessionManager.getSessionId());
       book.attach(pi);
       journal.attach(pi, ctx);
       restoreTasks(ctx);
@@ -983,27 +988,21 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 
     // the model's context: a projection of the operator's transcript (core/session-projection.ts), on the
     // messages magic-context's handler left (it runs first: pi's order); an orphan call's result is read
-    // once from its command's log and kept, so every request projects it the same. The calls a dead agent
-    // left are read as the session starts, before its first run: a request is not held up by them
+    // once from its command's output in the session's store and kept, so every request projects it the
+    // same. The calls a dead agent left are read as the session starts, before its first run
     const orphanResults = new Map<string, string>();
-    const readOrphans = async (ctx: ExtensionContext, messages: readonly AgentMessage[], branch: SessionEntry[]): Promise<void> => {
-      const unread = orphanCalls(messages, branch).filter((orphan) => !orphanResults.has(orphan.id));
-      if (unread.length > 0) {
-        const workspace = await scratchWorkspaceRoot(ctx);
-        for (const orphan of unread) {
-          orphanResults.set(orphan.id, await orphanResult(workspace, orphan));
-        }
-      } else {
-        // every orphan read already, or none
+    const readOrphans = (messages: readonly AgentMessage[], branch: SessionEntry[]): void => {
+      for (const orphan of orphanCalls(messages, branch).filter((candidate) => !orphanResults.has(candidate.id))) {
+        orphanResults.set(orphan.id, orphanResult(outputs, orphan));
       }
     };
-    pi.on("session_start", async (_event, ctx) => {
+    pi.on("session_start", (_event, ctx) => {
       const branch = ctx.sessionManager.getBranch();
-      await readOrphans(ctx, branch.flatMap((entry) => (entry.type === "message" ? [entry.message] : [])), branch);
+      readOrphans(branch.flatMap((entry) => (entry.type === "message" ? [entry.message] : [])), branch);
     });
-    pi.on("context", async (event, ctx) => {
+    pi.on("context", (event, ctx) => {
       const branch = ctx.sessionManager.getBranch();
-      await readOrphans(ctx, event.messages, branch);
+      readOrphans(event.messages, branch);
       return { messages: projectSession(event.messages, branch, orphanResults) };
     });
 
@@ -1399,7 +1398,7 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   registerProjectTree(pi);
   registerAskSecret(pi, host.interactions);
   // the session's secrets for codemode, no skill to open them: the prompt's Secrets rule says when
-  registerSecretTools(pi, { mode: builtins.mode, agentDir: builtins.agentDir, hub: host.hub });
+  registerSecretTools(pi, { mode: builtins.mode, agentDir: builtins.agentDir, hub: host.hub, outputs: builtins.outputs });
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);
   registerBanner(pi, bannerKitOf(bundle), authorize);

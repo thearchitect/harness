@@ -5,7 +5,7 @@
 
 import { taskDuration, taskLabel, taskResult, taskSize, type CommandTask, type TimerTask } from "#protocol/tasks.ts";
 
-/** One fact: its label and its value; `copy`: a value the operator copies (the logs' path on the hub's machine). */
+/** One fact: its label and its value; `copy`: a value the operator copies (how `harness output` reads its whole output). */
 export type TaskFact = { label: string; value: string; copy?: true };
 
 export type TaskHeading = {
@@ -39,10 +39,10 @@ export function timerClock(at: number, now: number): string {
 }
 
 /** `takeKey`: the key that takes a task in a terminal over (terminal.toggle), named in its hint. */
-export function taskHeading(task: CommandTask | TimerTask, now: number, takeKey = "ctrl+/"): TaskHeading {
+export function taskHeading(task: CommandTask | TimerTask, now: number, takeKey = "ctrl+/", outputRef?: string): TaskHeading {
   switch (task.kind) {
     case "command":
-      return commandHeading(task, now, takeKey);
+      return commandHeading(task, now, takeKey, outputRef);
     case "timer":
       return timerHeading(task, now);
     default:
@@ -71,7 +71,8 @@ function timerHeading(task: TimerTask, now: number): TaskHeading {
   };
 }
 
-function commandHeading(task: CommandTask, now: number, takeKey: string): TaskHeading {
+/** `outputRef`: how `harness output` names its output (`<session>/t12`), the command the operator copies to read it whole. */
+function commandHeading(task: CommandTask, now: number, takeKey: string, outputRef: string | undefined): TaskHeading {
   const running = task.endedAt === undefined;
   const took = taskDuration((task.endedAt ?? now) - task.startedAt);
   const lines = `${task.facts.outputLines} ${task.facts.outputLines === 1 ? "line" : "lines"}`;
@@ -92,8 +93,8 @@ function commandHeading(task: CommandTask, now: number, takeKey: string): TaskHe
       { label: "Result in", value: task.resultMode.toUpperCase() },
       // a task in a terminal: its screen's size, the bytes its program wrote (no lines: it draws a screen)
       ...(tty !== undefined ? [{ label: "Screen", value: `${tty.cols}×${tty.rows}` }, { label: "Output", value: taskSize(task.facts.outputBytes) }] : [{ label: "Output", value: `${taskSize(task.facts.outputBytes)} · ${lines}` }]),
-      // a task's logs: their directory (stdout.log, stderr.log, combined.log); one of an earlier format kept one file
-      task.facts.stdoutLog !== undefined ? { label: "Logs", value: task.facts.log.slice(0, task.facts.log.lastIndexOf("/") + 1), copy: true } : { label: "Log", value: task.facts.log, copy: true },
+      // its whole output, as `harness output` prints it (the session's store of output keeps it)
+      ...(outputRef !== undefined ? [{ label: "Full output", value: `harness output ${outputRef}`, copy: true as const }] : []),
     ],
     hint: tty !== undefined ? `${takeKey} takes it over · ↑↓ scroll · esc back` : "↑↓ pgup pgdn scroll · esc back",
   };

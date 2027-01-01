@@ -150,45 +150,56 @@ files inside an `sh -c` literal (sh may be dash, without the builtins the files'
 `bash -c` literal given to `xargs` (macOS's `-I` takes an argument of at most 255 bytes, which the
 helpers would overflow) — their pipelines' statuses are recorded all the same.
 
-Each call's output goes whole into a directory of its own, `<session workspace>/bash/<time>-<call>/`
-(a task's: `tasks/`), line by line as it comes: `stdout.log` and `stderr.log` the program's exact
-text, or the mark; `combined.log` everything in the order it came, each line stamped with the time since the
-command started (`+HH:MM:SS.mmm `, the time harness received it: a program that buffers its output
-shows lines in bursts, and Python is told not to: `PYTHONUNBUFFERED=1`); `view.log`, for a command
-that filters or hides output, what it showed, stamped. A line that has not ended is written after a
-second's quiet. The answer (`tools/command-result.ts`) is one block wherever a command is told — a
-`bash` answer, a task's end, its event past its expected time, `task_output`: the head (status and
-time), the command that failed, the whole log's path and lines always (and the view's), then the
-last 20 lines of what the command showed, at most 4000 characters (a line too long keeps its stamp
-and its end). The output read — the answer, the row, a task's
-view, `task_output` — is what a terminal's lines would show (`packages/protocol/src/terminal-text.ts`:
-a carriage return writes the line over, erase in line erases, tabs become spaces, other escape
-sequences and control characters show nothing): drawn raw, a progress line's carriage return
-would take the cursor out of its place on the screen. The logs keep the output as it was written,
-and scripts' `stdout`/`stderr` too: what the command showed, exactly as printed. Scripts get
-`exit_code` (the verdict's), `failed`, `logs`, `sizes` and `stdout`/`stderr` whole up to 1 MB each.
-Text is kept whole, with no ceiling; output that is not text never is (`tools/text-guard.ts`),
+Each call's output goes whole into the session's store of output (`packages/store/src/command-output.ts`:
+one SQLite database a session, `~/.harness/log/commands/<session id>.db`, written by the session's
+agent alone, in batches, one transaction at a turn of its loop; read read-only by anyone else), line
+by line as it comes. A command has an id: a bash call's `b<N>`, numbered in its session (a call the
+operator moved to a task is named by both), a task's `t<N>`. Each line has its number (one numbering
+a command, across its channels), its time (the time harness received it: a program that buffers its
+output shows lines in bursts, and Python is told not to: `PYTHONUNBUFFERED=1`), its channel and its
+text: `stdout`, `stderr` (what the command's filters and `/dev/null` took included), `file` (the
+text redirected into a file, with its path) and, for a command that filters or hides output,
+`shown`, what it showed. A line longer than 64 KB is kept in pieces, the next numbers of its
+channel; a line that has not ended is written after a second's quiet. The answer
+(`tools/output-view.ts`, `OutputView`) is one object wherever a command is told — a `bash`
+answer, a task's end and its event past its expected time (`HarnessEvent.output`; the event's text
+is its head line), `output_get`: its id, its state, its exit, the command that failed, its lines on
+each channel, then the last 20 lines of what the command showed, at most 4000 characters, each
+`<number> <+HH:MM:SS.mmm> <channel> <text>` (a file's channel `file:<path>`; a line too long keeps
+its head and its end). The model reads it as YAML; a codemode script gets the same object and,
+beside it, what the command showed on `stdout` and `stderr`, exactly as printed, up to 1 MB each:
+the one difference between the answer and the value scripts receive (the model's YAML leaves the two
+streams out, its lines are in `text`). `output_get` (`tasks/output-get.ts`) reads the rest: a range
+of lines by their numbers, the lines a regular expression matches with their surroundings, one
+channel, every command of the session, another session's (`<session>/t12`), at most 2000 lines or
+50 KB an answer, or the whole selection as plain text into a file of the session workspace's
+`output/`; `harness output <ref>` prints a command's output as plain text for a pipeline. The
+output read — the answer, the row, a task's view, `output_get` — is what a terminal's lines would
+show (`packages/protocol/src/terminal-text.ts`: a carriage return writes the line over, erase in
+line erases, tabs become spaces, other escape sequences and control characters show nothing):
+drawn raw, a progress line's carriage return would take the cursor out of its place on the screen.
+The store keeps the output as it was written. Text is kept whole, with no ceiling; output that is not text never is (`tools/text-guard.ts`),
 decided line by line in each stream (stdout, stderr, a file's), never for the rest of the stream: a
 character split between two reads is joined; from a NUL or a byte that is not UTF-8 the rest of its
 line is binary when it holds a NUL or more than a quarter of the line's bytes are not UTF-8 (a
 character left incomplete at the stream's end counted among them), text otherwise, each such byte
 replaced with U+FFFD. Binary lines in a row are one run: it closes at the next text line, a quiet
-or the stream's end, and every log, the view, the answer and scripts' `stdout`/`stderr` get one
+or the stream's end, and the store, the answer and scripts' `stdout`/`stderr` get one
 `[binary → <where>: N bytes]` for it (where: `stdout`, `stderr` or the file's path; N the run's
 bytes), never the bytes. Bytes redirected into a file stay in that file; bytes printed are kept nowhere.
 The operator's row draws the result's details (`DETAIL_TYPES.bash`): the lines the model is shown
-and where the whole log is. These deviate from pi's bash, whose answer is the last 2000 lines or
+and, when the row does not hold all of it, `harness output <session>/b<N>`. These deviate from pi's bash, whose answer is the last 2000 lines or
 50 KB of one merged stream.
 
 A command task with a result has `expect_s`, how long its work should take: past it, and each time
-the time doubles, an event tells its block with how long it has been quiet (or how many lines the
-last five minutes brought; a task that has printed no line since its start is told `it has printed
-nothing since it started: neither you nor the operator sees its progress`) — a hang and a loop that
+the time doubles, an event tells its output with how long it has been quiet and how many lines the
+last five minutes brought (a task a task that has printed no line since its start is told `it has printed
+nothing since it started: neither you nor the operator sees its progress`, its `note`) — a hang and a loop that
 prints alike, by the model's own estimate. The agents are told (`shared.yaml`, "Long work:", and
 `task_start`'s `command`) that a task's command prints its progress as it goes: a program quiet by
 default is started in its form that prints, and no flag that makes a command quieter is added. A
 subagent's task has its `expect_s` too: its event tells how long it has run, its cost, its last
-line and its own tasks with their logs ([subagents.md](subagents.md)).
+line and its own tasks with their last lines ([subagents.md](subagents.md)).
 
 ## Secrets of the session
 
@@ -203,9 +214,9 @@ open them: the prompt's Secrets rule says when to use them. Every agent has them
   store (`{ secret, var }`, read as `harness secret` reads it: through a child's stdout under
   `cage run -no-mask`), any cage (`{ cage, ref, var }`, its folder, a file's reference or an `@env`),
   a file (`{ file, var? }`, whole or one variable of a `.env`) or a command's stdout (`{ command }`).
-  The command runs as bash runs it, its log in the session workspace, but it is not recorded (a value
-  piped or redirected would be in the log) and its stdout goes into the value alone: the log has its
-  stderr, its status and the line `[secret → $NAME: N bytes]`.
+  The command runs as bash runs it, its output in the session's store as a bash call's, but it is not
+  recorded (a value piped or redirected would be in its output) and its stdout goes into the value
+  alone: its output has its stderr, its status and the line `[secret → $NAME: N bytes]`.
 - `secret_set { name, to }` saves one: to harness's store (`{ secret, var }`, through
   `SecretsStore.keep`, the boundary of `harness secret set`; `harness:` refused, its programs write
   those) or to a project's cage (`{ cage, ref, var }`, `cage set -stdin`; a file in no env of its
@@ -232,10 +243,10 @@ session (`task_start`'s `session.prompt`, `task_send`'s `text`) would reach anot
 this session's masks do not apply.
 
 Every value the session holds is masked in what the agent writes: tool results, the session's
-journal (each entry as pi writes it, `packages/agent/src/journal.ts`), commands' output and logs
-(`stdout.log`, `stderr.log`, `combined.log`, the view, the answer's lines: `CommandOutput`'s
+journal (each entry as pi writes it, `packages/agent/src/journal.ts`), commands' output (every
+line and terminal's change in the store, the answer's lines: `CommandOutput`'s and `TtyRun`'s
 `mask`) and the agent's log. The live output of a running command is masked piece by piece, so a
-value cut between two pieces may show there; its lines and logs are masked whole. Masking guards
+value cut between two pieces may show there; its lines are masked whole. Masking guards
 against an accident, not intent: a transformed value (base64, split) is not recognised.
 
 ## The desktop of this machine

@@ -63,6 +63,22 @@ const NO_SIMPLE_TASK: Migration = (previous) => {
   };
 };
 
+/**
+ * A command task of the formats before its output was kept in the session's store: the paths of its
+ * files gone (`log`, `stdoutLog`, `stderrLog`, `viewLog`; a terminal's `screen`, `cast`) — the files
+ * are no more.
+ */
+const NO_LOG_PATHS: Migration = (previous) => {
+  const task = (previous.task ?? {}) as Record<string, unknown>;
+  if (task.kind !== "command" || typeof task.facts !== "object" || task.facts === null) {
+    return previous;
+  } else {
+    const { log: _log, stdoutLog: _stdout, stderrLog: _stderr, viewLog: _view, tty, ...facts } = task.facts as Record<string, unknown>;
+    const size = tty as { cols?: unknown; rows?: unknown } | undefined;
+    return { ...previous, task: { ...task, facts: { ...facts, ...(size !== undefined ? { tty: { cols: size.cols, rows: size.rows } } : {}) } } };
+  }
+};
+
 /** The custom entries harness writes, by their customType. */
 export const ENTRY_TYPES = {
   // (`harness-variant`, the advanced or simple variant of earlier harnesses, is written no more and read by none)
@@ -80,13 +96,15 @@ export const ENTRY_TYPES = {
   systemPrompt: defineEntry({ type: "harness-system-prompt", version: 1, schema: Obj({ text: Str(), model: Str() }), migrations: { 1: ADOPT } }),
   modelRef: defineEntry({ type: "harness-model-ref", version: 1, schema: Obj({ ref: Opt(Str()), resolved: Opt(Str()), previous: Opt(Str()) }), migrations: { 1: ADOPT } }),
   // v2: `resultMode` (the mode its end is handled in) in place of `notify`; v3: no SIMPLE; v4: a
-  // timer is a kind (an earlier harness reads its records as no state, never as a kind it does not know)
-  task: defineEntry({ type: "harness-task", version: 4, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT, 2: TASK_RESULT_MODE, 3: NO_SIMPLE_TASK, 4: ADOPT } }),
+  // timer is a kind (an earlier harness reads its records as no state, never as a kind it does not know);
+  // v5: a command's output in the session's store, no paths of its files
+  task: defineEntry({ type: "harness-task", version: 5, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT, 2: TASK_RESULT_MODE, 3: NO_SIMPLE_TASK, 4: ADOPT, 5: NO_LOG_PATHS } }),
   status: defineEntry({ type: "harness-status", version: 1, schema: Obj({ command: Str(), text: Str() }), migrations: { 1: ADOPT } }),
   lane: defineEntry({ type: "harness-lane", version: 1, schema: Obj({ lane: Type.Unknown(), file: Str(), at: Num() }), migrations: { 1: ADOPT } }),
   inventory: defineEntry({ type: "harness-inventory", version: 1, schema: Obj({ inventory: Obj({}), shown: Str() }), migrations: { 1: ADOPT } }),
   // v2: `mode` (the mode it is handled in) and `deliver` (whether it is told as a message); v3: no
-  // SIMPLE; v4: its task may be a timer
+  // SIMPLE; v4: its task may be a timer; `output` (optional, added with no version: an earlier harness
+  // reads the event without it), a command's output as the model reads it
   event: defineEntry({
     type: "harness-event",
     version: 4,
@@ -121,8 +139,20 @@ export const DETAIL_TYPES = {
   // the tool is gone (display_file shows any file); its results in journals read as a card (shownFileOf)
   sendFile: defineEntry({ type: "send_file", version: 1, schema: Obj({ path: Str(), name: Str() }), migrations: { 1: ADOPT } }),
   // what a bash call's row shows (the model reads the content): format 0 is pi's, whose row is the
-  // content itself (no `shown`); `fullOutputPath`: where the whole output waits when it is not shown whole
-  bash: defineEntry({ type: "bash", version: 1, schema: Obj({ shown: Opt(Str()), fullOutputPath: Opt(Str()) }), migrations: { 1: ADOPT } }),
+  // content itself (no `shown`); v2: `output`, the reference `harness output` reads its whole output by
+  // (`<session>/b57`) when the row does not hold all of it — v1's `fullOutputPath`, its file, is no more
+  bash: defineEntry({
+    type: "bash",
+    version: 2,
+    schema: Obj({ shown: Opt(Str()), output: Opt(Str()) }),
+    migrations: {
+      1: ADOPT,
+      2: (previous) => {
+        const { fullOutputPath: _path, ...rest } = previous;
+        return rest;
+      },
+    },
+  }),
 } as const;
 
 /** A file shown to the operator: its path on the hub, name, size, modification time (ms; none: an older send_file's) and type when shown. */

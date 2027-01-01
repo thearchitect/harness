@@ -50,14 +50,17 @@ in its own log (`logs_removed`, a record for each kind with how many files and b
 | The browser host's raw output | `~/.harness/log/browser-host/<day>.stderr` | the hub | `log.retentionDays`, by the day in its name |
 | The macOS service's job: what launchd writes of it | `~/.harness/log/hub-service.log`, moved by the hub's pass into `~/.harness/log/hub-service/<day>.log` (the day of its last write) and emptied in place | the hub | `log.retentionDays`, by the day in its name |
 | An update's phases (`harness update`) | `~/.harness/update/<phase>.log` | the hub | `log.retentionDays`, since its last write |
-| A command's and a task's logs (bash's calls, command tasks: `combined.log`, `stdout.log`, …) | `<project>/.agent-workspace-tmp/<session>/bash/<time>-<call>/`, `…/tasks/<time>-<call>/` | the hub, for the sessions of its index whose agent does not run now (a background task silent for long keeps its log) | `commands.logRetentionDays` (30), since the newest file in the folder |
+| The output of a session's commands (bash's calls, command tasks, a terminal's screen: one SQLite database a session, `store/command-output.ts`) | `~/.harness/log/commands/<session id>.db` (its `-wal`, `-shm` beside it) | its lines: the session's agent, at its start; the database: the hub, for a session whose agent does not run now (a background task silent for long keeps its output), and at once for a session its index no longer lists | `commands.logRetentionDays` (30): a line since its time, a database since its last write |
 | The machine's browser's stderr | `~/.harness/run/browser/chrome.stderr` | its holder: written anew at each start of the browser | one browser's life |
 | The phone app's and a browser's own copies of their records | the app's `log/`; a browser's IndexedDB `harness-log` | their client | the client's `log.retentionDays` |
 
-A removed command's log is answered as such: the task's output in a window, `task_output` and
-`task_get` say `log removed: older than <N> days`. Nothing else of a session's workspace is
-removed — plans, notes, downloads, task files, worktrees — and a workspace is never removed whole;
-the hub knows only the folders whose name is a command's (`<time>-<call>`).
+An output no longer kept is answered as such: the task's output in a window, `output_get` and
+`harness output` say `<id>: its output is not kept — older than <N> days, or from before harness
+kept output in log/commands/`. A database that does not open is set aside
+(`<name>.corrupt-<time>`, removed in time as the others) and made anew; one of a newer schema is
+left to the harness that made it. Nothing of a session's workspace is removed: the commands' logs
+that older versions kept there (`bash/<time>-<call>/`, `tasks/<time>-<call>/`, each with a
+`combined.log`) were removed once by the hub's layout step `command-output-in-store`.
 
 ## Versions
 

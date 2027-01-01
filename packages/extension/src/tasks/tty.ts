@@ -1,143 +1,105 @@
 // A command of the session in a terminal of its own (task_start `tty`): the session's shell runs it
 // in a pseudo-terminal (terminal/src/pty.ts) with the session's environment and secrets, its output
-// is a screen (terminal/src/stream.ts), not lines. Its records, in its task's directory:
-//   combined.log  the task's own lines, stamped: its start, its sizes, its exit;
-//   screen.cast   everything its program wrote, with times and sizes (asciicast v2: replayable),
-//                 the session's secrets masked;
-//   screen.txt    the last screen as text, written anew after each change — one write at a time,
-//                 the latest screen the next (no timer: the rate is the disk's).
-// What the model reads of it (task_output, the end's event) is its screen as text (screenBlock): the
-// rows numbered in a gutter, the cursor, the alternate screen, the size; with its styles, as a
-// picture (the product's rasterizer), as a file to keep. Its screen is looked at after each write of
-// screen.txt: the waits on it and its watched rows.
+// is a screen (terminal/src/stream.ts), not lines. What its program wrote, the session's secrets
+// masked, and its sizes are kept in the session's store of output as they came (store/
+// command-output.ts, its terminal's changes: its size at the start first), replayable into its
+// screen. What the model reads of it (output_get, the end's event) is its screen (screenView): its
+// size, the cursor, the alternate screen, its rows numbered in a gutter; with its styles, as a
+// picture (the product's rasterizer, screenPicture). Its screen is looked at once a turn of the loop
+// after it changed (the latest screen, no timer): the waits on it and its watched rows.
 
 import { getShellConfig, SHELL_COMMAND_ENV_VAR } from "@earendil-works/pi-coding-agent";
-import { createWriteStream, mkdirSync, readdirSync, readFileSync, type WriteStream } from "node:fs";
-import { writeAtomic } from "#store/atomic.ts";
-import { join } from "node:path";
 import { systemClock, type Clock } from "#protocol/clock.ts";
+import type { OutputView } from "#protocol/output-view.ts";
 import type { TtyChange, TtySnapshot } from "#protocol/tty.ts";
+import type { TerminalEvent } from "#store/command-output.ts";
 import { Screen, styleSpans, type StyleSpan } from "#terminal/screen.ts";
 import { SETTLED_MS, ScreenStream } from "#terminal/stream.ts";
 import { spawnPty, type PtyProcess } from "#terminal/pty.ts";
 import { DARK_TERMINAL, screenSvg } from "#terminal/svg.ts";
-import { stampOf } from "../tools/run.ts";
+import type { OutputRecord } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
 
 /** A terminal's size when the task names none. */
 export const TTY_DEFAULT = { cols: 120, rows: 40 };
 
-/** History lines a task's screen keeps (its cast keeps everything). */
+/** History lines a task's screen keeps (the store keeps everything its program wrote). */
 const TTY_SCROLLBACK = 1000;
-
-export type TtyLogs = { dir: string; combined: string; screen: string; cast: string };
-
-export function ttyLogs(dir: string): TtyLogs {
-  return { dir, combined: join(dir, "combined.log"), screen: join(dir, "screen.txt"), cast: join(dir, "screen.cast") };
-}
 
 /** A program's end: its code and the signal that ended it, if one did. */
 export type TtyExit = { code: number; signal: string | undefined };
-
-/** How the end reads: `exited 0`, `killed by SIGTERM`. */
-export function exitText(exit: TtyExit): string {
-  return exit.signal !== undefined ? `killed by ${exit.signal}` : `exited ${exit.code}`;
-}
 
 function styleText(span: StyleSpan): string {
   const attributes = [span.bold ? "bold" : "", span.dim ? "dim" : "", span.italic ? "italic" : "", span.underline ? "underline" : "", span.strikethrough ? "strikethrough" : "", span.inverse ? "inverse" : ""].filter((part) => part !== "");
   return [`${span.from}-${span.to}`, ...attributes, ...(span.fg !== undefined ? [`fg ${span.fg}`] : []), ...(span.bg !== undefined ? [`bg ${span.bg}`] : [])].join(" ");
 }
 
-/**
- * A screen as the model reads it: its size, the cursor (column, row from 1, as a click names a
- * cell), the alternate screen, its end; then its rows in a gutter of their numbers, trailing spaces
- * cut (`trim`: the empty rows at its end too); with `styles`, each row's spans of style after them.
- */
-export function screenBlock(screen: Screen, options: { styles: boolean; exit?: TtyExit; trim?: boolean }): string {
-  // spaces the program wrote at a row's end are cut too: the model reads what the screen shows
+/** A screen's rows as text: trailing spaces cut (the model reads what the screen shows); `trim`, the empty rows at its end too. */
+function screenRows(screen: Screen, trim: boolean): string[] {
   const rows = screen.text().map((row) => row.trimEnd());
-  const last = options.trim === true ? rows.findLastIndex((row) => row !== "") + 1 : rows.length;
-  const width = String(rows.length).length;
+  return trim ? rows.slice(0, rows.findLastIndex((row) => row !== "") + 1) : rows;
+}
+
+/**
+ * A screen as the model reads it: its size, the cursor (column, row from 1, as a click names a cell),
+ * whether the alternate screen is shown; its rows in a gutter of their numbers (`trim`: the empty
+ * rows at its end cut); with `styles`, each row's spans of style.
+ */
+export function screenView(screen: Screen, options: { styles: boolean; trim?: boolean }): Pick<OutputView, "screen" | "text" | "styles"> {
+  const rows = screenRows(screen, options.trim === true);
+  const width = String(screen.rows).length;
   const number = (row: number): string => String(row + 1).padStart(width, " ");
-  const cursor = screen.cursor;
-  const facts = [`screen: ${screen.cols}x${screen.rows}`, `cursor ${cursor.x + 1},${cursor.y + 1}`, ...(screen.alternate ? ["alternate screen"] : []), ...(options.exit !== undefined ? [exitText(options.exit)] : [])];
-  const shown = rows.slice(0, last).map((row, index) => `${number(index)}│${row}`);
   const styles = options.styles
     ? styleSpans(screen.cells())
         .map((spans, index) => (spans.length > 0 ? `${number(index)}│ ${spans.map(styleText).join(" · ")}` : undefined))
         .filter((line): line is string => line !== undefined)
     : [];
-  return [facts.join(" · "), "", ...shown, ...(options.styles ? ["", "styles:", ...(styles.length > 0 ? styles : ["(none: every cell in the terminal's own colours)"])] : [])].join("\n");
+  return {
+    screen: { columns: screen.cols, rows: screen.rows, cursor_column: screen.cursor.x + 1, cursor_row: screen.cursor.y + 1, alternate_screen_shown: screen.alternate },
+    text: rows.map((row, index) => `${number(index)}│${row}`).join("\n"),
+    ...(options.styles ? { styles: styles.length > 0 ? styles.join("\n") : "(none: every cell in the terminal's own colours)" } : {}),
+  };
 }
 
-/** A screen replayed from a task's recording (a task run before this process: its last screen whole, with its styles). */
-export async function replayCast(path: string): Promise<ScreenStream> {
-  const [header, ...events] = readFileSync(path, "utf8").split("\n").filter((line) => line !== "");
-  const size = JSON.parse(header ?? "{}") as { width?: number; height?: number };
-  const stream = new ScreenStream({ cols: size.width ?? TTY_DEFAULT.cols, rows: size.height ?? TTY_DEFAULT.rows, scrollback: TTY_SCROLLBACK });
-  for (const line of events) {
-    const [, code, data] = JSON.parse(line) as [number, string, string];
-    if (code === "o") {
-      stream.output(data);
-    } else if (code === "r") {
-      const [cols, rows] = data.split("x").map(Number);
-      stream.resize(cols ?? stream.screen.cols, rows ?? stream.screen.rows);
-    } else {
-      // an event of another kind: not of the screen
+/** A screen as plain text, as a file keeps it: its rows, the empty ones at its end cut; with `styles`, each row's spans after them. */
+export function screenPlain(screen: Screen, styles: boolean): string {
+  const rows = screenRows(screen, true);
+  const spans = styles
+    ? styleSpans(screen.cells())
+        .map((row, index) => (row.length > 0 ? `${index + 1}: ${row.map(styleText).join(" · ")}` : undefined))
+        .filter((line): line is string => line !== undefined)
+    : [];
+  return [...rows, ...(styles ? ["", ...spans] : [])].join("\n");
+}
+
+/** A screen drawn into a PNG (the product's rasterizer, loaded at the first picture: the agent's, never a window's). */
+export async function screenPicture(screen: Screen): Promise<Buffer> {
+  const { initRaster, png } = await import("../raster.ts");
+  await initRaster();
+  return Buffer.from(png(screenSvg(screen.cells(), { colors: DARK_TERMINAL }), { scale: 1, fonts: "terminal" }));
+}
+
+/** A screen replayed from a task's changes in the store (a task this process does not run: its last screen whole, with its styles). */
+export async function replayTerminal(events: readonly TerminalEvent[]): Promise<ScreenStream> {
+  const start = events.find((event) => event.kind === "resize");
+  const [cols, rows] = (start?.data ?? "").split("x").map(Number);
+  const stream = new ScreenStream({ cols: cols ?? TTY_DEFAULT.cols, rows: rows ?? TTY_DEFAULT.rows, scrollback: TTY_SCROLLBACK });
+  for (const event of events) {
+    switch (event.kind) {
+      case "output":
+        stream.output(event.data);
+        break;
+      case "resize": {
+        const [width, height] = event.data.split("x").map(Number);
+        stream.resize(width ?? stream.screen.cols, height ?? stream.screen.rows);
+        break;
+      }
+      default:
+        throw new Error(`unknown terminal change: ${String(event.kind satisfies never)}`);
     }
   }
   await stream.screen.written();
   return stream;
-}
-
-/**
- * screen.txt written whole through the store (writeAtomic), after what is waiting in the event loop
- * has run: the changes that came meanwhile are in the next screen written (latest wins). A file that
- * could not be written leaves the last one: the screen is looked at all the same.
- */
-function screenWritten(path: string, text: string): Promise<void> {
-  return new Promise((resolve) => {
-    setImmediate(() => {
-      try {
-        writeAtomic(path, text);
-      } catch {
-        // the last screen written stays
-      }
-      resolve();
-    });
-  });
-}
-
-/** The next free number of a picture or a snapshot in a task's directory (shot-1, shot-2…). */
-function nextShot(dir: string): number {
-  const taken = readdirSync(dir).map((name) => /^shot-(\d+)\./.exec(name)?.[1]).filter((n): n is string => n !== undefined).map(Number);
-  return Math.max(0, ...taken) + 1;
-}
-
-/**
- * The screen kept as the model asked: drawn into a PNG (`image`), as text to a file (`snapshot`,
- * with its styles when asked); their paths. The rasterizer loads at the first picture (the agent's,
- * never a window's).
- */
-export async function keepScreen(screen: Screen, dir: string, options: { image: boolean; snapshot: boolean; styles: boolean; exit?: TtyExit }): Promise<{ image?: string; snapshot?: string }> {
-  const shot = nextShot(dir);
-  const kept: { image?: string; snapshot?: string } = {};
-  if (options.image) {
-    const { initRaster, png } = await import("../raster.ts");
-    await initRaster();
-    kept.image = join(dir, `shot-${shot}.png`);
-    writeAtomic(kept.image, Buffer.from(png(screenSvg(screen.cells(), { colors: DARK_TERMINAL }), { scale: 1, fonts: "terminal" })));
-  } else {
-    // no picture asked for
-  }
-  if (options.snapshot) {
-    kept.snapshot = join(dir, `shot-${shot}.txt`);
-    writeAtomic(kept.snapshot, `${screenBlock(screen, { styles: options.styles, ...(options.exit !== undefined ? { exit: options.exit } : {}) })}\n`);
-  } else {
-    // no snapshot asked for
-  }
-  return kept;
 }
 
 export type TtyOptions = {
@@ -145,8 +107,8 @@ export type TtyOptions = {
   cwd: string;
   shell: ShellLaunch;
   env: Record<string, string | undefined>;
-  /** The task's directory (store/session-workspace.ts `commandLogDir`). */
-  logDir: string;
+  /** Its record in the session's store of output: its terminal's changes go there. */
+  record: OutputRecord;
   cols: number;
   rows: number;
   /** What the program wrote as it is kept and shown: the session's secrets masked (tools/secrets.ts `maskText`). */
@@ -162,24 +124,20 @@ export type TtyOptions = {
 };
 
 export class TtyRun {
-  readonly logs: TtyLogs;
+  readonly record: OutputRecord;
   readonly stream: ScreenStream;
   readonly pty: PtyProcess;
   readonly startedAt: number;
   private readonly clock: Clock;
-  private readonly combined: WriteStream;
-  private readonly cast: WriteStream;
   private outputBytes = 0;
-  private logLines = 0;
   /** When its program last wrote, and when it was last written to. */
   private lastOutputAt: number;
   private lastInputAt = 0;
-  /** screen.txt: a write in flight, and a change after its screen (written next). */
-  private writing: Promise<void> | undefined;
-  private dirty = false;
-  /** Told after each write of screen.txt (the screen looked at), and at the end. */
+  /** A look at the screen is due at the loop's next turn. */
+  private looking = false;
+  /** Told after each look at the screen, and at the end. */
   private readonly drawnListeners = new Set<() => void>();
-  /** Its end, once its program exited and its screen and logs are whole. */
+  /** Its end, once its program exited and its screen and its changes are whole. */
   exit: TtyExit | undefined;
   private closed: Promise<void> | undefined;
   /** Whether the handling of its output broke (`TtyOptions.fault`). */
@@ -187,19 +145,13 @@ export class TtyRun {
 
   constructor(options: TtyOptions) {
     this.clock = options.clock ?? systemClock;
-    this.logs = ttyLogs(options.logDir);
-    mkdirSync(options.logDir, { recursive: true });
+    this.record = options.record;
     this.startedAt = this.clock.now();
     this.lastOutputAt = this.startedAt;
-    this.combined = createWriteStream(this.logs.combined, { flags: "a" });
-    this.cast = createWriteStream(this.logs.cast, { flags: "a" });
-    this.combined.on("error", () => undefined);
-    this.cast.on("error", () => undefined);
     const cols = Math.max(2, Math.floor(options.cols));
     const rows = Math.max(1, Math.floor(options.rows));
     this.stream = new ScreenStream({ cols, rows, scrollback: TTY_SCROLLBACK });
-    this.cast.write(`${JSON.stringify({ version: 2, width: cols, height: rows, timestamp: Math.floor(this.startedAt / 1000), env: { TERM: "xterm-256color", SHELL: options.shell.shellPath ?? "" } })}\n`);
-    this.logLine(`[tty] started ${cols}x${rows}: ${options.command}`);
+    this.record.writer.terminalEvent(this.record.key, { at: this.startedAt, kind: "resize", data: `${cols}x${rows}` });
     const failed = (error: unknown): void => {
       if (this.broken) {
         // told already
@@ -212,7 +164,7 @@ export class TtyRun {
       try {
         this.recorded(change);
         options.tell(change);
-        this.drawScreen();
+        this.lookLater();
       } catch (error) {
         failed(error);
       }
@@ -276,9 +228,9 @@ export class TtyRun {
     return this.lastOutputAt;
   }
 
-  /** What it wrote (bytes) and the task's own lines so far. */
+  /** What its program wrote (bytes) so far: a terminal has no lines. */
   sizes(): { bytes: number; lines: number } {
-    return { bytes: this.outputBytes, lines: this.logLines };
+    return { bytes: this.outputBytes, lines: 0 };
   }
 
   /** Input, as a terminal sends it. */
@@ -287,7 +239,7 @@ export class TtyRun {
     this.pty.write(data);
   }
 
-  /** A new size: the program is told, the screen, its recording and its log take it. */
+  /** A new size: the program is told, the screen and its record take it. */
   resize(cols: number, rows: number): void {
     this.lastInputAt = this.clock.now();
     this.pty.resize(cols, rows);
@@ -299,7 +251,7 @@ export class TtyRun {
     return { ...snapshot, ...(this.exit !== undefined ? { exited: this.exit.code } : {}) };
   }
 
-  /** Told after each write of screen.txt and at the end; returns its removal. */
+  /** Told after each look at the screen and at the end; returns its removal. */
   onDrawn(listener: () => void): () => void {
     this.drawnListeners.add(listener);
     return () => {
@@ -308,8 +260,8 @@ export class TtyRun {
   }
 
   /**
-   * Resolves once the screen shows a match of `pattern` (looked at after each write of screen.txt),
-   * or the program exited (`matched: false`), or `signal` aborts.
+   * Resolves once the screen shows a match of `pattern` (looked at after each change), or the program
+   * exited (`matched: false`), or `signal` aborts.
    */
   until(pattern: RegExp, signal?: AbortSignal): Promise<{ matched: boolean }> {
     return this.waitFor(() => (pattern.test(this.screen.text().join("\n")) ? { matched: true } : this.exit !== undefined ? { matched: false } : undefined), signal);
@@ -368,7 +320,7 @@ export class TtyRun {
           done();
           resolve(found);
         } else {
-          // not yet: the next drawing
+          // not yet: the next look
         }
       };
       const off = this.onDrawn(look);
@@ -381,7 +333,7 @@ export class TtyRun {
     });
   }
 
-  /** Its program's exit: told once its screen holds what came before, screen.txt has its last screen and its logs are closed. */
+  /** Its program's exit: told once its screen holds what came before and its changes are committed to the store. */
   onExit(listener: (exit: TtyExit) => void): void {
     this.pty.onExit((code, signal) => {
       this.stream.exit(code, signal);
@@ -393,10 +345,7 @@ export class TtyRun {
     this.closed ??= (async () => {
       await this.stream.snapshot(); // every change before the exit told
       this.exit = exit;
-      this.logLine(`[tty] ${exitText(exit)}`);
-      await this.writing;
-      await screenWritten(this.logs.screen, `${screenBlock(this.screen, { styles: false, exit })}\n`);
-      await Promise.all([this.combined, this.cast].map((file) => new Promise<void>((resolve) => (file.closed ? resolve() : file.end(() => resolve())))));
+      this.record.writer.flush();
       for (const listener of [...this.drawnListeners]) {
         listener();
       }
@@ -404,48 +353,36 @@ export class TtyRun {
     return this.closed;
   }
 
-  /** A change in the recording and, a size, the log. */
+  /** A change in the store: its program's output, or its new size. */
   private recorded(change: TtyChange): void {
-    const at = ((this.clock.now() - this.startedAt) / 1000).toFixed(6);
+    const at = this.clock.now();
     switch (change.kind) {
       case "output":
-        this.cast.write(`${JSON.stringify([Number(at), "o", change.data])}\n`);
+        this.record.writer.terminalEvent(this.record.key, { at, kind: "output", data: change.data });
         break;
       case "resize":
-        this.cast.write(`${JSON.stringify([Number(at), "r", `${change.cols}x${change.rows}`])}\n`);
-        this.logLine(`[tty] resized to ${change.cols}x${change.rows}`);
+        this.record.writer.terminalEvent(this.record.key, { at, kind: "resize", data: `${change.cols}x${change.rows}` });
         break;
       case "exit":
-        // told by the log's own line at the end (close)
+        // its end is its task's (the exit's code and signal in its facts)
         break;
       default:
         throw new Error(`unknown terminal change: ${JSON.stringify(change satisfies never)}`);
     }
   }
 
-  private logLine(text: string): void {
-    this.logLines += 1;
-    this.combined.write(`${stampOf(this.clock.now() - this.startedAt)} ${text}\n`);
-  }
-
-  /** screen.txt written anew: one write at a time, the latest screen next; the screen looked at after each. */
-  private drawScreen(): void {
-    if (this.writing !== undefined || this.exit !== undefined) {
-      this.dirty = true;
+  /** The screen looked at once, at the loop's next turn after a change: the latest screen, whatever came meanwhile. */
+  private lookLater(): void {
+    if (this.looking || this.exit !== undefined) {
+      return; // a look is due already, or the end tells its last
     } else {
-      this.dirty = false;
-      const text = `${screenBlock(this.screen, { styles: false })}\n`;
-      this.writing = screenWritten(this.logs.screen, text).then(() => {
-          this.writing = undefined;
-          for (const listener of [...this.drawnListeners]) {
-            listener();
-          }
-          if (this.dirty && this.exit === undefined) {
-            this.drawScreen();
-          } else {
-            // the screen as it is is written
-          }
-        });
+      this.looking = true;
+      setImmediate(() => {
+        this.looking = false;
+        for (const listener of [...this.drawnListeners]) {
+          listener();
+        }
+      });
     }
   }
 

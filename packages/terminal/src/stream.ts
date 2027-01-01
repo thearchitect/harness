@@ -11,7 +11,7 @@ import serialize from "@xterm/addon-serialize";
 import type { TtyChange, TtySnapshot } from "#protocol/tty.ts";
 import { Screen } from "./screen.ts";
 
-/** After the last input, the time the program writes nothing in that says it has drawn its answer (task_output `settled`). */
+/** After the last input, the time the program writes nothing in that says it has drawn its answer (output_get `wait_until_settled`). */
 export const SETTLED_MS = 300;
 
 type Change = TtyChange extends infer C ? (C extends unknown ? Omit<C, "seq"> : never) : never;

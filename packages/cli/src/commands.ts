@@ -104,6 +104,11 @@ export const COMMANDS: readonly Command[] = [
     help: "the logs of the hub, its agents and this client",
   },
   {
+    path: ["output"],
+    usage: "<b57|t12|<session>/t12> [--lines a:b] [--channel stdout|stderr|file|shown] [--screen] [--styles]",
+    help: "a command's output as plain text, whole (a bash call's, a task's; in a command, of its own session)",
+  },
+  {
     path: ["keys"],
     usage: "[--list|--check [--wait s] [--skip k,...] [--out f]] [--json]",
     help: "what harness receives from this terminal, key by key; --list: the keys it expects; --check: each asked for in turn",

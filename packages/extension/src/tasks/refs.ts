@@ -1,5 +1,5 @@
 // References of the model's tools, one grammar for every tool: a task or an event of this session
-// (`t3`, `e12`), of one of its subagents (`t3/t1`: task `t1` of the subagent of task `t3`), or of
+// (`t3`, `e12`) — or a command's output, a task's or a bash call's (`b57`) —, of one of its subagents (`t3/t1`: task `t1` of the subagent of task `t3`), or of
 // any session of the hub (`<session>/t1`); a session by its id, a unique prefix of it (at least
 // MIN_PREFIX characters), or the task of one of this session's subagents (`t3`: its session).
 
@@ -13,15 +13,23 @@ export type ItemRef = { kind: "own"; id: string } | { kind: "subagent"; via: str
 
 const TASK_ID = /^t\d+$/;
 const EVENT_ID = /^e\d+$/;
+const OUTPUT_ID = /^[tb]\d+$/;
 
-/** A task's (`t`) or an event's (`e`) reference read; a message saying what it takes when it is none. */
-export function parseItemRef(ref: string, item: "task" | "event"): ItemRef {
-  const own = item === "task" ? TASK_ID : EVENT_ID;
+/** What each kind of item's reference takes: its own ids, and the forms its message names. */
+const ITEMS = {
+  task: { own: TASK_ID, forms: "a task (t3, t3/t1, <session>/t1)" },
+  event: { own: EVENT_ID, forms: "an event (e12, t3/e2, <session>/e2)" },
+  output: { own: OUTPUT_ID, forms: "a command's output (b57, t3, t3/t1, <session>/t1, <session>/b57)" },
+} as const;
+
+/** A task's (`t`), an event's (`e`) or a command's output's (`t`, `b`) reference read; a message saying what it takes when it is none. */
+export function parseItemRef(ref: string, item: keyof typeof ITEMS): ItemRef {
+  const own = ITEMS[item].own;
   const slash = ref.lastIndexOf("/");
   const head = slash >= 0 ? ref.slice(0, slash) : "";
   const id = slash >= 0 ? ref.slice(slash + 1) : ref;
   if (!own.test(id)) {
-    throw new Error(`${ref}: not a reference of ${item === "task" ? "a task" : "an event"} (${item === "task" ? "t3, t3/t1, <session>/t1" : "e12, t3/e2, <session>/e2"})`);
+    throw new Error(`${ref}: not a reference of ${ITEMS[item].forms}`);
   } else if (slash < 0) {
     return { kind: "own", id };
   } else if (TASK_ID.test(head)) {

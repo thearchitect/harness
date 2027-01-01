@@ -67,6 +67,7 @@ import { UpdateWatch } from "#hub/update-check.ts";
 import { systemClock } from "#protocol/clock.ts";
 import { readRemotes, type Remote } from "./remotes.ts";
 import { logsCommand } from "./logs.ts";
+import { outputCommand } from "./output.ts";
 import { LOCAL_HUB, startWindow, type HarnessWindow, type WindowStart } from "./window.ts";
 import { viewStoreOf } from "#client/settings/stores.ts";
 import { tuiClientStore } from "#tui/client-store.ts";
@@ -532,6 +533,10 @@ async function main(): Promise<void> {
     case "logs":
       await openHome(harnessHome());
       await logsCommand(harnessHome(), rest);
+      break;
+    case "output":
+      // read-only: the stores of output are their agents' to write, the home's to open
+      await outputCommand(harnessHome(), rest);
       break;
     case "claude-bridge":
       await claudeBridge(rest[0]);

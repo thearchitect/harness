@@ -62,6 +62,15 @@ is SQLite's `user_version`; a database of another schema, or one that does not o
 removed and built again from the journals, and the hub's log says so (`journal_index_rebuilt`). The
 hub makes it when it is missing; no layout step moves it.
 
+The output of a session's commands, `~/.harness/log/commands/<session id>.db`
+(`packages/store/src/command-output.ts`), is neither a document nor derived: it is a log. Its
+schema's version is `user_version`; only the session's agent writes it (WAL, a transaction at a turn
+of its loop), any other reader opens it read-only. A database that does not open is set aside
+(`<name>.corrupt-<time>`, `command_output_reset` in the agent's log) and made anew, never restored:
+a log has no last good copy; one of a newer schema is another version's, left as it is, nothing
+written to it and its reads refused. Its lines go after `commands.logRetentionDays`, the database
+with its session ([data.md](../operations/data.md#logs)).
+
 Every client keeps whole copies of its hubs' sessions in a database of its own, the client's store
 (`packages/client/src/store/`): each journal's entries by number as its hub delivers them
 (`journal_read`, `journal_appended`; a hub's list reconciles it on every connection), and what is

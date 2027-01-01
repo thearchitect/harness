@@ -7,29 +7,31 @@
 //   log/hub-service.log           launchd's file of the macOS service (its plist): what it holds
 //                                 moved into log/hub-service/<day>.log, days older than that removed
 //   update/<phase>.log            an update's phases, older than that
-//   <session workspace>/{bash,tasks}/<time>-<call>/
-//                                 a command's or task's logs, in sessions whose agent does not run
-//                                 now, once their newest file is older than `commands.logRetentionDays`
+//   log/commands/<session>.db     a session's output of its commands (store/command-output.ts; its
+//                                 -wal and -shm with it), of a session whose agent does not run now:
+//                                 once not written for `commands.logRetentionDays`, or once its
+//                                 session is no more (not among the index's sessions, when they
+//                                 were listed); a database set aside (`.corrupt-<time>`) once older
+//                                 than that. Its lines within the period are its agent's to remove.
 //
-// Nothing else of a session's workspace is touched (plans, notes, task files, worktrees), and a
-// workspace is never removed whole. Each kind that removed anything is told once (logs_removed).
+// Nothing of a session's workspace is touched. Each kind that removed anything is told once
+// (logs_removed).
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, truncateSync } from "node:fs";
-import { lstat, readdir, rm, stat } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { layoutOf, type Layout } from "#protocol/layout.ts";
 import { LOG_SOURCES, logDay } from "#protocol/log.ts";
-import { COMMAND_LOG_KINDS, isCommandLogDir, sessionWorkspaceRoot } from "#store/session-workspace.ts";
 import { sweepLogDays, type Removed } from "./log-files.ts";
 
 const DAY_MS = 24 * 3600 * 1000;
 
-export type RetentionKind = "jsonl" | "agent-stderr" | "rotated" | "update-logs" | "command-logs";
+export type RetentionKind = "jsonl" | "agent-stderr" | "rotated" | "update-logs" | "command-output";
 
 export type LogRetentionEvent = { event: "logs_removed"; kind: RetentionKind; count: number; bytes: number };
 
-/** A session as the hub's index knows it: enough to name its workspace (its header's cwd and time). */
-export type RetentionSession = { id: string; cwd: string; created: number };
+/** A session as the hub's index knows it. */
+export type RetentionSession = { id: string };
 
 export type LogRetentionOptions = {
   /** The harness home. */
@@ -53,8 +55,8 @@ export class LogRetention {
     this.layout = layoutOf(options.home);
   }
 
-  /** One pass over every log the hub owns; `sessions`, the sessions of its index. */
-  async pass(sessions: readonly RetentionSession[]): Promise<void> {
+  /** One pass over every log the hub owns; `sessions`, the sessions of its index (`listed`: false when they could not be listed: none is taken for gone). */
+  async pass(sessions: readonly RetentionSession[], listed = true): Promise<void> {
     const now = this.options.now();
     const logDays = this.options.days.logs();
     this.moveServiceLog();
@@ -62,7 +64,7 @@ export class LogRetention {
     this.told("agent-stderr", await this.agentsStderr(now - logDays * DAY_MS));
     this.told("rotated", [...sweepLogDays([this.layout.browserHostLog], "stderr", logDays, now), ...sweepLogDays([this.layout.hubServiceDays], "log", logDays, now)]);
     this.told("update-logs", await this.updateLogs(now - logDays * DAY_MS));
-    this.told("command-logs", await this.commandLogs(sessions, now - this.options.days.commands() * DAY_MS));
+    this.told("command-output", await this.commandOutput(listed ? new Set(sessions.map((session) => session.id)) : undefined, now - this.options.days.commands() * DAY_MS));
   }
 
   private told(kind: RetentionKind, removed: readonly Removed[]): void {
@@ -120,35 +122,35 @@ export class LogRetention {
   }
 
   /**
-   * The commands' and tasks' logs of the sessions whose agent does not run now (a background task
-   * silent for a month keeps its log), each directory whose newest file was written before `before`.
+   * The sessions' stores of output (log/commands/) of the sessions whose agent does not run now (a
+   * background task silent for a month keeps its output): a database with its -wal and -shm, once
+   * none of them was written since `before`, or once its session is no more (`sessions`: those the
+   * index listed; undefined, not listed: none is taken for gone); one set aside, once older.
    */
-  private async commandLogs(sessions: readonly RetentionSession[], before: number): Promise<Removed[]> {
+  private async commandOutput(sessions: ReadonlySet<string> | undefined, before: number): Promise<Removed[]> {
+    const dir = this.layout.commandOutput;
+    const files = (await entriesOf(dir)).filter((entry) => entry.isFile()).map((entry) => entry.name);
     const removed: Removed[] = [];
-    for (const session of sessions) {
-      if (this.options.runningSession(session.id)) {
-        // its agent runs: its tasks may still write, or be read
-      } else if (session.cwd === "" || !Number.isFinite(session.created)) {
-        // a journal without a whole header names no workspace
+    for (const name of files.filter((file) => file.endsWith(".db"))) {
+      const session = name.slice(0, -".db".length);
+      const parts = [name, `${name}-wal`, `${name}-shm`].filter((part) => files.includes(part));
+      if (this.options.runningSession(session)) {
+        // its agent runs: it writes, or may be read
       } else {
-        const workspace = await sessionWorkspaceRoot(session.cwd, { id: session.id, timestamp: new Date(session.created).toISOString() });
-        for (const kind of COMMAND_LOG_KINDS) {
-          for (const entry of await entriesOf(join(workspace, kind))) {
-            if (entry.isDirectory() && isCommandLogDir(entry.name)) {
-              const dir = join(workspace, kind, entry.name);
-              const tree = await treeOf(dir);
-              if (tree.newest < before) {
-                await rm(dir, { recursive: true, force: true });
-                removed.push({ path: dir, bytes: tree.bytes });
-              } else {
-                // written lately
-              }
-            } else {
-              // a task file, a plan, a folder of another's: never a log of this pass
-            }
+        const stats = await Promise.all(parts.map(async (part) => ({ part, stats: await stat(join(dir, part)) })));
+        const newest = Math.max(...stats.filter(({ part }) => !part.endsWith("-shm")).map(({ stats: each }) => each.mtimeMs));
+        if (newest < before || (sessions !== undefined && !sessions.has(session))) {
+          for (const { part, stats: each } of stats) {
+            await rm(join(dir, part), { force: true });
+            removed.push({ path: join(dir, part), bytes: each.size });
           }
+        } else {
+          // written lately, of a session that is there
         }
       }
+    }
+    for (const name of files.filter((file) => /\.db\.corrupt-\d+(-wal|-shm)?$/.test(file))) {
+      removed.push(...(await removedIfOld(join(dir, name), before)));
     }
     return removed;
   }
@@ -179,20 +181,3 @@ async function removedIfOld(path: string, before: number): Promise<Removed[]> {
   }
 }
 
-/** The newest write in a directory (its own time when it holds no file) and the bytes of its files; links not followed. */
-async function treeOf(dir: string): Promise<{ newest: number; bytes: number }> {
-  let newest = (await lstat(dir)).mtimeMs;
-  let bytes = 0;
-  let files = 0;
-  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
-    if (entry.isDirectory()) {
-      // its files count, not its own time
-    } else {
-      const stats = await lstat(join(entry.parentPath, entry.name));
-      newest = files === 0 ? stats.mtimeMs : Math.max(newest, stats.mtimeMs);
-      bytes += stats.size;
-      files += 1;
-    }
-  }
-  return { newest, bytes };
-}

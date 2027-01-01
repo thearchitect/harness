@@ -1,35 +1,37 @@
 // Command tasks: shell commands the model (or the operator, by stopping or writing to them)
 // controls. Each runs as bash's commands do (tools/run.ts: the session's shell with pipefail, its
 // own process group, the session's environment and secrets, recorded: tools/record.ts); its output
-// goes whole to a directory of its own, `<session workspace>/tasks/<time>-<call>/`, its stamped
-// lines past the watched patterns; the operator's view and the model read its log (log-read.ts),
-// whether this process runs it or it ran before a restart. The executor
-// lives as long as the agent process (a reload keeps it). A command's end, its watched lines and its
-// running past the time it was expected to take (1×, 2×, 4×) are events of the journal; each tells
-// the block a bash call's answer tells (tools/command-result.ts), as task_output does. A command in
-// a terminal of its own (`tty`: tty.ts) is the same task on the same paths — its timeout, its
-// stop, its end, its events — its output a screen instead of lines: what it tells is its screen as
-// text (the rows numbered), its watched patterns match the screen's rows.
+// goes whole to the session's store of output (store/command-output.ts), its lines numbered, past
+// the watched patterns; the operator's view and the model read it there, whether this process runs
+// it or it ran before a restart. Its facts' sizes are what the store has committed, shown at each
+// commit: a window told of new lines finds them there. The executor lives as long as the agent
+// process (a reload keeps it). A command's end, its watched lines and its running past the time it
+// was expected to take (1×, 2×, 4×) are events of the journal: a head line, and the output object a
+// bash call's answer gives (tools/output-view.ts), told once everything of it is committed. A
+// command in a terminal of its own (`tty`: tty.ts) is the same task on the same paths — its timeout,
+// its stop, its end, its events — its output a screen instead of lines: what it tells is its screen
+// (the rows numbered), its watched patterns match the screen's rows.
 
 import type { ChildProcess } from "node:child_process";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { errorFields, type Logger } from "#protocol/log.ts";
+import type { OutputState, OutputView } from "#protocol/output-view.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
-import { commandBlockText, commandSeconds } from "../tools/command-result.ts";
+import { taskLabel, taskResult, type CommandFacts, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
+import { DEFAULT_CHANNELS, type CommandEnd, type CommandOutputWriter, type CommandRow } from "#store/command-output.ts";
+import { commandSeconds, countsView, formatLine, stampOf } from "../tools/output-view.ts";
 import type { Prepared } from "../tools/record.ts";
-import { acksOf, channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, letGo, RECENT_MS, spawnShell, STOP_GRACE_MS, type Channel, type OpenLog, type Spawner } from "../tools/run.ts";
+import { acksOf, channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, letGo, RECENT_MS, spawnShell, STOP_GRACE_MS, type Channel, type OutputCounts, type OutputLine, type Spawner } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
-import { COMMAND_LOG_RETENTION_DAYS } from "#protocol/settings-catalog.ts";
-import { logRemoved, readLogPage } from "./log-read.ts";
+import type { OutputStores } from "./output-stores.ts";
 import type { TaskBook } from "./tasks.ts";
 import type { TtyChange } from "#protocol/tty.ts";
 import type { TtySnapshot } from "#protocol/tty.ts";
-import { replayCast, screenBlock, TtyRun, type TtyExit } from "./tty.ts";
+import { replayTerminal, screenView, TtyRun, type TtyExit } from "./tty.ts";
 
-export type { OpenLog, Spawner } from "../tools/run.ts";
+export type { Spawner } from "../tools/run.ts";
 
 /** How often a command whose shell exited is looked at again: its group still running, or empty. */
 const GROUP_LOOK_MS = 1000;
@@ -53,6 +55,59 @@ function groupAlive(child: ChildProcess): boolean {
   }
 }
 
+/** A command's facts of size, from what the store has committed: its output (stdout, stderr, files) and each stream's. */
+function sizeFacts(counts: OutputCounts): Pick<CommandFacts, "outputBytes" | "outputLines" | "stdoutBytes" | "stdoutLines" | "stderrBytes" | "stderrLines"> {
+  const { lines, bytes } = counts;
+  return {
+    outputBytes: bytes.stdout + bytes.stderr + bytes.file,
+    outputLines: lines.stdout + lines.stderr + lines.file,
+    stdoutBytes: bytes.stdout,
+    stdoutLines: lines.stdout,
+    stderrBytes: bytes.stderr,
+    stderrLines: lines.stderr,
+  };
+}
+
+/** A task's state as its output reads it: a stop by its timeout is `timed-out`. */
+export function outputState(task: CommandTask): OutputState {
+  switch (task.state) {
+    case "running":
+    case "waiting":
+      return "running";
+    case "done":
+      return "done";
+    case "failed":
+      return "failed";
+    case "stopped":
+      return task.stoppedBy === "timeout" ? "timed-out" : "stopped";
+    default:
+      throw new Error(`unknown task state: ${String(task.state satisfies never)}`);
+  }
+}
+
+/** A task's end as its output tells it: its state, its exit, the command that failed, its signal, its time. */
+export function endFields(task: CommandTask): Pick<OutputView, "state" | "exit_code" | "failed_command" | "signal" | "wall_time_seconds"> {
+  return {
+    state: outputState(task),
+    ...(task.facts.exitCode !== undefined ? { exit_code: task.facts.exitCode } : {}),
+    ...(task.state === "failed" && task.facts.signal === undefined && task.facts.failedCommand !== undefined ? { failed_command: task.facts.failedCommand } : {}),
+    ...(task.facts.signal !== undefined ? { signal: task.facts.signal } : {}),
+    wall_time_seconds: Math.round(((task.endedAt ?? Date.now()) - task.startedAt) / 100) / 10,
+  };
+}
+
+/** A task's end as the store keeps it. */
+function storedEnd(task: CommandTask): CommandEnd {
+  const fields = endFields(task);
+  return {
+    state: fields.state,
+    ...(fields.exit_code !== undefined ? { exitCode: fields.exit_code } : {}),
+    ...(fields.failed_command !== undefined ? { failedCommand: fields.failed_command } : {}),
+    ...(fields.signal !== undefined ? { signal: fields.signal } : {}),
+    ...(task.endedAt !== undefined ? { endedAt: task.endedAt } : {}),
+  };
+}
+
 /** How a command's output is taken: its pipes, line by line; or its terminal, a screen. */
 type Io = { kind: "lines"; process: ChildProcess; output: CommandOutput } | { kind: "tty"; run: TtyRun };
 
@@ -61,8 +116,10 @@ type Lines = Extract<Io, { kind: "lines" }>;
 type Proc = {
   task: CommandTask;
   io: Io;
+  /** Its key in the session's store of output. */
+  key: number;
   watchers: RegExp[];
-  /** Told at each piece of output and at the end (the session's end waits for it). */
+  /** Told at each commit of its output and at the end (the session's end waits for it). */
   listeners: Set<() => void>;
   killTimer?: unknown;
   /** Its own timeout: it is stopped when that is over. */
@@ -87,8 +144,8 @@ export type StartOptions = {
   /** The mode its end is handled in: the mode of the run that starts it. */
   resultMode: RunMode;
   env: Record<string, string | undefined>;
-  /** The directory of its logs (store/session-workspace.ts `commandLogDir`). */
-  logDir: string;
+  /** The call that starts it: its record in the store names it. */
+  toolCallId: string;
   /** Patterns of lines that are events, once each. */
   watch?: RegExp[];
   /** A task with a result: stopped when this is over (its end tells so); none: a background process, until stopped. */
@@ -120,11 +177,10 @@ export type CommandsDeps = {
   journal: Journal;
   /** The agent's log: a fault of a task's output handling is recorded here (`task_output_failed`). */
   log: Logger;
+  /** The session's store of output: the tasks' lines and terminals' changes go there. */
+  outputs: OutputStores;
   spawner?: Spawner;
   clock?: Clock;
-  openLog?: OpenLog;
-  /** The days the hub keeps commands' logs (`commands.logRetentionDays`), read when a removed one is told. */
-  logRetentionDays?: () => number;
   /** A change of a task's terminal, numbered: to the windows that show it (ExtensionHost.tellTty). */
   tellTty?: (taskId: string, change: TtyChange) => void;
 };
@@ -134,21 +190,41 @@ export class Commands {
   private readonly book: TaskBook;
   private readonly journal: Journal;
   private readonly log: Logger;
+  private readonly outputs: OutputStores;
   private readonly spawner: Spawner;
   private readonly clock: Clock;
-  private readonly openLog: OpenLog | undefined;
-  private readonly logRetentionDays: () => number;
   private readonly tellTty: (taskId: string, change: TtyChange) => void;
+  /** The writer whose commits show the tasks' sizes: followed from the first task on. */
+  private followed: CommandOutputWriter | undefined;
 
   constructor(deps: CommandsDeps) {
     this.book = deps.book;
     this.journal = deps.journal;
     this.log = deps.log;
+    this.outputs = deps.outputs;
     this.spawner = deps.spawner ?? spawnShell;
     this.clock = deps.clock ?? systemClock;
-    this.logRetentionDays = deps.logRetentionDays ?? (() => COMMAND_LOG_RETENTION_DAYS);
-    this.openLog = deps.openLog;
     this.tellTty = deps.tellTty ?? (() => undefined);
+  }
+
+  /** The session's store, its commits followed: each shows the sizes of the tasks whose lines it wrote. */
+  private writer(): CommandOutputWriter {
+    const writer = this.outputs.own();
+    if (this.followed !== writer) {
+      this.followed = writer;
+      writer.onCommitted((keys) => {
+        for (const proc of this.procs.values()) {
+          if (keys.includes(proc.key) && proc.task.endedAt === undefined && proc.io.kind === "lines") {
+            this.guarded(proc, () => this.shown(proc));
+          } else {
+            // not this commit's, ended, or a terminal's (its sizes are its program's bytes)
+          }
+        }
+      });
+    } else {
+      // followed already
+    }
+    return writer;
   }
 
   start(options: StartOptions): CommandTask {
@@ -164,21 +240,21 @@ export class Commands {
   }
 
   private startLines(options: StartOptions, prepared: Prepared): CommandTask {
-    const output = new CommandOutput(options.logDir, prepared, {
-      ...(this.openLog !== undefined ? { openLog: this.openLog } : {}),
-      ...(options.mask !== undefined ? { mask: options.mask } : {}),
-      clock: this.clock,
-    });
+    const id = this.book.nextId();
+    const writer = this.writer();
+    const startedAt = this.clock.now();
+    const record = { writer, ...writer.begin({ kind: "task", task: id, toolCallId: options.toolCallId, command: options.command, startedAt, terminal: false }) };
+    const output = new CommandOutput(record, prepared, { startedAt, clock: this.clock, ...(options.mask !== undefined ? { mask: options.mask } : {}) });
     const child = this.spawner(options.command, { cwd: options.cwd, env: options.env, shell: options.shell, prepared });
     output.answerOn(acksOf(child));
     const name = options.name?.trim();
-    return this.run({
+    return this.run(id, {
       command: options.command,
       cwd: options.cwd,
       ...(name !== undefined && name !== "" ? { name } : {}),
       child,
       output,
-      startedAt: output.startedAt,
+      startedAt,
       timeoutMs: options.timeoutMs,
       expectMs: options.expectMs,
       resultMode: options.resultMode,
@@ -188,19 +264,20 @@ export class Commands {
 
   /**
    * A command a bash call started, still running, as a task from now on (the operator's
-   * /background): its output so far is in its logs (the call's), what comes next too; its end is an
-   * event like any task's. It runs without a timeout: the operator moved it to go on, and stops it
-   * when they want (as the model may).
+   * /background): its output so far is in the store (the call's, `b57`), what comes next too, its
+   * task naming it as well; its end is an event like any task's. It runs without a timeout: the
+   * operator moved it to go on, and stops it when they want (as the model may).
    */
   adopt(options: AdoptOptions): CommandTask {
-    return this.run({ ...options, name: "moved from bash", watch: [], timeoutMs: undefined, expectMs: undefined });
+    const id = this.book.nextId();
+    this.writer();
+    options.output.record.writer.moved(options.output.record.key, id);
+    return this.run(id, { ...options, name: "moved from bash", watch: [], timeoutMs: undefined, expectMs: undefined });
   }
 
-  private run(options: AdoptOptions & { name?: string; watch: RegExp[]; timeoutMs: number | undefined; expectMs: number | undefined }): CommandTask {
-    const id = this.book.nextId();
+  private run(id: string, options: AdoptOptions & { name?: string; watch: RegExp[]; timeoutMs: number | undefined; expectMs: number | undefined }): CommandTask {
     const { child, output } = options;
     const lines: Lines = { kind: "lines", process: child, output };
-    const sizes = output.sizes();
     const proc: Proc = {
       task: {
         id,
@@ -213,21 +290,13 @@ export class Commands {
         facts: {
           command: options.command,
           cwd: options.cwd,
-          log: output.logs.combined,
-          outputBytes: sizes.combined.bytes,
-          outputLines: sizes.combined.lines,
-          stdoutLog: output.logs.stdout,
-          stdoutBytes: sizes.stdout.bytes,
-          stdoutLines: sizes.stdout.lines,
-          stderrLog: output.logs.stderr,
-          stderrBytes: sizes.stderr.bytes,
-          stderrLines: sizes.stderr.lines,
-          ...(output.filters ? { viewLog: output.logs.view } : {}),
+          ...sizeFacts(output.counts()),
           ...(options.timeoutMs !== undefined ? { timeoutS: Math.round(options.timeoutMs / 1000) } : {}),
           ...(options.expectMs !== undefined ? { expectS: Math.round(options.expectMs / 1000) } : {}),
         },
       },
       io: lines,
+      key: output.record.key,
       watchers: [...options.watch],
       listeners: new Set(),
       received: 0,
@@ -239,14 +308,8 @@ export class Commands {
     for (const [channel, stream] of channelsOf(child)) {
       stream.on("data", (chunk: Buffer) => this.guarded(proc, () => this.receive(proc, lines, channel, chunk)));
     }
-    // the full log's lines, stamped: against the watched patterns
-    output.onLine((line) => {
-      if (line.channel !== "view") {
-        this.watched(proc, line.stamped, line.text);
-      } else {
-        // the model's view: its lines are in the full log already, before its filter
-      }
-    });
+    // its lines against the watched patterns (what it showed again is no line of its own)
+    output.onLine((line) => this.watched(proc, line, output.startedAt));
     child.on("error", (error) =>
       this.guarded(proc, () => {
         this.receive(proc, lines, "stderr", Buffer.from(`\n[harness] the command could not run: ${error.message}\n`));
@@ -261,12 +324,14 @@ export class Commands {
   /** A command in a terminal of its own: its screen told to the windows that show it, its end at its program's exit. */
   private startTty(options: StartOptions, size: { cols: number; rows: number }): CommandTask {
     const id = this.book.nextId();
+    const writer = this.writer();
+    const record = { writer, ...writer.begin({ kind: "task", task: id, toolCallId: options.toolCallId, command: options.command, startedAt: this.clock.now(), terminal: true }) };
     const run = new TtyRun({
       command: options.command,
       cwd: options.cwd,
       shell: options.shell,
       env: options.env,
-      logDir: options.logDir,
+      record,
       cols: size.cols,
       rows: size.rows,
       ...(options.mask !== undefined ? { mask: options.mask } : {}),
@@ -287,21 +352,21 @@ export class Commands {
         facts: {
           command: options.command,
           cwd: options.cwd,
-          log: run.logs.combined,
           outputBytes: 0,
-          outputLines: 1,
-          tty: { cols: run.screen.cols, rows: run.screen.rows, screen: run.logs.screen, cast: run.logs.cast },
+          outputLines: 0,
+          tty: { cols: run.screen.cols, rows: run.screen.rows },
           ...(options.timeoutMs !== undefined ? { timeoutS: Math.round(options.timeoutMs / 1000) } : {}),
           ...(options.expectMs !== undefined ? { expectS: Math.round(options.expectMs / 1000) } : {}),
         },
       },
       io: { kind: "tty", run },
+      key: record.key,
       watchers: [...(options.watch ?? [])],
       listeners: new Set(),
       received: 0,
     };
     this.procs.set(id, proc);
-    // its screen looked at after each drawing: its sizes shown, its watched rows
+    // its screen looked at after each change: its sizes shown, its watched rows
     run.onDrawn(() =>
       this.guarded(proc, () => {
         if (proc.task.endedAt === undefined) {
@@ -393,20 +458,28 @@ export class Commands {
     return io?.kind === "tty" ? io.run : undefined;
   }
 
+  /** A task's record in the session's store: this process's, or one run before it. */
+  row(id: string): CommandRow | undefined {
+    return this.writer().find({ task: id });
+  }
+
   /**
    * A task in a terminal's screen as a window loads it (tty_open): this process's, its changes after
    * it told as they come; or, a task run before (its program gone with its agent), replayed from its
-   * recording, its end with it.
+   * changes in the store, its end with it.
    */
   async ttySnapshot(id: string): Promise<TtySnapshot & { exited?: number }> {
     const task = this.book.get(id);
     const run = this.tty(id);
+    const row = this.row(id);
     if (task === undefined || task.kind !== "command" || task.facts.tty === undefined) {
       throw new Error(`${id} is no task in a terminal of this session`);
     } else if (run !== undefined) {
       return await run.snapshot();
+    } else if (row === undefined) {
+      throw new Error(`${id}: its screen is not kept — older than ${this.outputs.retentionDays()} days, or from before harness kept output in log/commands/`);
     } else {
-      const replayed = await replayCast(task.facts.tty.cast);
+      const replayed = await replayTerminal(this.writer().terminalEvents(row.key));
       try {
         return { ...(await replayed.snapshot()), seq: 0, exited: task.facts.exitCode ?? -1 };
       } finally {
@@ -418,37 +491,19 @@ export class Commands {
   private receive(proc: Proc, lines: Lines, channel: Channel, chunk: Buffer): void {
     proc.received += 1;
     lines.output.write(channel, chunk);
-    this.shown(proc);
   }
 
-  /** The task's sizes as they are now, shown. */
+  /** The task's sizes as they are now, shown: a command's as committed, a terminal's its program's bytes. */
   private shown(proc: Proc): void {
     const io = proc.io;
     switch (io.kind) {
-      case "lines": {
-        const sizes = io.output.sizes();
-        proc.task = {
-          ...proc.task,
-          facts: {
-            ...proc.task.facts,
-            outputBytes: sizes.combined.bytes,
-            outputLines: sizes.combined.lines,
-            stdoutBytes: sizes.stdout.bytes,
-            stdoutLines: sizes.stdout.lines,
-            stderrBytes: sizes.stderr.bytes,
-            stderrLines: sizes.stderr.lines,
-          },
-        };
+      case "lines":
+        proc.task = { ...proc.task, facts: { ...proc.task.facts, ...sizeFacts(io.output.counts()) } };
         break;
-      }
       case "tty": {
         const sizes = io.run.sizes();
-        const tty = proc.task.facts.tty;
         const screen = io.run.screen;
-        proc.task = {
-          ...proc.task,
-          facts: { ...proc.task.facts, outputBytes: sizes.bytes, outputLines: sizes.lines, ...(tty !== undefined ? { tty: { ...tty, cols: screen.cols, rows: screen.rows } } : {}) },
-        };
+        proc.task = { ...proc.task, facts: { ...proc.task.facts, outputBytes: sizes.bytes, outputLines: sizes.lines, tty: { cols: screen.cols, rows: screen.rows } } };
         break;
       }
       default:
@@ -460,12 +515,12 @@ export class Commands {
     }
   }
 
-  /** A line of the full log, against the watched patterns. */
-  private watched(proc: Proc, stamped: string, text: string): void {
+  /** A line of its output, against the watched patterns. */
+  private watched(proc: Proc, line: OutputLine, startedAt: number): void {
     for (const pattern of [...proc.watchers]) {
-      if (pattern.test(text)) {
+      if (pattern.test(line.text)) {
         proc.watchers = proc.watchers.filter((candidate) => candidate !== pattern);
-        this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} printed a watched line: ${stamped}`, facts: { pattern: pattern.source, line: text }, task: proc.task, mode: proc.task.resultMode });
+        this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} printed a watched line: ${formatLine(line, startedAt)}`, facts: { pattern: pattern.source, line: line.text }, task: proc.task, mode: proc.task.resultMode });
       } else {
         // no match on this line
       }
@@ -487,70 +542,78 @@ export class Commands {
     }
   }
 
-  /** A task in a terminal as the model reads it: its head, its records, its screen (`exit`: its end, the empty rows at its end cut). */
-  private ttyText(proc: Proc, run: TtyRun, head: string, notes: readonly string[], exit?: TtyExit, styles = false): string {
-    const logs = `log: ${run.logs.combined} · screen: ${run.logs.screen} · cast: ${run.logs.cast}`;
-    const screen = screenBlock(run.screen, { styles, ...(exit !== undefined ? { exit, trim: true } : {}) });
-    return [head, logs, ...notes, "", screen].join("\n");
+  /** A command's output now (its counts as committed, its last lines), with its state. */
+  private linesView(proc: Proc, output: CommandOutput): OutputView {
+    const view = output.view();
+    return {
+      id: view.id,
+      ...endFields(proc.task),
+      ...(view.statuses_not_recorded !== undefined ? { statuses_not_recorded: view.statuses_not_recorded } : {}),
+      line_count: view.line_count,
+      line_count_by_channel: view.line_count_by_channel,
+      ...(view.first_line !== undefined ? { first_line: view.first_line, last_line: view.last_line } : {}),
+      ...(view.text !== undefined ? { text: view.text } : {}),
+    };
   }
 
-  /** A task in a terminal this process runs, as task_output tells it: its end's block, or its block now; `styles`: each row's spans after. */
-  ttyBlock(id: string, styles: boolean): string {
+  /** A task in a terminal's output now: its state, its screen (`trim`: the empty rows at its end cut); `styles`: each row's spans. */
+  private ttyView(proc: Proc, run: TtyRun, options: { styles: boolean; trim: boolean }): OutputView {
+    return {
+      id: proc.task.id,
+      ...endFields(proc.task),
+      ...countsView({ stdout: 0, stderr: 0, file: 0, shown: 0 }),
+      ...screenView(run.screen, options),
+    };
+  }
+
+  /**
+   * What the model is told of a task this process runs (output_get): the output of its end, or its
+   * output now; a terminal's screen with its styles when asked.
+   */
+  view(id: string, options: { styles: boolean } = { styles: false }): OutputView {
     const proc = this.require(id);
     const io = proc.io;
-    if (io.kind !== "tty") {
-      throw new Error(`${id} runs without a terminal`);
-    } else if (proc.endEvent !== undefined && !styles) {
-      return proc.endEvent.text;
-    } else if (proc.endEvent !== undefined && io.run.exit !== undefined) {
-      const head = proc.endEvent.text.split("\n")[0] ?? "";
-      return this.ttyText(proc, io.run, head, [], io.run.exit, true);
-    } else {
-      const now = this.clock.now();
-      const head = `${proc.task.id} ${taskLabel(proc.task)}: ${proc.task.state} · ${commandSeconds(now - proc.task.startedAt)}`;
-      return this.ttyText(proc, io.run, head, [], undefined, styles);
+    const told = proc.endEvent?.output;
+    switch (io.kind) {
+      case "lines":
+        return told ?? this.linesView(proc, io.output);
+      case "tty":
+        return told !== undefined && !options.styles ? told : this.ttyView(proc, io.run, { styles: options.styles, trim: io.run.exit !== undefined });
+      default:
+        throw new Error(`unknown output: ${JSON.stringify(io satisfies never)}`);
     }
   }
 
-  /** It runs past the time it was expected to take: an event with its block, how quiet it is. */
+  /** It runs past the time it was expected to take: an event with its output, how quiet it is. */
   private overrun(proc: Proc, expectMs: number): void {
     const io = proc.io;
     if (proc.task.endedAt !== undefined || proc.task.state !== "running") {
       return; // ended, or being stopped
-    } else if (io.kind === "tty") {
-      const now = this.clock.now();
-      const quiet = now - io.run.lastWrittenAt;
-      const head = `${proc.task.id} ${taskLabel(proc.task)}: running past its expected ${commandSeconds(expectMs)} · ${commandSeconds(now - proc.task.startedAt)}`;
-      const text = this.ttyText(proc, io.run, head, [`its program last wrote ${commandSeconds(quiet)} ago`]);
-      this.journal.emit({ source: "task", text, facts: { expectS: Math.round(expectMs / 1000), quietS: Math.round(quiet / 1000) }, task: proc.task, mode: proc.task.resultMode });
     } else {
       const now = this.clock.now();
-      const lastLineAt = io.output.lastLineAt;
-      let quiet: number;
-      let note: string;
-      if (lastLineAt === undefined) {
-        quiet = now - proc.task.startedAt;
-        note = "it has printed nothing since it started: neither you nor the operator sees its progress";
-      } else {
-        quiet = now - lastLineAt;
-        note = quiet >= RECENT_MS ? `silent for ${commandSeconds(quiet)}` : `the last ${RECENT_MS / 60_000} min: ${io.output.recentLineCount(now)} lines; the last line ${commandSeconds(quiet)} ago`;
+      const head = `${proc.task.id} ${taskLabel(proc.task)}: running past its expected ${commandSeconds(expectMs)} · ${commandSeconds(now - proc.task.startedAt)}`;
+      switch (io.kind) {
+        case "tty": {
+          const quiet = now - io.run.lastWrittenAt;
+          const output = { ...this.ttyView(proc, io.run, { styles: false, trim: false }), quiet_seconds: Math.round(quiet / 1000) };
+          this.journal.emit({ source: "task", text: head, output, facts: { expectS: Math.round(expectMs / 1000), quietS: Math.round(quiet / 1000) }, task: proc.task, mode: proc.task.resultMode });
+          break;
+        }
+        case "lines": {
+          const lastLineAt = io.output.lastLineAt;
+          const quiet = now - (lastLineAt ?? proc.task.startedAt);
+          const output: OutputView = {
+            ...this.linesView(proc, io.output),
+            quiet_seconds: Math.round(quiet / 1000),
+            recent_line_count: io.output.recentLineCount(now),
+            ...(lastLineAt === undefined ? { note: "it has printed nothing since it started: neither you nor the operator sees its progress" } : {}),
+          };
+          this.journal.emit({ source: "task", text: head, output, facts: { expectS: Math.round(expectMs / 1000), quietS: Math.round(quiet / 1000) }, task: proc.task, mode: proc.task.resultMode });
+          break;
+        }
+        default:
+          throw new Error(`unknown output: ${JSON.stringify(io satisfies never)}`);
       }
-      const head = `${proc.task.id} ${taskLabel(proc.task)}: running past its expected ${commandSeconds(expectMs)} · ${commandSeconds(now - proc.task.startedAt)}`;
-      const block = { ...io.output.block(head, undefined), notes: [note] };
-      this.journal.emit({ source: "task", text: commandBlockText(block), facts: { expectS: Math.round(expectMs / 1000), quietS: Math.round(quiet / 1000) }, task: proc.task, mode: proc.task.resultMode });
-    }
-  }
-
-  /** What the model is told of the task now (task_output): the block of its end, or of it running. */
-  block(id: string): string {
-    const proc = this.require(id);
-    if (proc.endEvent !== undefined) {
-      return proc.endEvent.text;
-    } else {
-      const now = this.clock.now();
-      const head = `${proc.task.id} ${taskLabel(proc.task)}: ${proc.task.state} · ${commandSeconds(now - proc.task.startedAt)}`;
-      const io = proc.io;
-      return io.kind === "tty" ? this.ttyText(proc, io.run, head, []) : commandBlockText(io.output.block(head, undefined));
     }
   }
 
@@ -566,7 +629,7 @@ export class Commands {
     proc.task = { ...proc.task, endedAt: this.clock.now() };
   }
 
-  /** A task in a terminal ended: its program exited, its screen and logs whole; its end told with its last screen. */
+  /** A task in a terminal ended: its program exited, its screen and its changes whole; its end told with its last screen. */
   private finishTty(proc: Proc, run: TtyRun, exit: TtyExit): void {
     if (proc.task.endedAt !== undefined) {
       return; // told already
@@ -575,7 +638,6 @@ export class Commands {
       const failed = proc.failure !== undefined || exit.signal !== undefined || exit.code !== 0;
       const state = proc.task.state === "stopped" ? "stopped" : failed ? "failed" : "done";
       const sizes = run.sizes();
-      const tty = proc.task.facts.tty;
       proc.task = {
         ...proc.task,
         state,
@@ -585,12 +647,11 @@ export class Commands {
           outputLines: sizes.lines,
           exitCode: exit.code,
           ...(exit.signal !== undefined ? { signal: exit.signal } : {}),
-          ...(tty !== undefined ? { tty: { ...tty, cols: run.screen.cols, rows: run.screen.rows } } : {}),
+          tty: { cols: run.screen.cols, rows: run.screen.rows },
         },
       };
       this.book.record(proc.task);
-      const text = this.ttyText(proc, run, this.endHead(proc), [], exit);
-      this.tellEnd(proc, text);
+      this.tellEnd(proc, this.endHead(proc), this.ttyView(proc, run, { styles: false, trim: true }));
     }
   }
 
@@ -599,42 +660,39 @@ export class Commands {
       return; // "error", "close" and an empty group can each arrive
     } else {
       this.endNow(proc);
-      // the end is told once its logs are whole on disk (closed, also when they could not be
-      // written): whoever reads them after the end has all of it, nothing of the command writes
-      // after, and every record of its statuses is in: its verdict (tools/record.ts)
+      // the end is told once its output is whole in the store (committed): whoever reads it after
+      // the end has all of it, nothing of the command writes after, and every record of its statuses
+      // is in: its verdict (tools/record.ts)
       void lines.output.close().then(() =>
         this.guarded(proc, () => this.told(proc, lines, exitCode, signal), () => this.endBare(proc)),
       );
     }
   }
 
-  /** A command's end told, its logs whole: its state, its sizes, its verdict, its event. */
+  /** A command's end told, its output whole: its state, its sizes, its verdict, its event. */
   private told(proc: Proc, lines: Lines, exitCode: number | undefined, signal: string | undefined): void {
     const verdict = lines.output.verdict(exitCode);
     const failed = proc.failure !== undefined || signal !== undefined || exitCode === undefined || verdict.failed !== undefined;
     const state = proc.task.state === "stopped" ? "stopped" : failed ? "failed" : "done";
-    const sizes = lines.output.sizes();
+    // the command that failed is named when its statuses decided the end, not a signal or a broken output
+    const named = state === "failed" && signal === undefined && proc.failure === undefined ? verdict.failed : undefined;
     proc.task = {
       ...proc.task,
       state,
       facts: {
         ...proc.task.facts,
-        outputBytes: sizes.combined.bytes,
-        outputLines: sizes.combined.lines,
+        ...sizeFacts(lines.output.counts()),
         ...(verdict.exitCode !== undefined ? { exitCode: verdict.exitCode } : {}),
-        ...(verdict.failed !== undefined ? { failedCommand: verdict.failed.command } : {}),
+        ...(named !== undefined ? { failedCommand: named.command } : {}),
         ...(signal !== undefined ? { signal } : {}),
       },
     };
     this.book.record(proc.task);
-    // the command that failed is named when its statuses decided the end, not a signal or a broken output
-    const named = state === "failed" && signal === undefined && proc.failure === undefined ? verdict.failed : undefined;
-    const text = commandBlockText(lines.output.block(this.endHead(proc), named));
-    this.tellEnd(proc, text);
+    this.tellEnd(proc, this.endHead(proc), this.linesView(proc, lines.output));
   }
 
   /**
-   * The head of its end's block: what it ended as and how long it ran; a broken output ended it
+   * The head of its end's event: what it ended as and how long it ran; a broken output ended it
    * failed, whatever its exit, and says why.
    */
   private endHead(proc: Proc): string {
@@ -646,10 +704,16 @@ export class Commands {
     }
   }
 
-  /** Its end's event, and whoever waits for it in this process. */
-  private tellEnd(proc: Proc, text: string): void {
+  /** Its end's event, and whoever waits for it in this process; its end in the store, for whoever reads it without this process. */
+  private tellEnd(proc: Proc, text: string, output?: OutputView): void {
+    const io = proc.io;
+    const writer = io.kind === "tty" ? io.run.record.writer : io.output.record.writer;
+    writer.ended(proc.key, storedEnd(proc.task));
     // stopped with its subagent's work by the agent that gave it: nobody waits for its end
-    proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.task.stoppedBy === "agent" ? { tellNobody: true } : {});
+    proc.endEvent = this.journal.emit(
+      { source: "task", text, ...(output !== undefined ? { output } : {}), task: proc.task, mode: proc.task.resultMode },
+      proc.task.stoppedBy === "agent" ? { tellNobody: true } : {},
+    );
     for (const listener of proc.listeners) {
       listener();
     }
@@ -700,7 +764,7 @@ export class Commands {
     }
   }
 
-  /** Its end told without its block, when telling it whole failed: failed, with the reason. */
+  /** Its end told without its output, when telling it whole failed: failed, with the reason. */
   private endBare(proc: Proc): void {
     if (proc.endEvent !== undefined) {
       // told already
@@ -717,12 +781,14 @@ export class Commands {
   }
 
   /**
-   * The operator's view of a command task: its log as written (stamped lines, drawn by the client),
-   * from a byte offset, at most `limit` bytes (log-read.ts `readLogPage`; `next` continues). Any
-   * command task the session knows — running here, ended, or run before a restart: the log is its
-   * record, this process's memory is not.
+   * The operator's view of a command task (the window, until it reads the store itself): its lines
+   * after the line numbered `offset` (0: from its start) on the channels read by default, each
+   * `+HH:MM:SS.mmm text` (a file's lines after a line naming it), at most `limit` bytes of whole
+   * lines (one line alone longer: cut at a character's boundary); `next`, the number of the last line
+   * given. Any command task the session knows — running here, ended, or run before a restart: the
+   * store is its record, this process's memory is not.
    */
-  async output(id: string, query: { offset: number; limit: number }): Promise<{ text: string; offset: number; next: number }> {
+  output(id: string, query: { offset: number; limit: number }): { text: string; offset: number; next: number } {
     const task = this.book.get(id);
     if (task === undefined) {
       throw new Error(`no task ${id}: task_list lists the tasks of this session`);
@@ -731,16 +797,32 @@ export class Commands {
     } else if (task.kind === "timer") {
       throw new Error(`${id} is a timer: it has no output`);
     } else {
-      try {
-        return await readLogPage(task.facts.log, query.offset, query.limit);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-          throw error;
-        } else if (this.procs.has(id)) {
-          return { text: "", offset: 0, next: 0 }; // run here, its log not opened yet (or never written): nothing to show so far
-        } else {
-          throw new Error(logRemoved(this.logRetentionDays()));
+      const row = this.row(id);
+      if (row === undefined) {
+        throw new Error(`${id}: its output is not kept — older than ${this.outputs.retentionDays()} days, or from before harness kept output in log/commands/`);
+      } else {
+        const page: string[] = [];
+        let bytes = 0;
+        let next = query.offset;
+        let path: string | undefined;
+        for (const line of this.writer().readLines(row.key, { channels: DEFAULT_CHANNELS, from: query.offset + 1, first: 2000 })) {
+          const named = line.channel === "file" && line.path !== path ? [`${stampOf(line.at - row.startedAt)} → ${line.path ?? ""}`] : [];
+          path = line.channel === "file" ? line.path : undefined;
+          const written = [...named, `${stampOf(line.at - row.startedAt)} ${line.text}`].map((text) => `${text}\n`).join("");
+          const size = Buffer.byteLength(written);
+          if (bytes + size <= query.limit) {
+            page.push(written);
+            bytes += size;
+            next = line.number;
+          } else if (page.length === 0) {
+            page.push(cutAt(written, query.limit));
+            next = line.number;
+            break;
+          } else {
+            break;
+          }
         }
+        return { text: page.join(""), offset: query.offset, next };
       }
     }
   }
@@ -858,4 +940,20 @@ export class Commands {
       return proc;
     }
   }
+}
+
+/** A text's first `limit` bytes, ended at a character's boundary (a page smaller than one character: that character). */
+function cutAt(text: string, limit: number): string {
+  let cut = "";
+  let bytes = 0;
+  for (const character of text) {
+    const size = Buffer.byteLength(character);
+    if (bytes + size > limit && cut !== "") {
+      break;
+    } else {
+      cut += character;
+      bytes += size;
+    }
+  }
+  return cut;
 }

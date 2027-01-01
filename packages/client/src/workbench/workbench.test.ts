@@ -57,7 +57,7 @@ function command(id: string, startedAt: number, state: TaskState, timeoutS: numb
     startedAt,
     ...(ended(state) ? { endedAt: startedAt + 1 } : {}),
     resultMode: "build",
-    facts: { command: id, cwd: "/", log: "/log", outputBytes: 0, outputLines: 0, ...(timeoutS !== undefined ? { timeoutS } : {}) },
+    facts: { command: id, cwd: "/", outputBytes: 0, outputLines: 0, ...(timeoutS !== undefined ? { timeoutS } : {}) },
   };
 }
 

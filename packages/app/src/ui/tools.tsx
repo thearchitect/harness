@@ -101,6 +101,7 @@ export const TASK_TOOLS: ReadonlySet<string> = new Set([
   "task_stop",
   "task_handle_result_in_plan",
   "task_output",
+  "output_get",
   "event_list",
   "event_get",
   "session_list",

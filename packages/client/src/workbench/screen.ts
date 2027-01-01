@@ -473,6 +473,17 @@ export function taskOwner(id: string, agentId: string, tasks: readonly Task[]): 
 }
 
 /** The task an item of the strip names: the session's (`t3`), or a subagent's own (`t7/t1`). */
+/** How `harness output` names a task's output: its session's id and its id there (a subagent's task: that subagent's session). */
+function outputRef(selected: string, tasks: readonly Task[], sessionId: string | undefined): string | undefined {
+  const [own, of] = selected.split("/");
+  const parent = tasks.find((candidate) => candidate.id === own);
+  if (of === undefined) {
+    return sessionId !== undefined ? `${sessionId}/${selected}` : undefined;
+  } else {
+    return parent?.kind === "subagent" ? `${parent.facts.session}/${of}` : undefined;
+  }
+}
+
 function taskOf(selected: string, tasks: readonly Task[]): Task | undefined {
   const [own, of] = selected.split("/");
   const task = tasks.find((candidate) => candidate.id === own);
@@ -509,7 +520,7 @@ function mainZoneOf(w: WindowData, session: ShownSession | undefined): MainZone 
       kind: "task",
       taskId: selected,
       task: command,
-      heading: command !== undefined ? taskHeading(command, w.now, w.keymap.hint("terminal.toggle")) : undefined,
+      heading: command !== undefined ? taskHeading(command, w.now, w.keymap.hint("terminal.toggle"), outputRef(selected, tasks, session?.agent?.sessionId)) : undefined,
       output: w.taskOutputs.get(taskKey(tab, selected))?.shown ?? "",
       terminal: tty?.terminal,
       captured: tty?.captured === true,

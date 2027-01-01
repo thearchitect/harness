@@ -28,8 +28,9 @@ import { ForegroundLane, type LanePublish } from "./lanes.ts";
 import { SubagentSession } from "./subagent-session.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
 import type { TaskBook } from "./tasks.ts";
-import { readLog } from "./log-read.ts";
-import { commandSeconds } from "../tools/command-result.ts";
+import { DEFAULT_CHANNELS } from "#store/command-output.ts";
+import { commandSeconds, formatLine } from "../tools/output-view.ts";
+import type { OutputStores } from "./output-stores.ts";
 
 export type SubagentStartOptions = {
   name: string;
@@ -78,6 +79,8 @@ type Run = {
 };
 
 export type SubagentsDeps = {
+  /** The sessions' stores of output: a subagent's own tasks' last lines are read from its session's. */
+  outputs: OutputStores;
   book: TaskBook;
   journal: Journal;
   children: ChildAgents;
@@ -399,6 +402,21 @@ export class Subagents {
    * it said, and its own tasks — the running ones with their last lines, the failed ones — each with
    * its log. None while it is in the foreground (the call waits for it, the operator watches it).
    */
+  /** The last lines of a subagent's command, from its session's store (none when it keeps none, or cannot be read). */
+  private lastLines(session: string, id: string, count: number): string[] {
+    try {
+      const opened = this.deps.outputs.open(session);
+      try {
+        const row = opened.reader?.find({ task: id });
+        return row !== undefined && opened.reader !== undefined ? opened.reader.readLines(row.key, { channels: DEFAULT_CHANNELS, last: count }).map((line) => formatLine(line, row.startedAt)) : [];
+      } finally {
+        opened.close();
+      }
+    } catch {
+      return []; // its store is not read: the rows say where its output is
+    }
+  }
+
   private async overrun(run: Run, expectMs: number): Promise<void> {
     const task = run.task;
     if (task.endedAt !== undefined || task.state !== "running" || run.lane !== undefined) {
@@ -417,13 +435,10 @@ export class Subagents {
             // ended: nothing to look at
           }
         } else if (!taskEnded(child)) {
-          const tail = await readLog(child.facts.log, { tailLines: 3 }).then(
-            (page) => page.text,
-            () => "",
-          );
-          own.push(`  ${child.id} ${taskLabel(child)}: running · ${commandSeconds(now - child.startedAt)} · log ${child.facts.log}`, ...tail.split("\n").filter((line) => line.trim() !== "").map((line) => `    ${line}`));
+          const tail = this.lastLines(task.facts.session, child.id, 3);
+          own.push(`  ${child.id} ${taskLabel(child)}: running · ${commandSeconds(now - child.startedAt)} · output_get ${task.id}/${child.id}`, ...tail.map((line) => `    ${line}`));
         } else if (child.state === "failed") {
-          own.push(`  ${child.id} ${taskLabel(child)}: ${taskResult(child, "you")} · log ${child.facts.log}`);
+          own.push(`  ${child.id} ${taskLabel(child)}: ${taskResult(child, "you")} · output_get ${task.id}/${child.id}`);
         } else {
           // ended well, or stopped: nothing to look at
         }

@@ -1,11 +1,11 @@
 // A command of the session runs in its own process group, recorded (record.ts), and keeps its output
-// whole: each stream's exact bytes in its own log, everything in the order it came in the combined
-// one, each line stamped; what the command shows is what it would show unrecorded, and so is its
-// `$?`; what its filters, /dev/null and its files took is in the full log, the files' bytes their
-// own; output that is not text is a mark everywhere; its verdict counts every command.
-// A line that has not ended is written after a quiet; the answer's block is the last lines of what
-// the command showed. A stop ends the whole group; a descendant left holding the pipes does not
-// hold the end.
+// whole in the session's store (store/command-output.ts): each line numbered, on its channel —
+// stdout and stderr, what its filters and /dev/null took included; a file's text with its path; what
+// a filtering command showed as `shown`; what the command shows is what it would show unrecorded,
+// and so is its `$?`; output that is not text is a mark everywhere; its verdict counts every command.
+// A line that has not ended is written after a quiet; the answer's view is the last lines of what the
+// command showed. A stop ends the whole group; a descendant left holding the pipes does not hold the
+// end.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -15,9 +15,12 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { after, test } from "node:test";
 import { ManualClock } from "#protocol/clock.ts";
+import { Logger } from "#protocol/log.ts";
+import { CommandOutputWriter, type OutputChannel } from "#store/command-output.ts";
 import { gone, until } from "#testkit/wait.ts";
-import { ANSWER_CHARS, ANSWER_LINES } from "./command-result.ts";
-import { CommandOutput, PARTIAL_LINE_MS, prepareRun, runToEnd, type Handed, type RunEnd, type RunOptions } from "./run.ts";
+import { ANSWER_CHARS, ANSWER_LINES } from "./output-view.ts";
+import { CommandOutput, PARTIAL_LINE_MS, prepareRun, runToEnd, type Handed, type OutputOptions, type RunEnd, type RunOptions } from "./run.ts";
+import type { Prepared } from "./record.ts";
 import { shellLaunch } from "./shell.ts";
 
 /** A run with no handover ends: handed over, the test is wrong. */
@@ -30,10 +33,21 @@ function ended(end: RunEnd | Handed): RunEnd {
 }
 
 const dir = mkdtempSync(join(tmpdir(), "run-test-"));
-after(() => rmSync(dir, { recursive: true, force: true }));
+const writer = CommandOutputWriter.open(join(dir, "store", "session.db"), { log: new Logger("agent", () => undefined), keepAfter: 0 });
+after(() => {
+  writer.close();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 const shell = shellLaunch(dir, dir);
 let n = 0;
+
+/** A command's output in the store, begun as a bash call's. */
+function outputOf(prepared: Prepared, options: OutputOptions = {}): CommandOutput {
+  const startedAt = (options.clock ?? { now: Date.now }).now();
+  const record = { writer, ...writer.begin({ kind: "bash", toolCallId: `c${n}`, command: prepared.command, startedAt, terminal: false }) };
+  return new CommandOutput(record, prepared, { ...options, startedAt });
+}
 
 /** The command run recorded (`plain`: as it is, as an unrecorded shell would run it), in a folder of its own holding `files` first. */
 async function run(
@@ -46,8 +60,23 @@ async function run(
     writeFileSync(join(cwd, name), content);
   }
   const prepared = options.plain === true ? { command, plain: "a test's" } : await prepareRun(command, shell);
-  const output = new CommandOutput(join(dir, `run-${n}`), prepared);
+  const output = outputOf(prepared);
   return { output, end: runToEnd({ command, cwd, shell, env: process.env, output, ...options }).then(ended), cwd: realpathSync(cwd) };
+}
+
+/** The texts of a command's lines on `channels`, in their numbers' order. */
+function texts(output: CommandOutput, channels: readonly OutputChannel[]): string[] {
+  return writer.readLines(output.record.key, { channels }).map((line) => line.text);
+}
+
+/** Its whole output as the old full log read: stdout, stderr and files in order, a file's text after a line naming it. */
+function full(output: CommandOutput): string[] {
+  let path: string | undefined;
+  return writer.readLines(output.record.key, { channels: ["stdout", "stderr", "file"] }).flatMap((line) => {
+    const named = line.channel === "file" && line.path !== path ? [`→ ${line.path ?? ""}`] : [];
+    path = line.channel === "file" ? line.path : undefined;
+    return [...named, line.text];
+  });
 }
 
 /** A folder's files and their bytes (base64), by their paths in it. */
@@ -64,25 +93,19 @@ function filesIn(folder: string): Record<string, string> {
   return files;
 }
 
-const STAMP = /^\+\d{2}:\d{2}:\d{2}\.\d{3} /;
+const NUMBERED = /^\d+ \+\d{2}:\d{2}:\d{2}\.\d{3} \S+ /;
 
-/** A log's lines without their stamps, each checked to have one. */
-function unstamped(path: string): string[] {
-  const text = readFileSync(path, "utf8");
-  return (text === "" ? [] : text.replace(/\n$/, "").split("\n"))
-    .map((line) => {
-      assert.match(line, STAMP, `${path}: a stamped line`);
-      return line.replace(STAMP, "");
-    });
+/** The view's lines without their number, stamp and channel. */
+function viewTexts(output: CommandOutput): string[] {
+  const text = output.view().text;
+  return text === undefined ? [] : text.split("\n").map((line) => line.replace(NUMBERED, ""));
 }
 
-test("each stream's exact bytes go to its own log, every line stamped to the combined one in the order it came", async () => {
+test("each stream's lines are kept on their channel, numbered in the order they came; the counts as committed", async () => {
   // the command goes on only once its last piece was received: the order is the one it wrote in. Its
   // gate is one pipe, opened once on each side and held to the end: a line on it for each piece it
-  // waits after, once that piece came. (A pipe opened again for each line races: a reader that opens
-  // while the last writer has not closed yet gets its end, not a line, and the next writer waits for
-  // a reader for good.) Opened and written off the loop: a command that ended without reading leaves
-  // an open that holds the file's end, which the watchdog tells.
+  // waits after, once that piece came. Opened and written off the loop: a command that ended without
+  // reading leaves an open that holds the file's end, which the watchdog tells.
   const go = join(dir, "go");
   execFileSync("mkfifo", [go]);
   let gate: Promise<FileHandle> | undefined;
@@ -104,28 +127,36 @@ test("each stream's exact bytes go to its own log, every line stamped to the com
   const done = await end;
   await (await gate)?.close();
   assert.equal(done.exitCode, 0);
-  assert.equal(readFileSync(output.logs.stdout, "utf8"), "one\nthree\n");
-  assert.equal(readFileSync(output.logs.stderr, "utf8"), "two\n");
-  assert.deepEqual(unstamped(output.logs.combined), ["one", "two", "three"]);
-  assert.deepEqual(output.sizes().combined.lines, 3);
+  assert.deepEqual(texts(output, ["stdout"]), ["one", "three"]);
+  assert.deepEqual(texts(output, ["stderr"]), ["two"]);
+  assert.deepEqual(
+    writer.readLines(output.record.key, { channels: ["stdout", "stderr"] }).map((line) => [line.number, line.channel, line.text]),
+    [
+      [1, "stdout", "one"],
+      [2, "stderr", "two"],
+      [3, "stdout", "three"],
+    ],
+  );
+  assert.deepEqual(output.counts().lines, { stdout: 2, stderr: 1, file: 0, shown: 0 });
+  assert.deepEqual(output.counts().bytes, { stdout: "one\nthree\n".length, stderr: "two\n".length, file: 0, shown: 0 });
   assert.equal(output.shownStream("stdout"), "one\nthree\n");
 });
 
-test("stdout taken by its caller alone: never in a log or shown; stderr kept as always", async () => {
+test("stdout taken by its caller alone: never kept or shown; stderr kept as always", async () => {
   const taken: Buffer[] = [];
   const shown: string[] = [];
   const { output, end } = await run("printf 'the-value'; echo 'a note' >&2", { plain: true, stdout: (chunk) => taken.push(chunk), onData: (text) => shown.push(text) });
   assert.equal((await end).exitCode, 0);
   assert.equal(Buffer.concat(taken).toString("utf8"), "the-value");
-  assert.equal(readFileSync(output.logs.stdout, "utf8"), "");
-  assert.deepEqual(unstamped(output.logs.combined), ["a note"]);
+  assert.deepEqual(texts(output, ["stdout"]), []);
+  assert.deepEqual(full(output), ["a note"]);
   assert.deepEqual(shown, ["a note\n"]);
   assert.equal(output.shownStream("stdout"), "");
 });
 
 /**
  * Recorded and as it is: what the command shows (its lines, in any order between its streams) and
- * its `$?` the same; the full log holds `full`; the verdict as said.
+ * its `$?` the same; its output holds `full`; the verdict as said.
  */
 const CASES: [command: string, ok: boolean, full: string[]][] = [
   ['seq 1 5 | grep 3; echo "exit $?"', true, ["1", "5", "3", "exit 0"]],
@@ -169,17 +200,17 @@ const CASES: [command: string, ok: boolean, full: string[]][] = [
 
 const sorted = (text: string | undefined): string[] => (text ?? "").split("\n").filter((line) => line !== "").sort();
 
-test("recorded, a command shows what it shows as it is, with the same $?; its full log holds what it filtered and hid; its verdict counts every command", async () => {
-  for (const [command, ok, full] of CASES) {
+test("recorded, a command shows what it shows as it is, with the same $?; its output holds what it filtered and hid; its verdict counts every command", async () => {
+  for (const [command, ok, expected] of CASES) {
     const recorded = await run(command);
     const plain = await run(command, { plain: true });
     const [recordedEnd, plainEnd] = await Promise.all([recorded.end, plain.end]);
     assert.equal(recordedEnd.exitCode, plainEnd.exitCode, `${command}: $?`);
     assert.deepEqual(sorted(recorded.output.shownStream("stdout")), sorted(plain.output.shownStream("stdout")), `${command}: stdout shown`);
     assert.deepEqual(sorted(recorded.output.shownStream("stderr")), sorted(plain.output.shownStream("stderr")), `${command}: stderr shown`);
-    const fullLines = unstamped(recorded.output.logs.combined);
-    for (const line of full) {
-      assert.ok(fullLines.includes(line), `${command}: ${JSON.stringify(line)} in the full log (${JSON.stringify(fullLines)})`);
+    const fullLines = full(recorded.output);
+    for (const line of expected) {
+      assert.ok(fullLines.includes(line), `${command}: ${JSON.stringify(line)} in its output (${JSON.stringify(fullLines)})`);
     }
     const verdict = recorded.output.verdict(recordedEnd.exitCode);
     assert.equal(verdict.failed === undefined, ok, `${command}: the verdict ${JSON.stringify(verdict)}`);
@@ -188,9 +219,9 @@ test("recorded, a command shows what it shows as it is, with the same $?; its fu
 
 /**
  * Redirects into files, recorded and as they are: what the command shows, its `$?` and every file's
- * bytes the same; the full log is `full` exactly (a case's lines come on one stream and the files:
- * two streams' order is their pipes') (`→ <name>`: the line naming the file in the
- * command's folder, before its text); the verdict as said. `files`: what the folder holds first.
+ * bytes the same; its output is `full` exactly (a case's lines come on one stream and the files:
+ * two streams' order is their pipes') (`→ <name>`: the file's lines start, named by their path in
+ * the command's folder); the verdict as said. `files`: what the folder holds first.
  */
 const FILE_CASES: [command: string, ok: boolean, full: string[], files?: Record<string, string>][] = [
   ["seq 1 3 > out.txt; cat out.txt", true, ["→ out.txt", "1", "2", "3", "1", "2", "3"]],
@@ -219,13 +250,13 @@ const FILE_CASES: [command: string, ok: boolean, full: string[], files?: Record<
   ["(echo late) > bg & wait; cat bg", true, ["→ bg", "late", "late"]],
 ];
 
-/** A full log's lines with the command's folder taken out of them, and a shell's line number. */
+/** Its output with the command's folder taken out of the files' paths, and a shell's line number. */
 function fullOf(output: CommandOutput, cwd: string): string[] {
-  return unstamped(output.logs.combined).map((line) => line.replace(`→ ${cwd}/`, "→ ").replace(/^.*bash: line \d+: /, "bash: line N: "));
+  return full(output).map((line) => line.replace(`→ ${cwd}/`, "→ ").replace(/^.*bash: line \d+: /, "bash: line N: "));
 }
 
-test("a redirect into a file is recorded: the file gets its bytes as always, the full log its text after a line naming it, the statuses and verdict as they were", async () => {
-  for (const [command, ok, full, files] of FILE_CASES) {
+test("a redirect into a file is recorded: the file gets its bytes as always, the store its text with its path, the statuses and verdict as they were", async () => {
+  for (const [command, ok, expected, files] of FILE_CASES) {
     const recorded = await run(command, { ...(files !== undefined ? { files } : {}) });
     const plain = await run(command, { plain: true, ...(files !== undefined ? { files } : {}) });
     const [recordedEnd, plainEnd] = await Promise.all([recorded.end, plain.end]);
@@ -233,35 +264,33 @@ test("a redirect into a file is recorded: the file gets its bytes as always, the
     const shown = (output: CommandOutput, cwd: string): string[] => sorted(`${output.shownStream("stdout")}${output.shownStream("stderr")}`.replace(/bash: line \d+: /g, "").replaceAll(cwd, ""));
     assert.deepEqual(shown(recorded.output, recorded.cwd), shown(plain.output, plain.cwd), `${command}: what it shows`);
     assert.deepEqual(filesIn(recorded.cwd), filesIn(plain.cwd), `${command}: the files' bytes`);
-    assert.deepEqual(fullOf(recorded.output, recorded.cwd), full, `${command}: the full log`);
+    assert.deepEqual(fullOf(recorded.output, recorded.cwd), expected, `${command}: its output`);
     const verdict = recorded.output.verdict(recordedEnd.exitCode);
     assert.equal(verdict.failed === undefined, ok, `${command}: the verdict ${JSON.stringify(verdict)}`);
   }
 });
 
-test("masked: every log, the view, what it shows, its lines and its block hold the mask; the file it writes its bytes; its text otherwise exact", async () => {
+test("masked: every channel, what it shows, its lines and its view hold the mask; the file it writes its bytes; its text otherwise exact", async () => {
   const value = "s3cret-value";
   const cwd = join(dir, "masked");
   mkdirSync(cwd, { recursive: true });
   const command = `echo "a ${value} b"; echo "err ${value}" >&2; echo "file ${value}" > out.txt; echo "x ${value}" | grep x; echo plain`;
-  const output = new CommandOutput(join(dir, "masked-logs"), await prepareRun(command, shell), { mask: (text) => text.replaceAll(value, "***") });
+  const output = outputOf(await prepareRun(command, shell), { mask: (text) => text.replaceAll(value, "***") });
   const lines: string[] = [];
-  output.onLine((line) => lines.push(`${line.text}|${line.stamped}`));
+  output.onLine((line) => lines.push(line.text));
   const data: string[] = [];
   ended(await runToEnd({ command, cwd, shell, env: process.env, output, onData: (text) => data.push(text) }));
 
-  const logs = [output.logs.stdout, output.logs.stderr, output.logs.combined, output.logs.view].map((path) => readFileSync(path, "utf8"));
-  for (const log of logs) {
-    assert.ok(!log.includes(value), `no value in ${log}`);
-  }
-  assert.equal(logs[0], "a *** b\nx ***\nplain\n", "stdout's text, masked");
-  assert.equal(logs[1], "err ***\n");
-  assert.ok(logs[2]?.includes("file ***"), "the file's text in the full log, masked");
+  const kept = writer.readLines(output.record.key, { channels: ["stdout", "stderr", "file", "shown"] }).map((line) => line.text);
+  assert.ok(!kept.join("\n").includes(value), `no value in ${kept.join("\n")}`);
+  assert.deepEqual(texts(output, ["stdout"]).filter((text) => text !== "x ***"), ["a *** b", "plain"], "stdout's text, masked");
+  assert.deepEqual(texts(output, ["stderr"]), ["err ***"]);
+  assert.deepEqual(texts(output, ["file"]), ["file ***"], "the file's text, masked");
   assert.equal(readFileSync(join(cwd, "out.txt"), "utf8"), `file ${value}\n`, "the file it writes gets its bytes");
   assert.ok(!lines.join("\n").includes(value), "its listeners");
   assert.ok(!data.join("").includes(value), "its live output");
   assert.ok(!`${output.shownStream("stdout")}${output.shownStream("stderr")}`.includes(value), "what it showed, for scripts");
-  assert.ok(!JSON.stringify(output.block("done", undefined)).includes(value), "the answer's block");
+  assert.ok(!JSON.stringify(output.view()).includes(value), "the answer's view");
 });
 
 test("a mask that throws: the call fails with the reason, the command's group stopped, nothing unmasked kept", async () => {
@@ -269,7 +298,7 @@ test("a mask that throws: the call fails with the reason, the command's group st
   const command = "echo fine; echo boom; sleep 600";
   const cwd = join(dir, "broken-mask");
   mkdirSync(cwd, { recursive: true });
-  const output = new CommandOutput(join(dir, "broken-mask-logs"), await prepareRun(command, shell), {
+  const output = outputOf(await prepareRun(command, shell), {
     mask: (text) => {
       if (text.includes("boom")) {
         throw new Error("the mask broke");
@@ -279,60 +308,57 @@ test("a mask that throws: the call fails with the reason, the command's group st
     },
   });
   await assert.rejects(runToEnd({ command, cwd, shell, env: process.env, output }), /^Error: the command's output could not be handled: the mask broke$/);
-  assert.ok(!readFileSync(output.logs.combined, "utf8").includes("boom"), "nothing of what the mask could not take");
+  assert.ok(!full(output).join("\n").includes("boom"), "nothing of what the mask could not take");
 });
 
-test("a redirect into the command's own logs is not followed: the log never feeds itself", async () => {
-  const logDir = join(dir, "own-logs");
-  const command = `echo once >> ${join(logDir, "combined.log")}; echo after`;
-  const output = new CommandOutput(logDir, await prepareRun(command, shell));
+test("a redirect into the store's own directory is not followed: the store never feeds itself", async () => {
+  const command = `echo once >> ${join(dir, "store", "notes.txt")}; echo after`;
+  const output = outputOf(await prepareRun(command, shell));
   ended(await runToEnd({ command, cwd: dir, shell, env: process.env, output }));
-  assert.equal(readFileSync(output.logs.stdout, "utf8"), "after\n");
-  assert.equal(readFileSync(output.logs.combined, "utf8").split("\n").filter((line) => line.includes("once")).length, 1, "once, as the command wrote it");
+  assert.deepEqual(full(output), ["after"]);
 });
 
-test("binary output is never kept: stdout, stderr and a file's copy get one mark of where its run went and how many bytes; the text after it is kept", async () => {
+test("binary output is never kept: stdout, stderr and a file's text get one mark of where its run went and how many bytes; the text after it is kept", async () => {
   const out = await run("printf 'text\\n'; printf '\\0\\001\\n'; echo after");
   await out.end;
   const mark = "[binary → stdout: 3 bytes]";
-  assert.equal(readFileSync(out.output.logs.stdout, "utf8"), `text\n${mark}\nafter\n`);
-  assert.deepEqual(unstamped(out.output.logs.combined), ["text", mark, "after"]);
+  assert.deepEqual(texts(out.output, ["stdout"]), ["text", mark, "after"]);
   assert.equal(out.output.shownStream("stdout"), `text\n${mark}\nafter\n`);
-  assert.deepEqual(out.output.block("done", undefined).lines.map((line) => line.replace(STAMP, "")), ["text", mark, "after"]);
+  assert.deepEqual(viewTexts(out.output), ["text", mark, "after"]);
 
   const err = await run("printf '\\377' >&2");
   await err.end;
-  assert.equal(readFileSync(err.output.logs.stderr, "utf8"), "[binary → stderr: 1 bytes]\n");
+  assert.deepEqual(texts(err.output, ["stderr"]), ["[binary → stderr: 1 bytes]"]);
   assert.equal(err.output.shownStream("stderr"), "[binary → stderr: 1 bytes]\n");
 
   const file = await run("printf 'a\\nb\\0c\\nafter\\n' > bin; wc -c < bin");
   await file.end;
   assert.deepEqual(readFileSync(join(file.cwd, "bin")), Buffer.from("a\nb\0c\nafter\n"), "the file keeps its bytes");
   const fileMark = `[binary → ${join(file.cwd, "bin")}: 3 bytes]`;
-  assert.deepEqual(unstamped(file.output.logs.combined).filter((line) => !/^\s*12$/.test(line)), [`→ ${join(file.cwd, "bin")}`, "a", "b", fileMark, "after"]);
+  assert.deepEqual(texts(file.output, ["file"]), ["a", "b", fileMark, "after"]);
 });
 
 test("a binary run midway is one mark at its close, the text before and after it kept; a character left incomplete at the end of a short line is binary", async () => {
   const clock = new ManualClock(0);
-  const output = new CommandOutput(join(dir, "midway"), { command: "m", plain: "a test's" }, { clock });
+  const output = outputOf({ command: "m", plain: "a test's" }, { clock });
   assert.equal(output.write("stdout", Buffer.from("line\nab")), "line\nab");
   assert.equal(output.write("stdout", Buffer.from("\0cd")), "", "the run waits for its line's end");
   assert.equal(output.write("stdout", Buffer.from("\nmore text\n")), "[binary → stdout: 4 bytes]\nmore text\n");
   output.write("stderr", Buffer.from([0x6f, 0x6b, 0x0a, 0x61, 0xc3]));
   await output.close();
-  assert.equal(readFileSync(output.logs.stdout, "utf8"), "line\nab\n[binary → stdout: 4 bytes]\nmore text\n");
-  assert.equal(readFileSync(output.logs.stderr, "utf8"), "ok\na\n[binary → stderr: 1 bytes]\n");
+  assert.deepEqual(texts(output, ["stdout"]), ["line", "ab", "[binary → stdout: 4 bytes]", "more text"]);
+  assert.deepEqual(texts(output, ["stderr"]), ["ok", "a", "[binary → stderr: 1 bytes]"]);
   assert.equal(output.shownStream("stdout"), "line\nab[binary → stdout: 4 bytes]\nmore text\n");
 });
 
 test("a quiet closes a binary run: its mark written after the line it cut, the line's rest text again", async () => {
   const clock = new ManualClock(0);
-  const output = new CommandOutput(join(dir, "quiet-run"), { command: "q", plain: "a test's" }, { clock });
+  const output = outputOf({ command: "q", plain: "a test's" }, { clock });
   assert.equal(output.write("stdout", Buffer.from("50% \0\u0001")), "50% ");
   clock.advance(PARTIAL_LINE_MS);
   assert.equal(output.write("stdout", Buffer.from(" 100%\n")), " 100%\n");
   await output.close();
-  assert.equal(readFileSync(output.logs.stdout, "utf8"), "50% \n[binary → stdout: 2 bytes]\n 100%\n");
+  assert.deepEqual(texts(output, ["stdout"]), ["50% ", "[binary → stdout: 2 bytes]", " 100%"]);
   assert.equal(output.shownStream("stdout"), "50% [binary → stdout: 2 bytes]\n 100%\n");
 });
 
@@ -342,38 +368,40 @@ test("an assignment's failure is its substitution's: the failed command named is
   assert.equal(output.verdict(done.exitCode).failed?.command, "ls /nonexistent-x");
 });
 
-test("a command that filters shows its view: the lines its filters let through, in view.log, stamped; the full log beside it", async () => {
+test("a command that filters shows its view: the lines its filters let through, as `shown`; its whole output beside it", async () => {
   const { output, end } = await run("seq 1 30 | grep '^2'");
   await end;
-  assert.deepEqual(unstamped(output.logs.view), ["2", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29"]);
-  assert.equal(unstamped(output.logs.combined).length, 30);
-  const block = output.block("done", undefined);
-  assert.deepEqual(block.view, { path: output.logs.view, lines: 11 });
-  assert.deepEqual(block.log, { path: output.logs.combined, lines: 30 });
-  assert.deepEqual(block.lines.map((line) => line.replace(STAMP, "")), ["2", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29"]);
+  const filtered = ["2", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29"];
+  assert.deepEqual(texts(output, ["shown"]), filtered);
+  assert.equal(texts(output, ["stdout"]).length, 30);
+  assert.equal(output.view().line_count, 30);
+  assert.equal(output.view().line_count_by_channel.shown, 11);
+  assert.deepEqual(viewTexts(output), filtered);
 });
 
-test("a line that has not ended is written after a quiet; what comes after it is a line of its own, the stream's bytes exact", async () => {
+test("a line that has not ended is written after a quiet; what comes after it is a line of its own, its bytes counted without a newline", async () => {
   const clock = new ManualClock(1000);
-  const output = new CommandOutput(join(dir, "partial"), { command: "p", plain: "a test's" }, { clock });
+  const output = outputOf({ command: "p", plain: "a test's" }, { clock });
   output.write("stdout", Buffer.from("50%"));
   clock.advance(PARTIAL_LINE_MS);
   output.write("stdout", Buffer.from(" 100%\nnext\n"));
   await output.close();
-  assert.equal(readFileSync(output.logs.stdout, "utf8"), "50% 100%\nnext\n");
-  assert.deepEqual(readFileSync(output.logs.combined, "utf8").split("\n"), ["+00:00:01.000 50%", "+00:00:01.000  100%", "+00:00:01.000 next", ""]);
+  assert.deepEqual(texts(output, ["stdout"]), ["50%", " 100%", "next"]);
+  assert.equal(output.counts().bytes.stdout, "50% 100%\nnext\n".length);
+  assert.deepEqual(writer.readLines(output.record.key, { channels: ["stdout"] }).map((line) => line.at), [2000, 2000, 2000]);
 });
 
-test("the answer's block: the last lines within their count and characters; a line too long keeps its stamp and its end", async () => {
-  const output = new CommandOutput(join(dir, "block"), { command: "b", plain: "a test's" }, { clock: new ManualClock(0) });
+test("the answer's view: the last lines within their count and characters, each numbered; a line too long keeps its head and its end", async () => {
+  const output = outputOf({ command: "b", plain: "a test's" }, { clock: new ManualClock(0) });
   output.write("stdout", Buffer.from(`${Array.from({ length: 50 }, (_, index) => `line ${index + 1}`).join("\n")}\n`));
-  const many = output.block("done", undefined).lines;
-  assert.equal(many.length, ANSWER_LINES);
-  assert.equal(many.at(-1), "+00:00:00.000 line 50");
+  const many = output.view();
+  assert.equal(many.text?.split("\n").length, ANSWER_LINES);
+  assert.equal(many.text?.split("\n").at(-1), "50 +00:00:00.000 stdout line 50");
+  assert.deepEqual([many.first_line, many.last_line], [31, 50]);
   output.write("stdout", Buffer.from(`${"x".repeat(ANSWER_CHARS * 2)}END\n`));
-  const long = output.block("done", undefined).lines;
-  assert.equal(long.length, 1);
-  assert.ok(long[0]!.startsWith("+00:00:00.000 …") && long[0]!.endsWith("xEND") && long[0]!.length <= ANSWER_CHARS, long[0]!.slice(0, 40));
+  const long = output.view().text ?? "";
+  assert.equal(long.split("\n").length, 1);
+  assert.ok(long.startsWith("51 +00:00:00.000 stdout ...") && long.endsWith("xEND") && long.length <= ANSWER_CHARS, long.slice(0, 40));
   await output.close();
 });
 
@@ -406,7 +434,7 @@ test("a descendant left in the background holding the pipes does not hold the en
   const done = await end;
   assert.equal(done.how, "exit");
   assert.equal(done.exitCode, 0);
-  const child = Number(readFileSync(output.logs.stdout, "utf8").trim());
+  const child = Number(texts(output, ["stdout"])[0]);
   assert.ok(child > 1);
   process.kill(child, "SIGKILL");
   await until(() => gone(child), `the background child ${child} gone`);

@@ -17,6 +17,9 @@ import { SECRETS_ROOT_ENV } from "#protocol/secrets.ts";
 import { writeSshKey } from "#testkit/stand/stand.ts";
 import { registerSecretTools, SECRETS_PLAN_REFUSAL, unknownSecret } from "./secret-tools.ts";
 import { sessionSecrets } from "./secrets.ts";
+import { Logger } from "#protocol/log.ts";
+import { commandOutputPath, CommandOutputReader } from "#store/command-output.ts";
+import { OutputStores } from "../tasks/output-stores.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "secret-tools-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -75,7 +78,9 @@ function secretTools(sessionId: string): {
     },
     call: async () => ({}),
   };
-  registerSecretTools(pi, { mode: () => mode.now, agentDir, hub: hub as never });
+  const outputs = new OutputStores({ dir: join(agentDir, "commands"), log: new Logger("agent", () => undefined), retentionDays: () => 30 });
+  outputs.attach(sessionId);
+  registerSecretTools(pi, { mode: () => mode.now, agentDir, hub: hub as never, outputs });
   const ctx = {
     cwd: project,
     model: undefined,
@@ -102,14 +107,6 @@ function secretTools(sessionId: string): {
 }
 
 const text = (result: Result): string => result.content.map((block) => block.text).join("\n");
-
-/** Every file under a directory, its text. */
-function allText(root: string): string {
-  return readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8"))
-    .join("\n");
-}
 
 const value = (sessionId: string, name: string): string | undefined => sessionSecrets.env(sessionId)[name];
 
@@ -169,7 +166,7 @@ test("secret_get from a command: its stdout the value alone, never in its logs; 
   const loaded = await tools.call("secret_get", { name: "SC_OUT", from: { command: "printf 'command-value-1\\n' | cat; echo 'a note' >&2" } });
   assert.deepEqual(loaded.structuredContent, { name: "SC_OUT" });
   assert.equal(value("s-command", "SC_OUT"), "command-value-1");
-  const logs = allText(join(project, ".agent-workspace-tmp"));
+  const logs = outputText("s-command");
   assert.doesNotMatch(logs, /command-value-1/);
   assert.match(logs, /a note/);
   assert.match(logs, /\[secret → \$SC_OUT: 15 bytes\]/);
@@ -180,14 +177,24 @@ test("secret_get from a command: its stdout the value alone, never in its logs; 
 
   const failed = tools.call("secret_get", { name: "SC_FAILED", from: { command: "printf 'leaked-value-1'; echo 'why it failed' >&2; exit 4" } });
   await assert.rejects(failed, (error: Error) => {
-    assert.match(error.message, /^Not loaded: failed \(exit 4\)/);
+    assert.match(error.message, /^Not loaded: the command failed\.\nid: b\d+\nstate: failed\nexit_code: 4\n/);
     assert.match(error.message, /why it failed/);
     assert.doesNotMatch(error.message, /leaked-value-1/);
     return true;
   });
   assert.equal(value("s-command", "SC_FAILED"), undefined);
-  assert.doesNotMatch(allText(join(project, ".agent-workspace-tmp")), /leaked-value-1/);
+  assert.doesNotMatch(outputText("s-command"), /leaked-value-1/);
 });
+
+/** Every line a session's commands' output keeps, read from its store as any reader does. */
+function outputText(sessionId: string): string {
+  const reader = CommandOutputReader.openReadOnly(commandOutputPath(join(agentDir, "commands"), sessionId));
+  try {
+    return (reader?.commands() ?? []).flatMap((row) => reader?.readLines(row.key, { channels: ["stdout", "stderr", "file", "shown"] }) ?? []).map((line) => line.text).join("\n");
+  } finally {
+    reader?.close();
+  }
+}
 
 test("a value that cannot be a session's secret is refused: empty, too short, a NUL byte, over 64 KiB", async () => {
   const tools = secretTools("s-values");

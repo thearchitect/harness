@@ -2,12 +2,12 @@
 // anything runs, and the answer says to start the command with task_start; a command that reaches
 // its timeout is stopped, and the answer says the same. The operator's /background moves every bash
 // call running to a command task, as it runs: the call's answer names the task, the command goes on
-// without a break and without a timeout, nothing of its output is lost (its logs hold what came
-// before and after), its end is the task's event, told to the model once. A script's bash call gets
+// without a break and without a timeout, nothing of its output is lost (the session's store of
+// output holds what came before and after), its end is the task's event, told to the model once. A script's bash call gets
 // the task as its value.
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import type { CommandTask } from "#protocol/tasks.ts";
@@ -16,6 +16,7 @@ import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 import type { StandHome } from "#testkit/stand/stand.ts";
 import { until as untilFact } from "#testkit/wait.ts";
 import { readLogs } from "#hub/log-files.ts";
+import { commandOutputPath, CommandOutputReader } from "#store/command-output.ts";
 
 type Request = { agent: string; context: { messages: { role: string; content: unknown }[] } };
 
@@ -32,9 +33,15 @@ function until(model: AgentModel, condition: () => boolean, what: string): Promi
   }, what).finally(stop);
 }
 
-/** A command's full log without its lines' time stamps: what the command printed. */
-function unstamped(log: string): string {
-  return log.replace(/^\+\d{2}:\d{2}:\d{2}\.\d{3} /gm, "");
+/** What a session's task printed, as the session's store of output keeps it, read as any reader does. */
+function printed(stand: StandHome, sessionId: string, task: string | undefined): string {
+  const reader = CommandOutputReader.openReadOnly(commandOutputPath(stand.layout.commandOutput, sessionId));
+  try {
+    const row = task !== undefined ? reader?.find({ task }) : undefined;
+    return row !== undefined && reader !== undefined ? reader.readLines(row.key, { channels: ["stdout", "stderr"] }).map((line) => `${line.text}\n`).join("") : "";
+  } finally {
+    reader?.close();
+  }
 }
 
 function textOf(content: unknown): string {
@@ -56,9 +63,9 @@ function gated(file: string): string {
   return `echo before; while [ ! -e ${file} ]; do sleep 0.05; done; echo after`;
 }
 
-async function session(raw: RawDriver, stand: StandHome): Promise<{ id: string; model: AgentModel }> {
+async function session(raw: RawDriver, stand: StandHome): Promise<{ id: string; sessionId: string; model: AgentModel }> {
   const { agent } = await raw.api.request("agent_start", { cwd: stand.project });
-  return { id: agent.id, model: await raw.client.follow(raw.hub, agent.id) };
+  return { id: agent.id, sessionId: agent.sessionId, model: await raw.client.follow(raw.hub, agent.id) };
 }
 
 const says = (model: AgentModel, text: string): boolean => model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes(text));
@@ -106,7 +113,7 @@ export const quick = defineScenario({
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "run it", mode: "build" });
         await until(main.model, () => says(main.model, "it was stopped") && !main.model.running, "stopped by its timeout");
-        assert.equal(said(stand, "Stopped at its timeout (1 s). If it needs longer, start it with task_start."), 1);
+        assert.equal(said(stand, "stopped at its timeout (1 s): if it needs longer, start it with task_start"), 1);
         assert.equal(main.model.state.tasks.length, 0, "a call stopped by its timeout is no task");
       },
     },
@@ -144,7 +151,7 @@ export const operator = defineScenario({
         await until(main.model, () => says(main.model, "its end came") && !main.model.running, "its end handled");
         const ended = taskOf(main.model, command);
         assert.equal(ended?.state, "done");
-        assert.equal(unstamped(readFileSync(String(ended?.facts.log), "utf8")), "before\nafter\n", "its output whole, before and after the move");
+        assert.equal(printed(stand, main.sessionId, ended?.id), "before\nafter\n", "its output whole, before and after the move");
         assert.equal(said(stand, `${task?.id} moved from bash: done`), 1, "its end told once");
       },
     },
@@ -169,7 +176,7 @@ export const operator = defineScenario({
 
         writeFileSync(go, "");
         await until(main.model, () => says(main.model, "its end came") && !main.model.running, "its end handled");
-        assert.equal(unstamped(readFileSync(String(taskOf(main.model, command)?.facts.log), "utf8")), "before\nafter\n");
+        assert.equal(printed(stand, main.sessionId, taskOf(main.model, command)?.id), "before\nafter\n");
       },
     },
     {

@@ -61,14 +61,14 @@ describe("a task in a terminal", { skip }, () => {
     const script = innerWindow(inner, join(outer.root, "inner-window.sh"));
     outer.script([
       { toolCalls: [{ name: "task_start", args: { command: { command: script, name: "inner", timeout_s: null, expect_s: null, tty: { cols: 100, rows: 30 } } } }], on: "operator" },
-      { toolCalls: [{ name: "task_output", args: { id: "t1", until: "\\+ add" } }], on: "operator" },
+      { toolCalls: [{ name: "output_get", args: { id: "t1", wait_until_screen_matches: "\\+ add" } }], on: "operator" },
       // the operator types while this turn waits for the screen to show it
-      { toolCalls: [{ name: "task_output", args: { id: "t1", until: "hello-operator" } }], on: "operator" },
+      { toolCalls: [{ name: "output_get", args: { id: "t1", wait_until_screen_matches: "hello-operator" } }], on: "operator" },
       { toolCalls: [{ name: "task_send", args: { id: "t1", mouse: { action: "click", at: [3, 3] } } }], on: "operator" },
-      { toolCalls: [{ name: "task_output", args: { id: "t1", settled: true } }], on: "operator" },
-      { toolCalls: [{ name: "task_output", args: { id: "t1", image: true, snapshot: true } }], on: "operator" },
+      { toolCalls: [{ name: "output_get", args: { id: "t1", wait_until_settled: true } }], on: "operator" },
+      { toolCalls: [{ name: "output_get", args: { id: "t1", as_image: true, file: true } }], on: "operator" },
       { toolCalls: [{ name: "task_send", args: { id: "t1", resize: { cols: 90, rows: 28 } } }], on: "operator" },
-      { toolCalls: [{ name: "task_output", args: { id: "t1", settled: true } }], on: "operator" },
+      { toolCalls: [{ name: "output_get", args: { id: "t1", wait_until_settled: true } }], on: "operator" },
       { toolCalls: [{ name: "task_stop", args: { id: "t1" } }], on: "operator" },
       { text: "done driving it", on: "operator" },
       // the task's end, handled in the mode it was started in
@@ -82,7 +82,7 @@ describe("a task in a terminal", { skip }, () => {
     // the window's screen once the model saw it (its third request holds the wait's answer)
     await until(() => outer.requests().length >= 3, "the model saw the inner window");
     const [, shown] = toolResults(outer.requests().at(-1));
-    assert.match(shown ?? "", /\nscreen: 100x30 · cursor \d+,\d+/);
+    assert.match(shown ?? "", /\nscreen:\n {2}columns: 100\n {2}rows: 30\n/);
     assert.match(shown ?? "", /\+ add/);
 
     // a client of the hub opens the same screen and follows its changes
@@ -108,7 +108,7 @@ describe("a task in a terminal", { skip }, () => {
     await window.waitForText((text) => text.includes("gives it back"));
     await window.type("hello-operator");
     // the model sees it and drives on to its end; the window's copy of the task's screen shows it too
-    await until(() => outer.requests().some((request) => toolResults(request).some((result) => result.includes("until: the screen shows hello-operator"))), "the model saw what the operator typed");
+    await until(() => outer.requests().some((request) => toolResults(request).some((result) => result.includes("screen_matched: true") && result.includes("hello-operator"))), "the model saw what the operator typed");
     await window.waitForText((text) => text.includes("hello-operator"));
     // given back, the session shown again: its last answer
     await window.act("terminal.toggle");
@@ -117,17 +117,18 @@ describe("a task in a terminal", { skip }, () => {
 
     const results = toolResults(outer.requests().at(-1));
     const [, , typed, clicked, settled, kept, resized, afterResize, stopped] = results;
-    assert.match(typed ?? "", /\nuntil: the screen shows hello-operator/, "the model sees what the operator typed in its window");
+    assert.match(typed ?? "", /\nscreen_matched: true/, "the model sees what the operator typed in its window");
+    assert.match(typed ?? "", /hello-operator/);
     assert.doesNotMatch(clicked ?? "", /refused|outside the screen/, `the window asked for the mouse: ${clicked}`);
-    assert.match(settled ?? "", /\nscreen: 100x30 /);
-    const image = /\nimage: (\S+\.png)/.exec(kept ?? "")?.[1] ?? "";
-    const snapshot = /\nsnapshot: (\S+\.txt)/.exec(kept ?? "")?.[1] ?? "";
+    assert.match(settled ?? "", /\nscreen:\n {2}columns: 100\n {2}rows: 30\n/);
+    const image = /\nimage:\n {2}path: (\S+\.png)/.exec(kept ?? "")?.[1] ?? "";
+    const snapshot = /\nfile:\n {2}path: (\S+\.txt)/.exec(kept ?? "")?.[1] ?? "";
     assert.ok(existsSync(image) && existsSync(snapshot), kept);
     const picture = PNG.sync.read(readFileSync(image));
     assert.ok(picture.width > 100 && picture.height > 30, "the PNG decodes");
-    assert.match(readFileSync(snapshot, "utf8"), /\d│.*\+ add/);
+    assert.match(readFileSync(snapshot, "utf8"), /\+ add/);
     assert.match(resized ?? "", /t1/);
-    assert.match(afterResize ?? "", /\nscreen: 90x28 /);
+    assert.match(afterResize ?? "", /\nscreen:\n {2}columns: 90\n {2}rows: 28\n/);
     assert.match(stopped ?? "", /state: stopped/);
 
     // the client's copy: every change after its screen, numbered without a gap, the resize among them

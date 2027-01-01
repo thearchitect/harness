@@ -17,6 +17,7 @@ import type { ChildAgents } from "../host.ts";
 import { Commands } from "./command.ts";
 import { BashCalls } from "../tools/builtins.ts";
 import { EVENT_MESSAGE_TYPE, Journal } from "./journal.ts";
+import { OutputStores } from "./output-stores.ts";
 import { Subagents } from "./subagent.ts";
 import { TaskBook } from "./tasks.ts";
 import { localIso, registerTaskTools } from "./tools.ts";
@@ -29,6 +30,7 @@ import { Timers, type WaitingTimer } from "./timer.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { SECRET_MASK, sessionSecrets } from "../tools/secrets.ts";
 import { Logger } from "#protocol/log.ts";
+import { commandOutputPath, CommandOutputWriter } from "#store/command-output.ts";
 
 /** The timers' wall clock in these tests: 2027-01-02T08:00 in this machine's time zone. */
 const NOW = new Date(2027, 0, 2, 8, 0).getTime();
@@ -43,7 +45,7 @@ type Tool = { name: string; parameters: { properties: Record<string, { required?
 type Command = { handler(args: string, ctx: ExtensionContext): Promise<void> };
 
 /** The extension API and a session as far as the task tools use them: what they send and record, the tools and commands they register. */
-function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" | "build"; hub?: HubRequests; branch?: Entry[]; clock?: ManualClock } = {}) {
+function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" | "build"; hub?: HubRequests; branch?: Entry[]; clock?: ManualClock; outputsDir?: string } = {}) {
   const sent: Sent[] = [];
   const sentListeners: (() => void)[] = [];
   const entries: Entry[] = options.branch ?? [];
@@ -93,10 +95,14 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
   const journal = new Journal();
   book.attach(pi);
   journal.attach(pi, ctx);
-  const commandTasks = new Commands({ book, journal, log: new Logger("agent", () => undefined) });
+  // the sessions' stores of output: each setup its own, unless it reads another's
+  const outputsDir = options.outputsDir ?? mkdtempSync(join(dir, "commands-"));
+  const outputs = new OutputStores({ dir: outputsDir, log: new Logger("agent", () => undefined), retentionDays: () => 30 });
+  outputs.attach("session-1");
+  const commandTasks = new Commands({ book, journal, log: new Logger("agent", () => undefined), outputs });
   const told: WaitingTimer[][] = [];
   const timers = new Timers({ book, journal, clock: options.clock ?? new ManualClock(NOW), tell: (waiting) => told.push(waiting) });
-  const subagents = new Subagents({ book, journal, mode: () => options.mode ?? "build", children: {} as ChildAgents, madness: () => false, publishLane: () => undefined, sessionsDir: join(dir, "sessions") });
+  const subagents = new Subagents({ book, journal, mode: () => options.mode ?? "build", children: {} as ChildAgents, madness: () => false, publishLane: () => undefined, sessionsDir: join(dir, "sessions"), outputs });
   registerTaskTools(pi, {
     book,
     journal,
@@ -112,7 +118,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
     hub: options.hub ?? ({} as HubRequests),
     operatorMachine: () => "artem@laptop",
     senderName: () => "the planner",
-    logRetentionDays: () => 30,
+    outputs,
   });
   const call = (name: string, params: Record<string, unknown>): Promise<Result> => {
     const tool = tools.get(name);
@@ -131,7 +137,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
     await told;
     return started;
   };
-  return { sent, entries, commands, tools, ctx, call, nextSent, run, book, told, commandTasks, reload };
+  return { sent, entries, commands, tools, ctx, call, nextSent, run, book, told, commandTasks, reload, outputs, outputsDir };
 }
 
 test("a task's end is handled in the mode of the run that started it: idle, it starts a run of that mode", async () => {
@@ -147,17 +153,17 @@ test("a task's end is handled in the mode of the run that started it: idle, it s
 });
 
 test("a task printing across a reload: its output masked and recorded whole, its end told; nothing holds the stale context", async () => {
-  const { call, reload, commandTasks } = setup();
+  const { call, reload, commandTasks, outputs } = setup();
   sessionSecrets.set("session-1", "RELOAD_TOKEN", "hunter2-across-reload");
   await call("task_start", { command: { command: 'echo before; read line; echo "got $line"; echo after', timeout_s: 60, expect_s: 60 } });
   reload();
   commandTasks.send("t1", "hunter2-across-reload\n");
   const end = await commandTasks.ended("t1");
   assert.equal(end.task?.state, "done");
-  const log = readFileSync(end.task?.kind === "command" ? end.task.facts.log : "", "utf8");
-  assert.match(log, /before\n.*got \*+\n.*after\n/s);
-  assert.ok(log.includes(`got ${SECRET_MASK}`), "the secret masked after the reload");
-  assert.ok(!log.includes("hunter2"), "never the value");
+  const store = outputs.own();
+  const text = store.readLines(store.find({ task: "t1" })?.key ?? -1, { channels: ["stdout", "stderr"] }).map((line) => `${line.text}\n`).join("");
+  assert.equal(text, `before\ngot ${SECRET_MASK}\nafter\n`);
+  assert.ok(!text.includes("hunter2"), "never the value: the secret masked after the reload");
 });
 
 test("task_start takes no notify; a subagent's task names its mode, any of the three", async () => {
@@ -220,22 +226,25 @@ test("task_list gives a row per task; task_get one whole with its events; a one-
   await assert.rejects(call("task_get", { id: "t9" }), /no task t9: task_list lists/);
 });
 
-test("a command's log the hub removed after its period: task_get notes it, task_output says it after its block and refuses to read it", async () => {
+test("a command's output read after a restart from the store, its end as its agent told it; once removed, output_get says it is not kept", async () => {
   const ran = setup();
-  await ran.run({ command: "echo kept", name: "old" });
+  await ran.run({ command: "echo kept; exit 3", name: "old" });
   const task = ran.book.get("t1");
   assert.ok(task !== undefined && task.kind === "command");
-  // the task as an agent after a restart knows it: from its record, no process of its own
-  const later = setup();
+  ran.outputs.close();
+  // the task as an agent after a restart knows it: from its record and the store, no process of its own
+  const later = setup({ outputsDir: ran.outputsDir });
   later.book.record(task);
-  assert.equal((await later.call("task_get", { id: "t1" })).structuredContent?.["note"], undefined, "its log is there");
-  rmSync(join(task.facts.log, ".."), { recursive: true, force: true });
+  const read = (await later.call("output_get", { id: "t1" })).structuredContent ?? {};
+  assert.equal(read["state"], "failed");
+  assert.equal(read["exit_code"], 3);
+  assert.match(String(read["text"]), /^1 \+\d{2}:\d{2}:\d{2}\.\d{3} stdout kept$/);
+  later.outputs.close();
+  rmSync(join(ran.outputsDir, "session-1.db"));
 
-  assert.equal((await later.call("task_get", { id: "t1" })).structuredContent?.["note"], "log removed: older than 30 days");
-  const block = await later.call("task_output", { id: "t1" });
-  assert.match(block.content[0]?.text ?? "", /\n\nlog removed: older than 30 days$/);
-  await assert.rejects(later.call("task_output", { id: "t1", offset: 0 }), /^Error: log removed: older than 30 days$/);
-  await assert.rejects(later.call("task_output", { id: "t1", tail_lines: 5 }), /^Error: log removed: older than 30 days$/);
+  const gone = setup({ outputsDir: ran.outputsDir });
+  gone.book.record(task);
+  await assert.rejects(gone.call("output_get", { id: "t1" }), /^Error: t1: its output is not kept — older than 30 days, or from before harness kept output in log\/commands\//);
 });
 
 test("event_list gives a row per event; event_get one whole", async () => {
@@ -319,9 +328,9 @@ function fakeHub(sessions: FakeSession[]) {
 }
 
 /** Another session's journal: a conversation, a command task with its event, another session's message, an image, a mode entry. */
-function otherJournal(log: string): string[] {
+function otherJournal(): string[] {
   const at = "2026-12-29T10:00:00.000Z";
-  const task = { id: "t1", kind: "command", name: "deploy", title: "deploy", state: "running", startedAt: 0, resultMode: "build", facts: { command: "deploy", cwd: dir, log, outputBytes: 0, outputLines: 2 } };
+  const task = { id: "t1", kind: "command", name: "deploy", title: "deploy", state: "running", startedAt: 0, resultMode: "build", facts: { command: "deploy", cwd: dir, outputBytes: 0, outputLines: 2 } };
   return [
     { type: "message", timestamp: at, message: { role: "user", content: "Check the deploy\nplease" } },
     { type: "message", timestamp: at, message: { role: "assistant", content: [{ type: "text", text: "Looking at it." }, { type: "toolCall", name: "bash", arguments: { command: "ls" } }] } },
@@ -334,19 +343,27 @@ function otherJournal(log: string): string[] {
   ].map((entry) => JSON.stringify(entry));
 }
 
-/** The hub of the tests below: another session at work, a stored subagent's session it started, this session, a long session. */
+/**
+ * The hub of the tests below: another session at work, a stored subagent's session it started, this
+ * session, a long session; the other session's task's output in its store, among the stores of
+ * `outputsDir` (this session's setup takes it).
+ */
 function hubOfSessions() {
-  const log = join(dir, `deploy-${Math.random().toString(36).slice(2)}.log`);
-  writeFileSync(log, "+00:00:01.000 uploading\n+00:00:02.000 waiting for the health check\n");
+  const outputsDir = mkdtempSync(join(dir, "commands-"));
+  const other = CommandOutputWriter.open(commandOutputPath(outputsDir, OTHER), { log: new Logger("agent", () => undefined), keepAfter: 0 });
+  const { key } = other.begin({ kind: "task", task: "t1", toolCallId: "c1", command: "deploy", startedAt: 0, terminal: false });
+  other.line(key, { at: 1000, channel: "stdout", text: "uploading", bytes: 10 });
+  other.line(key, { at: 2000, channel: "stdout", text: "waiting for the health check", bytes: 29 });
+  other.close();
   const otherPath = join(dir, "other.jsonl");
   const long = Array.from({ length: 300 }, (_, index) => JSON.stringify({ type: "message", timestamp: "2026-12-29T10:00:00.000Z", message: { role: "user", content: `message ${index + 1}` } }));
   const fake = fakeHub([
-    { item: item(OTHER, otherPath, 8, { name: "deploy watch", modified: 3000, firstMessage: "Check the deploy" }), lines: otherJournal(log), agent: agentOf("agent-other", OTHER, otherPath, "running") },
+    { item: item(OTHER, otherPath, 8, { name: "deploy watch", modified: 3000, firstMessage: "Check the deploy" }), lines: otherJournal(), agent: agentOf("agent-other", OTHER, otherPath, "running") },
     { item: item(STORED, join(dir, "stored.jsonl"), 1, { modified: 2000, subagent: true, parentSession: otherPath, firstMessage: "Map it" }), lines: [JSON.stringify({ type: "message", message: { role: "user", content: "Map it" } })] },
     { item: item("session-1", join(dir, "own.jsonl"), 0, { modified: 1000 }), lines: [] },
     { item: item("019a0000-dddd-7000-8000-000000000004", join(dir, "long.jsonl"), 300, { modified: 500 }), lines: long },
   ]);
-  return { ...fake, log };
+  return { ...fake, outputsDir };
 }
 
 test("task_start { session: { subagent: false } }: a session of the workspace by a window's operations — its name, its model, its first message marked with this session, its tab at the end of the first block; no task, no event", async () => {
@@ -467,19 +484,20 @@ test("transcript_list keeps within the answer's limit: at most 200 rows, `next` 
   assert.ok(Buffer.byteLength(answer.content[0]?.text ?? "") < 100 * 1024, "under the answer limit");
 });
 
-test("another session's tasks and events read as one's own: by `<session>/t1`, by its session, through a subagent's task (`t1/t1`); its command's output from its log", async () => {
-  const { hub, log } = hubOfSessions();
-  const { call, book } = setup({ hub });
+test("another session's tasks and events read as one's own: by `<session>/t1`, by its session, through a subagent's task (`t1/t1`); its command's output from its store", async () => {
+  const { hub, outputsDir } = hubOfSessions();
+  const { call, book } = setup({ hub, outputsDir });
   const tasks = (await call("task_list", { session: "019a0000-aaaa" })).structuredContent?.tasks;
   assert.deepEqual(tasks, [{ id: "t1", name: "deploy", state: "running" }]);
-  const one = (await call("task_get", { id: `${OTHER}/t1` })).structuredContent as { task: { id: string; facts: { log: string } }; events: { id: string }[] };
-  assert.equal(one.task.facts.log, log);
+  const one = (await call("task_get", { id: `${OTHER}/t1` })).structuredContent as { task: { id: string }; events: { id: string }[] };
+  assert.equal(one.task.id, "t1");
   assert.deepEqual(one.events.map((event) => event.id), ["e1"]);
-  // its last event's block, as for one's own
-  const output = await call("task_output", { id: `${OTHER}/t1` });
-  assert.equal(output.content[0]?.text, "t1 deploy printed a watched line");
-  const lines = await call("task_output", { id: `${OTHER}/t1`, tail_lines: 1 });
-  assert.match(lines.content[0]?.text ?? "", /waiting for the health check$/);
+  // its output read-only from its session's store, its agent running or not
+  const output = (await call("output_get", { id: `${OTHER}/t1` })).structuredContent ?? {};
+  assert.deepEqual([output["id"], output["state"], output["line_count"]], [`${OTHER}/t1`, "running", 2]);
+  assert.equal(output["text"], "1 +00:00:01.000 stdout uploading\n2 +00:00:02.000 stdout waiting for the health check");
+  const lines = (await call("output_get", { id: `${OTHER}/t1`, lines: "-1:" })).structuredContent ?? {};
+  assert.equal(lines["text"], "2 +00:00:02.000 stdout waiting for the health check");
   const events = (await call("event_list", { session: OTHER })).structuredContent?.events as { id: string }[];
   assert.deepEqual(events.map((event) => event.id), ["e1"]);
   const event = (await call("event_get", { id: `${OTHER}/e1` })).structuredContent?.event as { text: string };
@@ -494,15 +512,34 @@ test("another session's tasks and events read as one's own: by `<session>/t1`, b
   assert.equal(rows.session, OTHER);
 });
 
-test("another session's running command with no event yet: its task_output is its state, its log and its last lines", async () => {
-  const log = join(dir, "quiet.log");
-  writeFileSync(log, "+00:00:01.000 started\n");
-  const task = { id: "t1", kind: "command", name: "server", title: "server", state: "running", startedAt: 0, resultMode: "build", facts: { command: "server", cwd: dir, log, outputBytes: 0, outputLines: 1 } };
-  const path = join(dir, "quiet.jsonl");
-  const { hub } = fakeHub([{ item: item(OTHER, path, 1), lines: [JSON.stringify({ type: "custom", customType: "harness-task", data: writeEntry(ENTRY_TYPES.task, { task }) })] }]);
-  const { call } = setup({ hub });
-  const output = await call("task_output", { id: `${OTHER}/t1` });
-  assert.equal(output.content[0]?.text, `${OTHER}/t1 server: running\nlog: ${log}\n\n+00:00:01.000 started`);
+test("output_get's forms: a range, a search with its surroundings, a channel, every command of the session; the bound's counts; a file of the whole selection", async () => {
+  const { call, run } = setup();
+  await run({ command: "seq 1 3000; echo oops >&2", name: "many" });
+  await run({ command: "echo one oops more", name: "another" });
+  const last = (await call("output_get", { id: "t1" })).structuredContent ?? {};
+  assert.deepEqual([last["line_count"], last["first_line"], last["last_line"]], [3001, 2952, 3001], "its last 50 lines");
+  const range = (await call("output_get", { id: "t1", lines: "10:12" })).structuredContent ?? {};
+  assert.deepEqual([range["selected_line_count"], range["returned_line_count"]], [3, 3]);
+  assert.match(String(range["text"]), /^10 \+[\d:.]+ stdout 10\n11 \+[\d:.]+ stdout 11\n12 \+[\d:.]+ stdout 12$/);
+  const bounded = (await call("output_get", { id: "t1", lines: "1:" })).structuredContent ?? {};
+  assert.deepEqual([bounded["selected_line_count"], bounded["first_line"]], [3001, 1], "the bound keeps the start");
+  assert.equal(bounded["last_line"], bounded["returned_line_count"]);
+  assert.ok(Number(bounded["returned_line_count"]) < 2000 && Buffer.byteLength(String(bounded["text"])) <= 50 * 1024, "at most 50 KB: the bytes bound before the lines'");
+  const found = (await call("output_get", { id: "t1", grep: "^oops$", context_lines: 1 })).structuredContent ?? {};
+  assert.equal(found["match_count"], 1);
+  assert.match(String(found["text"]), /^3000 \+[\d:.]+ stdout 3000\n3001 \+[\d:.]+ stderr oops$/);
+  const errors = (await call("output_get", { id: "t1", channel: "stderr" })).structuredContent ?? {};
+  assert.match(String(errors["text"]), /^3001 \+[\d:.]+ stderr oops$/);
+  const everywhere = (await call("output_get", { grep: "oops" })).structuredContent as { match_count: number; command_count: number; matches: { id: string; first_line: number }[] };
+  assert.deepEqual([everywhere.match_count, everywhere.command_count], [2, 2]);
+  assert.deepEqual(everywhere.matches.map((block) => [block.id, block.first_line]), [["t1", 3001], ["t2", 1]]);
+  const whole = (await call("output_get", { id: "t1", file: true })).structuredContent?.["file"] as { path: string; line_count: number };
+  assert.equal(whole.line_count, 3001);
+  assert.match(whole.path, /\/output\/t1-all-1-3001\.txt$/);
+  assert.equal(readFileSync(whole.path, "utf8").split("\n")[3000], "oops", "plain text: no numbers, stamps or channels");
+  await assert.rejects(call("output_get", {}), /give the command's id, or grep without it/);
+  await assert.rejects(call("output_get", { id: "t1", lines: "12:10" }), /lines: 12:10 ends before it starts/);
+  await assert.rejects(call("output_get", { id: "b7" }), /b7: its output is not kept/);
 });
 
 test("task_start { timer }: exactly one of at and in_s, a message, nothing else, never past; the hub is told what waits", async () => {
@@ -526,7 +563,7 @@ test("task_start { timer }: exactly one of at and in_s, a message, nothing else,
     { taskId: "t1", at: new Date(2027, 0, 2, 9, 30).getTime() },
     { taskId: "t2", at: NOW + 90_000 },
   ]);
-  await assert.rejects(call("task_output", { id: "t1" }), /t1 is a timer: it has no output/);
+  await assert.rejects(call("output_get", { id: "t1" }), /t1 is a timer: it has no output/);
   await assert.rejects(call("task_send", { id: "t1", text: "x" }), /t1 is a timer: it takes no input/);
 });
 
@@ -555,51 +592,56 @@ test("the operator's /task-list records every task with its events as a grey ent
   assert.equal(sent.length, before, "nothing more to the model");
 });
 
-test("a task in a terminal: task_output waits for its screen and tells it numbered, with styles, an image and a snapshot; task_send types, presses keys, clicks as the program asked, resizes", async () => {
+test("a task in a terminal: output_get waits for its screen and tells it numbered, with styles, an image and a file; task_send types, presses keys, clicks as the program asked, resizes", async () => {
   const { call, nextSent, commandTasks: commandsOf } = setup();
   // a program that asks for the mouse (SGR) and echoes what it reads, raw, as hex
   const program = "stty raw -echo; printf '\\033[?1000h\\033[?1006h\\033[1;32mready\\033[0m\\r\\n'; while :; do c=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' '); printf '%s ' \"$c\"; done";
   await call("task_start", { command: { command: program, timeout_s: null, expect_s: null, tty: { cols: 80, rows: 6 } } });
   // a failure leaves no program behind: the file's process ends with its tests
   after(() => commandsOf.stop("t1", "model"));
-  const ready = await watched(call("task_output", { id: "t1", until: "ready", styles: true }), "the screen shows ready");
-  const text = ready.content[0]?.text ?? "";
-  assert.match(text, /^t1 .*: running · [\d.]+ s\nlog: .*combined\.log · screen: .*screen\.txt · cast: .*screen\.cast\n\nscreen: 80x6 · cursor 1,2\n\n1│ready\n/);
-  assert.match(text, /\nstyles:\n1│ 1-5 bold fg #0dbc79\n/);
-  assert.match(text, /\nuntil: the screen shows ready$/);
+  const ready = (await watched(call("output_get", { id: "t1", wait_until_screen_matches: "ready", with_styles: true }), "the screen shows ready")).structuredContent ?? {};
+  assert.deepEqual([ready["id"], ready["state"], ready["screen_matched"]], ["t1", "running", true]);
+  assert.deepEqual(ready["screen"], { columns: 80, rows: 6, cursor_column: 1, cursor_row: 2, alternate_screen_shown: false });
+  assert.match(String(ready["text"]), /^1│ready\n2│/);
+  assert.match(String(ready["styles"]), /^1│ 1-5 bold fg #0dbc79$/m);
 
   await call("task_send", { id: "t1", text: "a", keys: ["enter", "ctrl+c"], mouse: { action: "click", at: [3, 2] } });
-  const typed = await watched(call("task_output", { id: "t1", until: "3b 32 6d", image: true, snapshot: true }), "the screen shows the click's release");
+  const typed = (await watched(call("output_get", { id: "t1", wait_until_screen_matches: "3b 32 6d", as_image: true }), "the screen shows the click's release")).structuredContent ?? {};
   // a, Enter, Ctrl+C, then the click's press and release in SGR: ESC [ < 0 ; 3 ; 2 M … m
-  assert.match(typed.content[0]?.text ?? "", /2│61 0d 03 1b 5b 3c 30 3b 33 3b 32 4d 1b 5b 3c 30 3b 33 3b 32 6d\n/);
-  const kept = typed.content[0]?.text ?? "";
-  const image = /\nimage: (\S+\.png)/.exec(kept)?.[1] ?? "";
-  const snapshot = /\nsnapshot: (\S+\.txt)/.exec(kept)?.[1] ?? "";
+  assert.match(String(typed["text"]), /2│61 0d 03 1b 5b 3c 30 3b 33 3b 32 4d 1b 5b 3c 30 3b 33 3b 32 6d/);
+  const image = (typed["image"] as { path: string }).path;
   assert.equal(readFileSync(image).subarray(1, 4).toString(), "PNG");
-  assert.match(readFileSync(snapshot, "utf8"), /^screen: 80x6 .*\n\n1│ready\n2│61 0d 03/);
+  assert.match(image, /\/output\/t1-screen-1\.png$/);
+  const kept = (await call("output_get", { id: "t1", file: true })).structuredContent?.["file"] as { path: string };
+  assert.match(readFileSync(kept.path, "utf8"), /^ready\n61 0d 03/);
+  const lines = (await call("output_get", { id: "t1", grep: "ready" })).structuredContent ?? {};
+  assert.equal(lines["text"], "1│ready", "a terminal's lines, numbered in its gutter");
 
   await call("task_send", { id: "t1", resize: { cols: 70, rows: 8 } });
-  const resized = await watched(call("task_output", { id: "t1", settled: true }), "the program drew its answer to the resize");
-  assert.match(resized.content[0]?.text ?? "", /\nscreen: 70x8 /);
+  const resized = (await watched(call("output_get", { id: "t1", wait_until_settled: true }), "the program drew its answer to the resize")).structuredContent ?? {};
+  assert.deepEqual([(resized["screen"] as { columns: number }).columns, (resized["screen"] as { rows: number }).rows], [70, 8]);
 
   await assert.rejects(call("task_send", { id: "t1", keys: ["hyper"] }), /no key is called "hyper"/);
   await assert.rejects(call("task_send", { id: "t1", mouse: { action: "click", at: [90, 1] } }), /outside the screen \(70x8\)/);
   const told = nextSent();
   await call("task_stop", { id: "t1" });
   await told;
-  const ended = await call("task_output", { id: "t1", styles: true });
-  assert.match(ended.content[0]?.text ?? "", /\nscreen: 70x8 · cursor \d+,\d+ · (killed by SIG\w+|exited \d+)\n\n1│ready\n/);
+  const ended = (await call("output_get", { id: "t1", with_styles: true })).structuredContent ?? {};
+  assert.equal(ended["state"], "stopped");
+  assert.match(String(ended["text"]), /^1│ready\n/);
+  assert.equal((ended["screen"] as { columns: number }).columns, 70);
 });
 
 test("a command without a terminal: keys, mouse and resize refused, the screen's options refused; a task in a terminal whose program asked for no mouse refuses a click", async () => {
   const { call } = setup();
   await call("task_start", { command: { command: "read line", timeout_s: null, expect_s: null } });
   await assert.rejects(call("task_send", { id: "t1", keys: ["enter"] }), /runs without a terminal: keys, mouse and resize are a terminal task's/);
-  await assert.rejects(call("task_output", { id: "t1", settled: true }), /runs without a terminal: styles, image, snapshot, until and settled/);
+  await assert.rejects(call("output_get", { id: "t1", wait_until_settled: true }), /runs without a terminal: with_styles, as_image, wait_until_screen_matches and wait_until_settled/);
   await call("task_start", { command: { command: "sleep 600", timeout_s: null, expect_s: null, tty: {} } });
   await assert.rejects(call("task_send", { id: "t2", mouse: { action: "click", at: [1, 1] } }), /mouse: the program asked for no mouse reports: it reads keys only/);
-  const output = await call("task_output", { id: "t2" });
-  assert.match(output.content[0]?.text ?? "", /\nscreen: 120x40 /, "120×40 when absent");
+  const output = (await call("output_get", { id: "t2" })).structuredContent ?? {};
+  assert.deepEqual([(output["screen"] as { columns: number }).columns, (output["screen"] as { rows: number }).rows], [120, 40], "120×40 when absent");
+  await assert.rejects(call("output_get", { id: "t2", channel: "stdout" }), /t2 runs in a terminal: it has no channels/);
   await call("task_stop", { id: "t1" });
   await call("task_stop", { id: "t2" });
 });

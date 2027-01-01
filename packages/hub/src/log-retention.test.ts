@@ -1,6 +1,7 @@
 // The hub's pass over the logs it owns (log-retention.ts): on its clock and the files' times, never
-// the real time. Commands' logs of sessions whose agent does not run go after their period, only
-// the folders of commandLogDir's form; agents' stderr once they ended; the service's file moved into
+// the real time. The stores of output (log/commands/<session>.db) of sessions whose agent does not
+// run go after their period or once their session is no more (when the sessions were listed);
+// agents' stderr once they ended; the service's file moved into
 // its day and the old days removed; update's phases' logs; each period read at each pass.
 
 import assert from "node:assert/strict";
@@ -10,8 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ManualClock } from "#protocol/clock.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { sessionWorkspaceRoot } from "#store/session-workspace.ts";
-import { LogRetention, type LogRetentionEvent, type RetentionSession } from "./log-retention.ts";
+import { LogRetention, type LogRetentionEvent } from "./log-retention.ts";
 
 const DAY = 24 * 3600 * 1000;
 const NOW = Date.parse("2026-12-20T12:00:00Z");
@@ -51,52 +51,62 @@ function stand(): Stand {
   return { home, clock, days, running, told, retention };
 }
 
-/** A session of a project of its own, created 40 days before NOW, and its workspace as its agent names it. */
-async function session(id: string): Promise<{ session: RetentionSession; workspace: string }> {
-  const cwd = mkdtempSync(join(tmpdir(), "retention-project-"));
-  const created = NOW - 40 * DAY;
-  return { session: { id, cwd, created }, workspace: await sessionWorkspaceRoot(cwd, { id, timestamp: new Date(created).toISOString() }) };
+/** A session's store of output (its database, and a -wal beside it when `wal` says how old), last written `daysAgo` before NOW. */
+function store(home: string, session: string, daysAgo: number, wal?: number): string {
+  const path = file(join(layoutOf(home).commandOutput, `${session}.db`), "db", daysAgo);
+  if (wal !== undefined) {
+    file(`${path}-wal`, "wal", wal);
+  } else {
+    // no write-ahead log left
+  }
+  return path;
 }
 
-test("commands' logs older than their period go, a fresh one and a running session's stay; plans and task files never", async () => {
-  const { retention, running, told } = stand();
-  const ended = await session("s-ended");
-  const live = await session("s-live");
+test("a store of output not written for its period goes with its -wal, a fresh one and a running session's stay; one set aside goes once old", async () => {
+  const { home, retention, running, told } = stand();
   running.sessions.add("s-live");
+  const old = store(home, "s-old", 40, 35);
+  const fresh = store(home, "s-fresh", 2);
+  // written long ago, its -wal lately: kept by its newest write
+  const touched = store(home, "s-touched", 60, 1);
+  const live = store(home, "s-live", 60);
+  const aside = file(join(layoutOf(home).commandOutput, "s-broken.db.corrupt-1795000000000"), "broken", 40);
 
-  const oldBash = file(join(ended.workspace, "bash", "1795000000000-call0001", "combined.log"), "old\n", 40);
-  const oldTask = file(join(ended.workspace, "tasks", "1795000000001-call0002", "combined.log"), "old task\n", 31);
-  const fresh = file(join(ended.workspace, "tasks", "1795000000002-call0003", "combined.log"), "fresh\n", 2);
-  // a folder written long ago whose newest file is recent: kept by its newest file
-  file(join(ended.workspace, "bash", "1795000000003-call0004", "stdout.log"), "", 60);
-  const touched = file(join(ended.workspace, "bash", "1795000000003-call0004", "combined.log"), "", 1);
-  const plan = file(join(ended.workspace, "plan.md"), "the plan\n", 90);
-  const taskFile = file(join(ended.workspace, "tasks", "110-log-retention.md"), "a task\n", 90);
-  const notes = file(join(ended.workspace, "tasks", "notes", "a.md"), "notes\n", 90);
-  const liveOld = file(join(live.workspace, "tasks", "1795000000004-call0005", "combined.log"), "silent for long\n", 60);
+  await retention.pass([{ id: "s-old" }, { id: "s-fresh" }, { id: "s-touched" }, { id: "s-live" }]);
 
-  await retention.pass([ended.session, live.session]);
-
-  assert.ok(!existsSync(join(oldBash, "..")) && !existsSync(join(oldTask, "..")), "the old commands' folders are gone");
-  for (const kept of [fresh, touched, plan, taskFile, notes, liveOld]) {
+  assert.ok(!existsSync(old) && !existsSync(`${old}-wal`) && !existsSync(aside), "the old store and the one set aside are gone");
+  for (const kept of [fresh, touched, `${touched}-wal`, live]) {
     assert.ok(existsSync(kept), `${kept} is kept`);
   }
-  assert.deepEqual(told, [{ event: "logs_removed", kind: "command-logs", count: 2, bytes: "old\n".length + "old task\n".length }]);
+  assert.deepEqual(told, [{ event: "logs_removed", kind: "command-output", count: 3, bytes: "db".length + "wal".length + "broken".length }]);
+});
+
+test("a store of a session that is no more goes, however fresh; none when the sessions could not be listed", async () => {
+  const { home, retention, told } = stand();
+  const gone = store(home, "s-gone", 1);
+  const there = store(home, "s-there", 1);
+
+  await retention.pass([], false);
+  assert.ok(existsSync(gone), "not listed: no session is taken for gone");
+
+  await retention.pass([{ id: "s-there" }]);
+  assert.ok(!existsSync(gone), "its session is no more");
+  assert.ok(existsSync(there));
+  assert.deepEqual(told.map((each) => each.kind), ["command-output"]);
 });
 
 test("commands' period is read at each pass", async () => {
-  const { retention, days, told } = stand();
-  const ended = await session("s-ended");
-  const log = file(join(ended.workspace, "tasks", "1795000000000-call0001", "combined.log"), "x\n", 5);
+  const { home, retention, days, told } = stand();
+  const path = store(home, "s-ended", 5);
 
-  await retention.pass([ended.session]);
-  assert.ok(existsSync(log), "within 30 days");
+  await retention.pass([{ id: "s-ended" }]);
+  assert.ok(existsSync(path), "within 30 days");
   assert.equal(told.length, 0);
 
   days.commands = 1;
-  await retention.pass([ended.session]);
-  assert.ok(!existsSync(log), "the setting changed: the next pass takes it");
-  assert.deepEqual(told.map((each) => each.kind), ["command-logs"]);
+  await retention.pass([{ id: "s-ended" }]);
+  assert.ok(!existsSync(path), "the setting changed: the next pass takes it");
+  assert.deepEqual(told.map((each) => each.kind), ["command-output"]);
 });
 
 test("an agent's stderr goes once it ended and is old; a running agent's stays", async () => {

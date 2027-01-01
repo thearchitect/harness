@@ -15,7 +15,7 @@ const TAB_STOP = 8;
 export const OUTPUT_STAMP = /^\+\d{2,}:\d{2}:\d{2}\.\d{3} /;
 
 /**
- * A stamped log (a command's combined.log, view.log) as a terminal's lines would show it: each line
+ * Stamped lines (a command's output as a task's view reads it) as a terminal's lines would show it: each line
  * played on its own, after its stamp — the stamp is harness's, not the process's, so a CR returns to
  * the line's own start and its tabs count from there.
  */

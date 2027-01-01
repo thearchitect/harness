@@ -1,8 +1,8 @@
 // The files a recorded command redirects into, followed while it writes them (record.ts names each
 // one before bash opens it, and its end): what they get is read from them as it grows and given to
 // the command's output (run.ts), never written to them. Only regular files are followed — a
-// device, a pipe or a terminal is not a file kept — and never the command's own logs (a redirect
-// into its own combined.log would feed itself).
+// device, a pipe or a terminal is not a file kept — and never a file in the directory of the
+// sessions' stores of output (a redirect into a store would feed itself).
 
 import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync, type Stats } from "node:fs";
 import { dirname, sep } from "node:path";

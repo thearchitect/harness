@@ -16,7 +16,7 @@ never the operator's word.
 
 A session's **tasks** are the work it runs on its own: a **command** (a shell command in its
 process group, in the session's shell — the settings' shell and prefix, with `pipefail` —
-recorded whole in `<session workspace>/tasks/<time>-<call>/`, its verdict over every command in it,
+recorded whole in the session's store of output, its verdict over every command in it,
 as bash's is: [tools.md](tools.md#commands-are-recorded-whole)), a
 **subagent**'s task, or a **timer** ([below](#timers)). They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
 session's items: what lives long first — live subagents, then live background processes (commands
@@ -135,7 +135,7 @@ pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo
 | `task_get` | one task whole by its reference, with its events |
 | `task_send` | a command's stdin as given; a subagent's next message; any other session's message, by its id; a task in a terminal's `resize`, `text`, `keys` and `mouse`, in that order |
 | `task_stop` | stops a command's process group, or a subagent's work: its run and all its tasks |
-| `task_output` | a command's block, running or ended, as its events tell it; asked for lines, from its whole log, stamped: a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` (after the stamp); a task in a terminal's screen, with `styles`, `image`, `snapshot`, `until`, `settled` |
+| `output_get` | a command's output — a bash call's (`b57`), a task's (`t12`), another session's (`<session>/t12`, `t3/t1`) — as its events tell it: its last 50 lines, numbered, stamped and named by their channel; `lines` a range, `grep` the lines that match with `context_lines`, `grep` without `id` every command of the session, `channel`; at most 2000 lines or 50 KB, `file` the whole selection into a file; a task in a terminal's screen, with `with_styles`, `as_image`, `wait_until_screen_matches`, `wait_until_settled` |
 | `event_list` | the journal in order, a row each (`id`, `at`, `source`, `task`): `since` (an event's id or a time), `source`, `task`; `session`: another session's |
 | `event_get` | one event whole by its reference |
 | `session_list` | the hub's sessions, the newest first, a row each: `session`, `name`, `cwd`, `modified`, `running`, `parent` (the session that started a subagent's); `cwd`, `grep`, `from` (an offset; `next` continues), `limit` |
@@ -154,24 +154,24 @@ its end as an event — whose output is a screen instead of lines (`packages/ext
 on the terminal core `packages/terminal/`). The agent owns its pseudo-terminal, as it owns any
 command's process.
 
-- **What the model reads.** `task_output` tells the screen as text: its size, the cursor (column,
-  row, from 1), the alternate screen, the program's exit, then its rows in a gutter of their numbers
-  (`12│…`). `styles` adds each row's spans of colour and attribute; `image` draws the screen into a
-  PNG (the product's rasterizer, `packages/extension/src/raster.ts`, in the bundle's DejaVu Sans
-  Mono) and `snapshot` writes the text to a file, both in the task's directory, their paths in the
-  answer. `until` (a regular expression) answers once the screen shows a match or the program
-  exits; `settled` once the program has written nothing for 300 ms after the last input
-  (`SETTLED_MS`, `packages/terminal/src/stream.ts`). `watch` matches the screen's rows, once each.
+- **What the model reads.** `output_get` tells the screen: its size, the cursor (column, row, from
+  1), whether the alternate screen is shown, its state, then its rows in a gutter of their numbers
+  (`12│…`); `lines` and `grep` read its lines (its history, then its screen, numbered from the
+  oldest). `with_styles` adds each row's spans of colour and attribute; `as_image` draws the screen
+  into a PNG (the product's rasterizer, `packages/extension/src/raster.ts`, in the bundle's DejaVu
+  Sans Mono) and `file` writes its text to a file, both in the session workspace's `output/`, their
+  paths in the answer. `wait_until_screen_matches` (a regular expression) answers once the screen
+  shows a match or the program exits; `wait_until_settled` once the program has written nothing for
+  300 ms after the last input (`SETTLED_MS`, `packages/terminal/src/stream.ts`). The screen is looked
+  at once a turn of the loop after it changed. `watch` matches the screen's rows, once each.
 - **What the model does.** `task_send` takes `resize: { cols, rows }`, `text` (a line break is
   Enter; bracketed when the program asked for pasted text so), `keys` by harness's names (`enter`,
   `esc`, `pgdn`, `ctrl+c`, `shift+tab`, a character) and one `mouse` action at a cell, in the
   encoding the program asked for (X10, normal, button or any motion; default, UTF-8, SGR or urxvt
   bytes), in that order. A pointer the program did not ask for is refused, saying why.
-- **Its records**, in the task's directory: `screen.cast` (asciicast v2: everything the program
-  wrote, with times and sizes, the session's secrets masked; replayable), `screen.txt` (the last
-  screen as text, written anew after each change: one write at a time, the latest screen next),
-  `combined.log` (the task's own lines: its start, its sizes, its exit). An ended task of an agent
-  run before is read from its recording, replayed.
+- **Its records**, in the session's store of output (`terminal_events`): its size at the start,
+  then everything the program wrote and each new size, with their times, the session's secrets
+  masked. A task of an agent run before, or another session's, is read from them, replayed.
 - **The operator** sees the live screen in the task's view and takes it over
   ([the app](../operations/app.md#a-task-in-a-terminal), the TUI alike).
 

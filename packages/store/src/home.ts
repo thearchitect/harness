@@ -2,7 +2,7 @@
 // applied under the home's lock, its number in ~/.harness/home.json (the `home` document; layouts.ts
 // migrateStore); and its parts made at every opening (prepareHome), which are no steps.
 
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { HOME } from "#protocol/documents/kinds.ts";
@@ -12,6 +12,7 @@ import { logDay } from "#protocol/log.ts";
 import type { LayoutNote } from "#protocol/layouts/sequence.ts";
 import { migrateStore } from "./layouts.ts";
 import { copyMagicContext, type MagicContextSources } from "./magic-context-copy.ts";
+import { COMMAND_LOG_KINDS, isCommandLogDir, sessionWorkspaceRoot } from "./session-workspace.ts";
 
 /** Where the profiles of named browsers that layout 2 did not take are kept (never deleted). */
 export const UNUSED_BROWSER_PROFILES = "browser/profiles-unused";
@@ -62,6 +63,68 @@ function browserHostLogDated(home: string): Record<string, unknown> | undefined 
       renameSync(old, day);
     }
     return { moved: day };
+  }
+}
+
+/**
+ * Step 5: the commands' output is kept in log/commands/ (command-output.ts); the directories their
+ * logs had in the sessions' workspaces go — each `bash/<time>-<call>/` and `tasks/<time>-<call>/`
+ * holding a `combined.log`, in the workspace of every session a journal of the home names (its header:
+ * id, time, cwd). Nothing else of a workspace is touched: the model's files, task files and plans
+ * beside them stay. A journal or a workspace that cannot be read is passed over.
+ */
+function oldCommandOutputRemoved(home: string): Record<string, unknown> | undefined {
+  const sessions = layoutOf(home).sessions;
+  const journals = existsSync(sessions) ? readdirSync(sessions, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".jsonl")) : [];
+  let removed = 0;
+  let skipped = 0;
+  for (const name of journals) {
+    const header = journalHeader(join(sessions, name));
+    if (header === undefined) {
+      skipped += 1; // no header to name its workspace
+    } else {
+      try {
+        const workspace = sessionWorkspaceRoot(header.cwd, header);
+        for (const kind of COMMAND_LOG_KINDS) {
+          const dir = join(workspace, kind);
+          for (const entry of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {
+            if (entry.isDirectory() && isCommandLogDir(entry.name) && existsSync(join(dir, entry.name, "combined.log"))) {
+              rmSync(join(dir, entry.name), { recursive: true, force: true });
+              removed += 1;
+            } else {
+              // a task file, a plan, a folder of the model's: never output of harness's
+            }
+          }
+        }
+      } catch {
+        skipped += 1; // its workspace cannot be read: passed over
+      }
+    }
+  }
+  return removed > 0 || skipped > 0 ? { removed, skipped } : undefined;
+}
+
+/** A journal's header (its first line): its session's id, time and directory; undefined when it has none whole. */
+function journalHeader(path: string): { id: string; timestamp: string; cwd: string } | undefined {
+  let head: string;
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const buffer = Buffer.alloc(64 * 1024);
+      const read = readSync(fd, buffer, 0, buffer.length, 0);
+      head = buffer.subarray(0, read).toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return undefined; // not readable
+  }
+  const end = head.indexOf("\n");
+  try {
+    const value = JSON.parse(end === -1 ? head : head.slice(0, end)) as { id?: unknown; timestamp?: unknown; cwd?: unknown };
+    return typeof value.id === "string" && typeof value.timestamp === "string" && typeof value.cwd === "string" && value.cwd !== "" ? { id: value.id, timestamp: value.timestamp, cwd: value.cwd } : undefined;
+  } catch {
+    return undefined; // no header of pi's form
   }
 }
 
@@ -146,6 +209,7 @@ export function migrateHome(home: string, options: MigrateHome): void {
         }
       },
       "browser-host-log-dated": () => browserHostLogDated(home),
+      "command-output-in-store": () => oldCommandOutputRemoved(home),
     },
     report: options.report,
     note: options.note,

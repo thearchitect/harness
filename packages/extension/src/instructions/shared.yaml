@@ -93,7 +93,7 @@ prompt:
         - Never put such text inside an object or an array, through `JSON.stringify`, or in a `Promise.allSettled` result printed whole.
         - Unwrap each result by its declared shape:
           - a string: as it is;
-          - bash: `result.stdout` and `result.stderr`, whole, and check `exit_code`; above 1 MB only their logs come, in `result.logs`;
+          - bash: `result.stdout` and `result.stderr`, whole, and check `exit_code`; above 1 MB only their last lines come, in `result.text`: `output_get { id: result.id }` reads the rest;
           - MCP: `text(block.text)` for each text block and `image(block)` for each image block, in their order;
           - structured data (places, symbols, counts): the fields you need, as JSON if that helps.
         - Several results: one `text()` per result, its label and its body joined into one string.
@@ -113,7 +113,7 @@ prompt:
       }
 
       if (hits.status === "fulfilled") {
-        text(`rg (exit ${hits.value.exit_code}):\n${hits.value.stdout ?? hits.value.logs.stdout}`);
+        text(`rg (exit ${hits.value.exit_code}):\n${hits.value.stdout ?? hits.value.text}`);
       } else {
         text(`rg failed: ${String(hits.reason)}`);
       }
@@ -125,19 +125,20 @@ prompt:
     output_capture: |-
       Command output:
         - harness runs your command as written, in bash, and records it whole: the status of every command in it and everything it prints — what your pipes filter, what goes to /dev/null and what you redirect into a file included. Your filters and redirects shape only what you are shown; a file you redirect to gets its bytes as always.
-        - You get back the same block from bash, a task's end and task_output: the verdict (and which command failed), the last 20 lines of what the command showed (at most 4000 characters), and the path of the whole log, always.
-        - The log: combined.log has everything in order, each line stamped with the time since the command started (`+HH:MM:SS.mmm `); stdout.log and stderr.log keep the program's exact text. A time is when harness received the line: a program that buffers its output shows lines in bursts.
-        - Output that is not text (binary) is never kept: the log notes where it went and how many bytes it was; bytes you redirect into a file stay in that file.
+        - Every command has an id: a bash call's `b57`, a task's `t12`. bash's answer, a task's end and its event past its expected time give its output alike: the verdict (and which command failed), how many lines it printed on each channel, and the last 20 lines of what the command showed (at most 4000 characters).
+        - Each line comes numbered, stamped with the time since the command started (`+HH:MM:SS.mmm`) and named by its channel: `1183 +00:01:12.406 stderr FAIL tests/a.test.ts`. The channels: `stdout`; `stderr` (errors and progress); `file:<path>` (what the command wrote into that file); `shown` (what your own filters let through). A time is when harness received the line: a program that buffers its output shows lines in bursts.
+        - `output_get` reads the rest: by the lines' numbers, or by a regular expression, of one command or of every command of the session. `harness output <id>` prints it as plain text, only for a pipeline (`| jq`, `| rg`). The exact bytes of a stream come from a redirect into a file.
+        - Output that is not text (binary) is never kept: its line notes where it went and how many bytes it was; bytes you redirect into a file stay in that file.
         - The verdict counts every command that ran: the command fails when any command in it failed, and nothing after it changes that (`; echo …`, `|| true`, `if …`, `exit 0`, `set +o pipefail`). An answer is no failure: a test (`[ … ]`, `test`), `command -v`, a search that found nothing (status 1), a difference found (status 1).
-        - Never hide a command's output from its log: no redirect into a file of your own to read later. The log already is that file: harness keeps it, gives you its end, and the operator and the agent that gave you the work watch it while the command runs.
+        - Never hide a command's output from its log: no redirect into a file of your own to read later. The log already keeps it: harness gives you its end, and the operator and the agent that gave you the work watch it while the command runs.
         - Why: the log is the evidence — from it you find the cause of a failure without running again, and the operator reads the same log in the task's output; the verdict is what you and the operator rely on.
-        - So filter as you like to see what matters, and read the log for more.
+        - So filter as you like to see what matters, and read the log for more with output_get.
     wait_on_completion: |-
       Long work:
         - bash is for quick commands only: its timeout is required, and at most 30 seconds.
         - Start anything that may take longer with task_start: builds, test suites, installs, deploys, network calls that may hang, servers, watchers. Give it a name, timeout_s and expect_s: numbers for a task with a result, null for a process that runs until stopped.
         - Why: the operator sees a task and can stop it, and you go on with your work meanwhile.
-        - A task's output is what you and the operator watch while it runs: its overrun event and task_output give you its last lines, and the operator sees every line as it comes.
+        - A task's output is what you and the operator watch while it runs: its overrun event and `output_get` give you its last lines, and the operator sees every line as it comes.
         - So a command you start as a task prints its progress as it goes. Before you start it, choose its form that does: a flag of progress or of verbose output, a line per file or step, a build's own log. A program quiet by default is started in its form that prints; no flag that makes a command quieter is added.
         - Its progress in its own lines answers how far it is: no separate commands to measure it.
         - Printing costs you nothing: whatever it prints, you get only its last lines.
@@ -201,7 +202,7 @@ tools:
       Run a quick command in the session's shell and wait for it.
       - timeout is required, at most {{BASH_MAX_S}} seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.
       - Write the command as you need it: your filters and redirects shape only what you are shown; the whole output and the status of every command in it are recorded.
-      - The answer: the verdict (and which command failed), the last {{ANSWER_LINES}} lines of what the command showed (at most {{ANSWER_CHARS}} characters), and the path of the whole log (combined.log, each line stamped with its time), always.
+      - The answer: its id (`b57`), the verdict (and which command failed), the lines it printed on each channel, and the last {{ANSWER_LINES}} lines of what the command showed (at most {{ANSWER_CHARS}} characters), numbered and stamped: output_get reads the rest.
       - The verdict counts every command that ran: nothing after a failure (`; echo …`, `|| true`, `exit 0`) changes it.
     snippet: Execute bash commands (ls, grep, find, etc.)
     guidelines:
@@ -210,12 +211,12 @@ tools:
       command: Shell command to execute
       timeout: Seconds, at most {{BASH_MAX_S}}. The command is stopped when it reaches it.
     output:
-      "|0.stdout": What the command showed on stdout, exactly as printed, when at most {{STREAM_MAX_MB}} MB (else only its log)
-      "|0.stderr": What the command showed on stderr, exactly as printed, when at most {{STREAM_MAX_MB}} MB (else only its log)
-      "|0.failed": The command in it that failed, as written, and its status (the verdict)
-      "|1.task": "Moved by the operator (/background) while it ran: the task it runs on as, without a timeout; its end comes as an event"
+      "|0.id": "Its output's id: output_get reads it"
+      "|0.stdout": "What the command showed on stdout, exactly as printed, when at most {{STREAM_MAX_MB}} MB (else only its id: output_get)"
+      "|0.stderr": "What the command showed on stderr, exactly as printed, when at most {{STREAM_MAX_MB}} MB (else only its id: output_get)"
+      "|1.task": "Moved by the operator (/background) while it ran: the task it runs on as, without a timeout; its end comes as an event. `id` still names its output"
   task_start:
-    description: "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its whole output in a directory of its own; its end event gives the same block as bash's answer: the verdict, the last lines of what it showed, the path of its whole log; with `tty`, in a terminal of its own: its output a screen, its end its last screen), `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task) or `timer` (a task that ends at a time you set and wakes you with its message). Exactly one of the three. Returns the task at once (a subagent in the `foreground`: after its end), or the session of the workspace; a task's end comes as an event."
+    description: "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its end event gives the same output as bash's answer — the verdict, the lines it printed on each channel, its last lines; with `tty`, in a terminal of its own: its output a screen, its end its last screen), `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task) or `timer` (a task that ends at a time you set and wakes you with its message). Exactly one of the three. Returns the task at once (a subagent in the `foreground`: after its end), or the session of the workspace; a task's end comes as an event."
     snippet: "Start a task: a command (builds, test suites, installs, deploys, servers, watchers, a program in a terminal), a subagent or a timer; or a session of the workspace"
     guidelines:
       - |-
@@ -228,8 +229,8 @@ tools:
           - Start a task your next step does not need, and go on with your work. Start several tasks at once when they do not depend on each other.
           - When your next step needs a task's result, end the run. The task's end starts a new run.
           - To come back to something later — a check, a reply, a step that waits for time — start a timer (`task_start { timer }`) with the message of what to do then, never a command that sleeps.
-          - A program that draws a screen (a TUI, a REPL) runs as a command in a terminal of its own (`command.tty`): `task_output` shows its screen, `task_send` types, presses keys and clicks into it. Wait for its answer with `task_output`'s `until` or `settled`, never with a pause.
-          - While a task runs, `task_output` gives the block its end will give, as it is now. Do not check it in a loop: its end comes to you by itself.
+          - A program that draws a screen (a TUI, a REPL) runs as a command in a terminal of its own (`command.tty`): `output_get` shows its screen, `task_send` types, presses keys and clicks into it. Wait for its answer with `output_get`'s `wait_until_screen_matches` or `wait_until_settled`, never with a pause.
+          - While a task runs, `output_get` gives its output as it is now. Do not check it in a loop: its end comes to you by itself.
           - `task_list` lists the tasks, one row each. `task_get` shows one task whole, with its events.
           - `event_list` lists the journal's events, extensions' events too, one row each. `event_get` shows one event whole.
           - `task_send` writes to a running task, or to another session (see Sessions below). `task_stop` stops a running task.
@@ -252,7 +253,7 @@ tools:
           - Set its `mode` by its work, whatever your own mode: `build` to make changes (they still ask the operator), `plan` to investigate, review or plan.
           - A subagent is a session like yours, and it sees nothing of this conversation. Its `prompt` is the whole task: what to do, the files it owns while you work on others, the checks, the report. An agreed plan goes as the path of its file.
           - Its task lasts as long as its work, including the tasks it starts and the runs their ends start.
-          - Give it `expect_s`: how long its work should take. When it runs longer, an event says so, with its cost, its last line and its own tasks: look into its session then (`transcript_list`, `task_output`), and decide whether to steer it (`task_send`), stop it, or let it go on.
+          - Give it `expect_s`: how long its work should take. When it runs longer, an event says so, with its cost, its last line and its own tasks: look into its session then (`transcript_list`, `output_get`), and decide whether to steer it (`task_send`), stop it, or let it go on.
           - Its end event brings the answer its work ended with (`facts.report`). Check what your next step relies on before you act on it.
           - A subagent has one task, `tN`. `task_start` with the same `name` gives it its next work, in the same task, session and `cwd`.
           - `task_stop` stops its work and all its tasks.
@@ -265,7 +266,7 @@ tools:
       command.watch: "Regular expressions: a matching output line is an event, once each"
       command.timeout_s: "A number for a task with a result (a build, tests, a deploy, an install): it runs no longer than this, then it is stopped and its end comes as an event. null for a background process (a server, a watcher) that runs until it is stopped."
       command.expect_s: "How long its work should take, in seconds: past it, and each time the time doubles, an event says it runs longer than expected. null for a background process."
-      command.tty: "Run it in a terminal of its own (a TUI, a REPL, anything that draws a screen): its output is that screen — read with task_output, driven with task_send. `cols` and `rows`: its size, 120×40 when absent; task_send `resize` changes it"
+      command.tty: "Run it in a terminal of its own (a TUI, a REPL, anything that draws a screen): its output is that screen — read with output_get, driven with task_send. `cols` and `rows`: its size, 120×40 when absent; task_send `resize` changes it"
       session.subagent: "true: a subagent, your task, its end an event; false: a session of the workspace, as if the operator had opened it: no task, no event. No default"
       session.name: "A subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; its next work under the same name continues its task and session. A session of the workspace: its name in the tabs"
       session.prompt: "The whole task: the session sees nothing of this conversation"
@@ -274,7 +275,7 @@ tools:
       session.model: "A model reference (provider/family[:thinking]); when absent, yours for a subagent, the defaults of new sessions for a session of the workspace"
       session.fork: "A subagent's only: the name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged"
       session.foreground: "A subagent's only, and only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
-      session.expect_s: "A subagent's, required: how long its work should take, in seconds. Past it, and each time the time doubles, an event says it runs longer than expected: how long, its cost, its last line, its own tasks with their logs"
+      session.expect_s: "A subagent's, required: how long its work should take, in seconds. Past it, and each time the time doubles, an event says it runs longer than expected: how long, its cost, its last line, its own tasks with their last lines"
       session.timeout_s: "A subagent's: its work is stopped past this many seconds, and its end comes as an event"
       timer: "A timer: a task that ends at a time you set — `at` (a date and time, ISO 8601; without an offset, the hub machine's time zone) or `in_s` (seconds from now) — and its end wakes you as any task's end does, in the mode you started it in, with `message`: what you are to do then. It outlives your process and the hub's restarts; a machine that sleeps wakes you late, and the end says by how much. Cancel it with `task_stop`."
       timer.at: "A date and time, ISO 8601 (`2027-01-02T09:00`, or with its offset `…+01:00`); without an offset, the hub machine's time zone. It must be in the future"
@@ -299,7 +300,7 @@ tools:
       id: "A task of yours (t3), or a session of this hub: its id, or its first 8 characters or more"
       text: "A command's stdin, a terminal task's typing (pasted as one when the program asked for it), a subagent's or a session's message; `$NAME` stays as written"
       keys: "A terminal task's: keys pressed in order, by harness's names (`enter`, `esc`, `tab`, `up`, `pgdn`, `f5`, `ctrl+c`, `alt+x`, `shift+tab`, a character)"
-      mouse: "A terminal task's: one `action` of the pointer `at` a cell `[col, row]`, from 1 as task_output numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `mods` shift, alt, ctrl. Only when the program asked for the mouse"
+      mouse: "A terminal task's: one `action` of the pointer `at` a cell `[col, row]`, from 1 as output_get numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `mods` shift, alt, ctrl. Only when the program asked for the mouse"
       resize: "A terminal task's new size `{ cols, rows }`: the program is told, as by a terminal's window resized"
     output:
       delivered: "steer: into its run going on; start: it started a run"
@@ -309,18 +310,22 @@ tools:
   task_handle_result_in_plan:
     description: "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in."
     snippet: Handle a running task's result in PLAN
-  task_output:
-    description: "A command task's block, running or ended: the same as its events give (the verdict or its state, the last lines of what it showed, its whole log). Asked for lines, they come from its whole log, stamped: from a byte offset (`next` continues; a page of whole lines), the last lines, or the lines matching a pattern (matched after the stamp). Its lines come as a terminal shows them (a progress line as it ended, no escape sequences). A terminal task's answer is its screen: its size, the cursor, the alternate screen when it is up, how its program ended, then its rows, numbered (`12│`). A subagent's result is its report (task_get)."
-    snippet: Read a command task's output
+  output_get:
+    description: "Read the output of a command: a bash call (b57), a command task (t12), a task in a terminal, another session's (<session>/t12, t3/t1). Every line numbered, stamped and named by its channel: `1183 +00:01:12.406 stderr FAIL tests/a.test.ts`. `{ id }`: its last 50 lines (a terminal: its screen); `lines`: a range of them; `grep`: the lines that match, with `context_lines` around them; `grep` without `id`: the output of every command of the session. `channel` narrows any of them (stdout, stderr and file by default). At most 2000 lines or 50 KB: the answer says how many lines were selected and how many came. `file`: the selection whole into a file of the session workspace, its path in the answer. A subagent's output is its transcript (transcript_list)."
+    snippet: Read a command's output
     parameters:
-      id: "A command task: yours (t3), your subagent's (t3/t1), or any session's (<session>/t1)"
-      offset: "A byte offset: the `next` of the previous read continues"
-      grep: "A regular expression: only the lines that match"
-      styles: "A terminal task's: each row also as spans of its colours and attributes"
-      image: "A terminal task's: the screen drawn into a PNG file, its path in the answer (read it with read)"
-      snapshot: "A terminal task's: the screen as text (with styles when asked) written to a file, its path in the answer"
-      until: "A terminal task's: a regular expression — the answer comes when the screen shows a match, or when the program exits"
-      settled: "A terminal task's: the answer comes when the program has drawn its answer to your last input (nothing written for {{SETTLED_MS}} ms)"
+      id: "A command: a bash call (b57), a task (t12), your subagent's (t3/t1), any session's (<session>/t12); without it, grep searches every command of the session"
+      lines: "A range of lines: `1180:1200`, `1180:` from a line on, `:100` the first 100, `-100:` the last 100"
+      grep: "A regular expression: the lines that match, matched on their text"
+      context_lines: "With grep: this many lines before and after each match"
+      channel: "Only this channel: stdout, stderr, file (what the command wrote into files) or shown (what your filters let through)"
+      file: "The selection whole, as plain text (no numbers, stamps or channels), written to a file in the session workspace's output/: its path, size and lines in the answer"
+      with_styles: "A terminal task's: each row also as spans of its colours and attributes"
+      as_image: "A terminal task's: the screen drawn into a PNG file, its path in the answer (read it with read)"
+      wait_until_screen_matches: "A terminal task's: a regular expression — the answer comes when the screen shows a match, or when the program exits"
+      wait_until_settled: "A terminal task's: the answer comes when the program has drawn its answer to your last input (nothing written for {{SETTLED_MS}} ms)"
+    output:
+      "|1.matches": "grep without id: the matching lines of each command, with their surroundings"
   event_list:
     description: "The session's journal in order: tasks' events and extensions', a row each (its id, time, source and task). `since`: from an event on (its id, e12, or an ISO time); `source`: task or an extension's name; `task`: a task's id. event_get shows one whole."
     snippet: List the session's journal of events
@@ -546,12 +551,16 @@ schemas:
     result: "The state in words: done (exit 0), failed (exit 1), stopped by you, …"
     started: ISO 8601
     seconds: How long it runs or ran
-    facts: "command: command (when it is longer than the title), cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?, tty (cols, rows, screen, cast); subagent: session, model?, mode, costUsd, files, report? (its last answer), expectS, timeoutS?; timer: at (ISO 8601), message, lateMin? (how late it ended, in minutes)"
+    facts: "command: command (when it is longer than the title), cwd, outputBytes, outputLines, stdoutBytes, stdoutLines, stderrBytes, stderrLines, exitCode?, signal?, tty (cols, rows); subagent: session, model?, mode, costUsd, files, report? (its last answer), expectS, timeoutS?; timer: at (ISO 8601), message, lateMin? (how late it ended, in minutes)"
   event:
     "": An event of the session's journal
     id: e1, e2, …
     at: ISO 8601
     source: task, or the extension that sent it
+  output:
+    selected_line_count: "The lines the selection holds"
+    returned_line_count: "The lines in text: fewer when the answer's bound cut it"
+    screen_matched: "wait_until_screen_matches: true when the screen showed a match, false when the program exited first"
   session_ref:
     "": A session of this hub
     id: Its id

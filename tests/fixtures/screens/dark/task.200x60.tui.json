@@ -11,7 +11,7 @@
   "                  │ Result       done (exit 0)",
   "                  │ Result in    BUILD",
   "                  │ Output       62 B · 0 lines",
-  "                  │ Logs         ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/",
+  "                  │ Full output  harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t3",
   "                  │ ↑↓ pgup pgdn scroll · esc back",
   "                  │─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
   "                  │ +00:00:00.000 compiled 3 files",

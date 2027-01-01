@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { ENTRY_TYPES } from "#protocol/documents/entries.ts";
+import { Logger } from "#protocol/log.ts";
+import { OutputStores } from "../tasks/output-stores.ts";
 import { CUSTOM_PROJECTION, cutReason, orphanCalls, orphanResult, projectionOf, projectSession } from "./session-projection.ts";
 
 /** A branch written as pi writes it: each entry after the one before, a second apart. */
@@ -206,16 +208,38 @@ test("the same messages and branch give the same projection", () => {
   assert.deepEqual(projectSession([], branch.entries, new Map()), [], "nothing of the branch: as it is");
 });
 
-test("an orphan's result: its command's log with the agent's stop as its head; any other call the line alone", async () => {
-  const workspace = mkdtempSync(join(tmpdir(), "projection-"));
-  after(() => rmSync(workspace, { recursive: true, force: true }));
+test("an orphan's result: the agent's stop, then its command's output as the store keeps it; any other call the line alone", () => {
+  const dir = mkdtempSync(join(tmpdir(), "projection-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  const outputs = new OutputStores({ dir, log: new Logger("agent", () => undefined), retentionDays: () => 30 });
+  outputs.attach("s1");
   const answeredAt = Date.now() - 1000;
-  const dir = join(workspace, "bash", `${answeredAt + 10}-${"toolu_abcdefgh12345678".slice(-8)}`);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "combined.log"), "+00:00:00.001 one\n+00:00:00.002 two\n");
-  writeFileSync(join(dir, "view.log"), "");
-  const bash = await orphanResult(workspace, { id: "toolu_abcdefgh12345678", name: "bash", arguments: { command: "x" }, answeredAt });
-  assert.equal(bash, `The agent stopped before the call ended.\nlog: ${join(dir, "combined.log")} · 2 lines\n\n+00:00:00.001 one\n+00:00:00.002 two`);
-  assert.equal(await orphanResult(workspace, { id: "toolu_other", name: "read", arguments: { path: "a" }, answeredAt }), "The agent stopped before the call ended.");
-  assert.equal(await orphanResult(workspace, { id: "toolu_nolog", name: "bash", arguments: { command: "x" }, answeredAt }), "The agent stopped before the call ended.");
+  const writer = outputs.own();
+  const { key } = writer.begin({ kind: "bash", toolCallId: "toolu_abcdefgh12345678", command: "x", startedAt: answeredAt, terminal: false });
+  writer.line(key, { at: answeredAt + 1, channel: "stdout", text: "one", bytes: 4 });
+  writer.line(key, { at: answeredAt + 2, channel: "stdout", text: "two", bytes: 4 });
+  const bash = orphanResult(outputs, { id: "toolu_abcdefgh12345678", name: "bash", arguments: { command: "x" }, answeredAt });
+  assert.equal(
+    bash,
+    [
+      "The agent stopped before the call ended.",
+      "",
+      "id: b1",
+      "state: running",
+      "line_count: 2",
+      "line_count_by_channel:",
+      "  stdout: 2",
+      "  stderr: 0",
+      "  file: 0",
+      "  shown: 0",
+      "first_line: 1",
+      "last_line: 2",
+      "text: |-",
+      "  1 +00:00:00.001 stdout one",
+      "  2 +00:00:00.002 stdout two",
+    ].join("\n"),
+  );
+  assert.equal(orphanResult(outputs, { id: "toolu_other", name: "read", arguments: { path: "a" }, answeredAt }), "The agent stopped before the call ended.");
+  assert.equal(orphanResult(outputs, { id: "toolu_nolog", name: "bash", arguments: { command: "x" }, answeredAt }), "The agent stopped before the call ended.");
+  outputs.close();
 });

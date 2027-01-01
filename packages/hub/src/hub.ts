@@ -569,11 +569,14 @@ export class Hub {
 
   /** One pass over the sessions of the index, listed once: every log the hub owns (log-retention.ts), then the attachments. */
   private async sweep(): Promise<void> {
+    let listed = true;
     const sessions = await listSessions(this.journalIndex, this.config.dataDir).catch((error: unknown) => {
       this.telemetry.log({ event: "sweep_failed", part: "sessions", error: String(error) });
+      listed = false;
       return [];
     });
-    await this.logRetention.pass(sessions).catch((error: unknown) => this.telemetry.log({ event: "sweep_failed", part: "logs", error: String(error) }));
+    // a listing that failed takes no session for gone: no store of output is removed for it
+    await this.logRetention.pass(sessions, listed).catch((error: unknown) => this.telemetry.log({ event: "sweep_failed", part: "logs", error: String(error) }));
     await this.sweepAttachments(sessions);
   }
 

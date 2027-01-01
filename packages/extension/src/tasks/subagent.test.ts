@@ -13,6 +13,9 @@ import { initialHarnessState } from "#protocol/state.ts";
 import { cwdSessionsDir } from "#protocol/layout.ts";
 import type { ChildAgent, ChildAgents, ChildLaunch, ChildRecord } from "../host.ts";
 import { Journal } from "./journal.ts";
+import { OutputStores } from "./output-stores.ts";
+import { Logger } from "#protocol/log.ts";
+import { commandOutputPath, CommandOutputWriter } from "#store/command-output.ts";
 import { lastRunOutcome, Subagents, type SubagentStartOptions } from "./subagent.ts";
 import { TaskBook } from "./tasks.ts";
 import { ManualClock } from "#protocol/clock.ts";
@@ -89,7 +92,7 @@ function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> =
   const journal = new Journal();
   book.attach(pi);
   journal.attach(pi, ctx);
-  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir, ...(clock !== undefined ? { clock } : {}) });
+  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir, outputs: new OutputStores({ dir: join(root, "commands"), log: new Logger("agent", () => undefined), retentionDays: () => 30 }), ...(clock !== undefined ? { clock } : {}) });
 
   /** A task started, its prompt not sent yet. */
   const started = (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork"> & Partial<Pick<SubagentStartOptions, "expectMs" | "timeoutMs" | "mode">>) =>
@@ -115,11 +118,9 @@ function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> =
   return { root, sessionsDir, launches, prompts, calls, children, started, start, ends, book, events, subagents };
 }
 
-test("past its expected time, and each time the time doubles, a subagent's event says how long it ran, its cost, its last line, its own tasks with their logs", async () => {
+test("past its expected time, and each time the time doubles, a subagent's event says how long it ran, its cost, its last line, its own tasks with their last lines", async () => {
   const clock = new ManualClock(1_000_000);
   const { root, start, children, events } = setup(clock);
-  const log = join(root, "tests.log");
-  writeFileSync(log, "+00:00:01.000 compiling\n+00:00:02.000 3 passed\n+00:00:03.000 waiting for the server\n");
   const command = (id: string, name: string, state: "running" | "failed" | "done") => ({
     id,
     kind: "command" as const,
@@ -128,9 +129,16 @@ test("past its expected time, and each time the time doubles, a subagent's event
     state,
     startedAt: clock.now(),
     resultMode: "build" as const,
-    facts: { command: name, cwd: root, log, outputBytes: 0, outputLines: 3, ...(state === "failed" ? { exitCode: 2 } : {}) },
+    facts: { command: name, cwd: root, outputBytes: 0, outputLines: 3, ...(state === "failed" ? { exitCode: 2 } : {}) },
   });
   const task = await start({ name: "long", cwd: root, expectMs: 600_000 });
+  // the subagent's own task's output, in its session's store as its agent writes it
+  const store = CommandOutputWriter.open(commandOutputPath(join(root, "commands"), task.facts.session), { log: new Logger("agent", () => undefined), keepAfter: 0 });
+  const { key } = store.begin({ kind: "task", task: "t1", toolCallId: "c1", command: "tests", startedAt: 0, terminal: false });
+  for (const [at, text] of [[1000, "compiling"], [2000, "3 passed"], [3000, "waiting for the server"]] as const) {
+    store.line(key, { at, channel: "stdout", text, bytes: text.length + 1 });
+  }
+  store.close();
   children.at(-1)?.say(
     { type: "agent_start" },
     { type: "harness_state", state: { ...initialHarnessState(), settled: false, tasks: [command("t1", "tests", "running"), command("t2", "lint", "failed"), command("t3", "build", "done")] } },
@@ -146,11 +154,11 @@ test("past its expected time, and each time the time doubles, a subagent's event
       `${task.id} @long: running past its expected 600.0 s · 600.0 s · $1.250`,
       "its last line: Running the tests again.",
       "its tasks:",
-      `  t1 tests: running · 600.0 s · log ${log}`,
-      "    +00:00:01.000 compiling",
-      "    +00:00:02.000 3 passed",
-      "    +00:00:03.000 waiting for the server",
-      `  t2 lint: failed (exit 2) · log ${log}`,
+      `  t1 tests: running · 600.0 s · output_get ${task.id}/t1`,
+      "    1 +00:00:01.000 stdout compiling",
+      "    2 +00:00:02.000 stdout 3 passed",
+      "    3 +00:00:03.000 stdout waiting for the server",
+      `  t2 lint: failed (exit 2) · output_get ${task.id}/t2`,
     ].join("\n"),
   );
 

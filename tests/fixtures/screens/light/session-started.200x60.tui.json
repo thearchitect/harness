@@ -1,9 +1,9 @@
 {
  "columns": 200,
  "rows": [
-  "  inprocess       │       rows: 10",
-  "+ add             │       screen: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/screen.txt",
-  "──────────────────│       cast: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/screen.cast",
+  "  inprocess       │     tty:",
+  "+ add             │       cols: 72",
+  "──────────────────│       rows: 10",
   "  project         │     exitCode: 0",
   "  project         │",
   "✓ reviewer        │",
@@ -63,9 +63,9 @@
   "                  │ mc: 00K (00%) · idle"
  ],
  "styles": [
-  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*14 -/#e6e4ee/////*166",
-  "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*163 -/#e6e4ee/////*17",
-  "#9aa2a7/-/////*19 -/#e6e4ee/////*1 #677176/#e6e4ee/////*162 -/#e6e4ee/////*18",
+  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*8 -/#e6e4ee/////*172",
+  "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*14 -/#e6e4ee/////*166",
+  "#9aa2a7/-/////*19 -/#e6e4ee/////*1 #677176/#e6e4ee/////*14 -/#e6e4ee/////*166",
   "-/#dfe7ec/////*2 #ff8b3d/#dfe7ec/////*7 -/#dfe7ec/////*9 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*15 -/#e6e4ee/////*165",
   "-/-/////*2 #ff8b3d/-/////*7 -/-/////*9 #9aa2a7/-/////*1 -/#e6e4ee/////*181",
   "#337e58/-/////*1 -/-/////*1 #ff8b3d/-/////*8 -/-/////*8 #9aa2a7/-/////*1 -/-/////*181",

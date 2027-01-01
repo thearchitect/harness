@@ -31,7 +31,7 @@ export type AuthorizeDeps = {
 };
 
 /** The session workspace of ctx's session. */
-export function scratchWorkspaceRoot(ctx: ExtensionContext): Promise<string> {
+export async function scratchWorkspaceRoot(ctx: ExtensionContext): Promise<string> {
   return sessionWorkspaceRoot(ctx.cwd, ctx.sessionManager.getHeader());
 }
 

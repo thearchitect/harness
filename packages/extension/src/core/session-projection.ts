@@ -22,9 +22,9 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { customData, ENTRY_TYPES, isCustom } from "#protocol/documents/entries.ts";
 import type { FinishedEntryData } from "../presentation/modes.ts";
-import { callLog } from "../tasks/log-read.ts";
-import { ANSWER_LINES, commandBlockText } from "../tools/command-result.ts";
-import { lastLines } from "../tools/run.ts";
+import { outputOfCall } from "../tasks/output-get.ts";
+import type { OutputStores } from "../tasks/output-stores.ts";
+import { toYaml } from "./yaml.ts";
 import { promptText } from "./interrupts.ts";
 
 /** How an entry of the journal reaches the model. */
@@ -184,15 +184,16 @@ export function modelChangedEvent(previous: string, next: string): string {
 export type Orphan = { id: string; name: string; arguments: unknown; answeredAt: number };
 
 /**
- * An orphan call's result: a command's (bash's, a command task's) its log as a block whose head is the
- * line of the agent's stop; any other call, or one whose log is not there, that line alone.
+ * An orphan call's result: a command's (bash's, a command task's) the line of the agent's stop, then
+ * its output as the session's store keeps it (tasks/output-get.ts `outputOfCall`: its last lines); any
+ * other call, or one whose output is not kept, that line alone.
  */
-export async function orphanResult(workspace: string, orphan: Orphan): Promise<string> {
+export function orphanResult(outputs: OutputStores, orphan: Orphan): string {
   const line = promptText("agent_stopped");
   const command = (orphan.arguments as { command?: unknown } | undefined)?.command;
-  const kind = orphan.name === "bash" ? "bash" : orphan.name === "task_start" && typeof command === "object" && command !== null ? "tasks" : undefined;
-  const log = kind !== undefined ? await callLog(workspace, kind, orphan.id, orphan.answeredAt, ANSWER_LINES) : undefined;
-  return log !== undefined ? commandBlockText({ head: line, log: log.log, ...(log.view !== undefined ? { view: log.view } : {}), lines: lastLines(log.tail) }) : line;
+  const ranCommand = orphan.name === "bash" || (orphan.name === "task_start" && typeof command === "object" && command !== null);
+  const output = ranCommand ? outputOfCall(outputs, orphan.id) : undefined;
+  return output !== undefined ? `${line}\n\n${toYaml(output)}` : line;
 }
 
 /** The event a session event stands for, at its entry's place on the branch. */

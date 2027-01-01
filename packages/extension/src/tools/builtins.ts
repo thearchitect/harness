@@ -2,8 +2,9 @@
 // order, so a dependent call sees the previous call's effect). bash keeps pi's name, parameters
 // and rows but runs as command tasks run (run.ts: the session's shell with pipefail, its own
 // process group, the session's environment and secrets, recorded: record.ts) and keeps its output
-// whole in a directory of its own; its answer is command-result.ts's block — the verdict, the last
-// lines of what the command showed, the log. It gets a per-call interrupt
+// whole in the session's store of output, numbered in the session (`b57`); its answer is the output
+// object (output-view.ts) — the verdict, the counts of its lines, the last lines of what the command
+// showed — as YAML, and for scripts with its streams as printed. It gets a per-call interrupt
 // for "/-". bash is for quick commands: its timeout is required and at most BASH_MAX_S (a longer one
 // is refused before it runs: such a command is a task). The operator's /background moves a running
 // call to a command task, as it runs: the answer names the task, whose end is an event.
@@ -17,14 +18,15 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { DETAIL_TYPES, entryValue, writeEntry } from "#protocol/documents/entries.ts";
-import { OUTPUT_STAMP, terminalText } from "#protocol/terminal-text.ts";
-import { scratchWorkspaceRoot } from "../core/authorize.ts";
+import type { OutputState, OutputView } from "#protocol/output-view.ts";
+import { terminalText } from "#protocol/terminal-text.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
-import { ANSWER_CHARS, ANSWER_LINES, commandBlockText, commandSeconds, STRUCTURED_STREAM_MAX_BYTES } from "./command-result.ts";
+import { toYaml } from "../core/yaml.ts";
+import { ANSWER_CHARS, ANSWER_LINES, commandSeconds, OUTPUT_VIEW_SCHEMA, STRUCTURED_STREAM_MAX_BYTES } from "./output-view.ts";
 import type { Verdict } from "./record.ts";
-import { commandLogDir } from "#store/session-workspace.ts";
 import { commandEnv, CommandOutput, prepareRun, runToEnd, type RunEnd } from "./run.ts";
+import type { OutputStores } from "../tasks/output-stores.ts";
 import { sessionSecrets } from "./secrets.ts";
 import { shellLaunch } from "./shell.ts";
 import type { Commands } from "../tasks/command.ts";
@@ -47,27 +49,21 @@ const BASH_TEXT_VALUES = {
   STREAM_MAX_MB: STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024,
 };
 
-const SIZE = Type.Object({ bytes: Type.Number(), lines: Type.Number() });
-const LOGS = Type.Object({ dir: Type.String(), stdout: Type.String(), stderr: Type.String(), combined: Type.String(), view: Type.String() });
-
 /**
- * What a codemode script gets of a bash call: its end, or the task it was handed over as. A failed
- * verdict is an error for the model; scripts still get this value. `stdout` and `stderr` are what the
- * command showed, exactly as it printed them; `failed`, the command that failed.
+ * What a codemode script gets of a bash call: its output object (output-view.ts) with what the
+ * command showed on `stdout` and `stderr`, exactly as it printed them (the model's YAML leaves those
+ * out: its lines are in `text`); or, handed over, its id and the task it runs on as. A failed verdict
+ * is an error for the model; scripts still get this value.
  */
 const BASH_OUTPUT_SCHEMA = Type.Union([
   Type.Object({
-    exit_code: Type.Number(),
-    failed: Type.Optional(Type.Object({ command: Type.String(), status: Type.Number() })),
-    wall_time_seconds: Type.Number(),
-    logs: LOGS,
-    sizes: Type.Object({ stdout: SIZE, stderr: SIZE, combined: SIZE }),
+    ...OUTPUT_VIEW_SCHEMA.properties,
     stdout: Type.Optional(Type.String()),
     stderr: Type.Optional(Type.String()),
   }),
   Type.Object({
+    id: Type.String(),
     task: Type.Object({ id: Type.String() }, { additionalProperties: true }),
-    logs: LOGS,
   }),
 ]);
 
@@ -108,6 +104,8 @@ export type BuiltinsDeps = {
   /** The mode of the run going on: a handed-over call's end is handled in it. */
   mode: () => RunMode;
   calls: BashCalls;
+  /** The session's store of output: a call's lines go there. */
+  outputs: OutputStores;
 };
 
 /** The live view of a running call (the operator's row): its latest output, at most this much. */
@@ -119,10 +117,24 @@ const SHOWN_LINES = 20;
 
 /**
  * What the operator's row shows of an ended call (the model's answer is the content): the lines the
- * model is shown, and where the whole log is (pi's row draws `fullOutputPath`). Every client reads
- * it (protocol `DETAIL_TYPES.bash`).
+ * model is shown, and the reference `harness output` reads its whole output by when the row does not
+ * hold all of it. Every client reads it (protocol `DETAIL_TYPES.bash`).
  */
-type BashShown = { shown: string; fullOutputPath?: string };
+type BashShown = { shown: string; output?: string };
+
+/** How a bash call's output reads its state. */
+export function bashState(end: RunEnd, verdict: Verdict): OutputState {
+  switch (end.how) {
+    case "aborted":
+      return "stopped";
+    case "timeout":
+      return "timed-out";
+    case "exit":
+      return end.signal !== undefined || verdict.failed !== undefined ? "failed" : "done";
+    default:
+      throw new Error(`unknown end of a command: ${String(end.how satisfies never)}`);
+  }
+}
 
 /** The status line of a bash call: `done (exit 0) · 2.4 s`, `failed (exit 1) · 0.3 s`, `timed out after 30 s · 30.0 s`. */
 export function bashStatus(end: RunEnd, verdict: Verdict, timeout: number | undefined): string {
@@ -180,8 +192,10 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
     outputSchema: BASH_OUTPUT_SCHEMA,
     executionMode: "sequential",
     renderResult: (result, options, theme, context) => {
-      const shown = entryValue(DETAIL_TYPES.bash, result.details)?.shown; // pi's own results (format 0): their content is the row
-      const drawn = shown !== undefined ? { ...result, content: [{ type: "text" as const, text: shown }] } : result;
+      const row = entryValue(DETAIL_TYPES.bash, result.details);
+      const shown = row?.shown; // pi's own results (format 0): their content is the row
+      // pi's row names where the whole output is: here, how `harness output` reads it
+      const drawn = shown !== undefined ? { ...result, content: [{ type: "text" as const, text: shown }], details: row?.output !== undefined ? { fullOutputPath: `harness output ${row.output}` } : {} } : result;
       if (bashTool.renderResult === undefined) {
         throw new Error("pi's bash has no row of its result");
       } else {
@@ -210,9 +224,11 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
           const shell = shellLaunch(ctx.cwd, agentDir);
           // taken now: the output may outlive the call (the operator's /background), the call's context with it stale after a reload
           const sessionId = ctx.sessionManager.getSessionId();
-          const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", toolCallId), await prepareRun(params.command, shell), {
-            mask: (text) => sessionSecrets.maskText(sessionId, text),
-          });
+          const prepared = await prepareRun(params.command, shell);
+          const writer = deps.outputs.own();
+          const startedAt = Date.now();
+          const record = { writer, ...writer.begin({ kind: "bash", toolCallId, command: params.command, startedAt, terminal: false }) };
+          const output = new CommandOutput(record, prepared, { startedAt, mask: (text) => sessionSecrets.maskText(sessionId, text) });
           const end = await runToEnd({
             command: params.command,
             cwd: ctx.cwd,
@@ -226,7 +242,7 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
           });
           live.stop();
           if (end.how === "handed") {
-            // runs on as a task: its output so far is in these logs, the rest goes there too
+            // runs on as a task: its output so far is in the store, the rest goes there too, its task naming it as well
             const adopted = commands.adopt({
               command: params.command,
               cwd: ctx.cwd,
@@ -237,30 +253,47 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
             });
             told(adopted.id);
             const seconds = commandSeconds(end.ms);
-            const text = [
-              `The operator moved this command to task ${adopted.id} after ${seconds}. It keeps running, now without a timeout. Its end will come as an event: if your next step needs its result, end the run. task_output reads its output, task_stop stops it.`,
-              `log: ${output.logs.combined}`,
-            ].join("\n");
+            const text = `The operator moved this command to task ${adopted.id} after ${seconds}. It keeps running, now without a timeout. Its end will come as an event: if your next step needs its result, end the run. output_get reads its output (${record.id} and ${adopted.id} name it alike), task_stop stops it.`;
             const details = writeEntry(DETAIL_TYPES.bash, { shown: [live.latest(SHOWN_LINES), `→ ${adopted.id} · ${seconds}`].filter((part) => part !== "").join("\n\n") });
             // a typed object, as the task tools' (tasks/tools.ts): JSON by construction
-            const structuredContent = { task: taskForModel(adopted, Date.now()), logs: output.logs } as never;
+            const structuredContent = { id: record.id, task: taskForModel(adopted, Date.now()) } as never;
             return { content: [{ type: "text" as const, text }], details, structuredContent };
           } else {
             told(undefined);
           }
-          const sizes = output.sizes();
           const verdict = output.verdict(end.exitCode);
           const status = bashStatus(end, verdict, params.timeout);
-          const stopped = end.how === "timeout" ? `\nStopped at its timeout (${params.timeout} s). If it needs longer, start it with task_start.` : "";
-          const block = output.block(`${status}${stopped}`, end.how === "exit" && end.signal === undefined ? verdict.failed : undefined);
-          const text = commandBlockText(block);
-          const failed = end.how !== "exit" || end.signal !== undefined || verdict.failed !== undefined;
-          // the operator's row: the lines as printed (their stamps are the model's), and where the whole
-          // log is only when the row does not hold all of it
-          const printed = block.lines.map((line) => line.replace(OUTPUT_STAMP, ""));
+          const state = bashState(end, verdict);
+          const shownView = output.view();
+          const view: OutputView = {
+            id: shownView.id,
+            state,
+            ...(verdict.exitCode !== undefined ? { exit_code: verdict.exitCode } : {}),
+            ...(end.how === "exit" && end.signal === undefined && verdict.failed !== undefined ? { failed_command: verdict.failed.command } : {}),
+            ...(end.signal !== undefined ? { signal: end.signal } : {}),
+            ...(shownView.statuses_not_recorded !== undefined ? { statuses_not_recorded: shownView.statuses_not_recorded } : {}),
+            wall_time_seconds: Math.round(end.ms / 100) / 10,
+            line_count: shownView.line_count,
+            line_count_by_channel: shownView.line_count_by_channel,
+            ...(shownView.first_line !== undefined ? { first_line: shownView.first_line, last_line: shownView.last_line } : {}),
+            ...(shownView.text !== undefined ? { text: shownView.text } : {}),
+            ...(end.how === "timeout" ? { note: `stopped at its timeout (${params.timeout} s): if it needs longer, start it with task_start` } : {}),
+          };
+          writer.ended(record.key, {
+            state,
+            ...(view.exit_code !== undefined ? { exitCode: view.exit_code } : {}),
+            ...(view.failed_command !== undefined ? { failedCommand: view.failed_command } : {}),
+            ...(view.signal !== undefined ? { signal: view.signal } : {}),
+            endedAt: Date.now(),
+          });
+          const text = toYaml(view);
+          const failed = state !== "done";
+          // the operator's row: the lines as printed (their numbers and stamps are the model's), and how
+          // its whole output is read only when the row does not hold all of it
+          const printed = output.answerTexts();
           const shown: BashShown = {
             shown: [printed.join("\n"), ...(failed ? [status] : [])].filter((part) => part !== "").join("\n\n"),
-            ...(block.log.lines > printed.length || block.view !== undefined ? { fullOutputPath: output.logs.combined } : {}),
+            ...(view.line_count > printed.length || output.filters ? { output: `${sessionId}/${record.id}` } : {}),
           };
           const details = writeEntry(DETAIL_TYPES.bash, shown);
           switch (end.how) {
@@ -270,15 +303,7 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
             case "exit": {
               const stdout = output.shownStream("stdout");
               const stderr = output.shownStream("stderr");
-              const structuredContent = {
-                exit_code: verdict.exitCode ?? 1,
-                ...(verdict.failed !== undefined ? { failed: verdict.failed } : {}),
-                wall_time_seconds: Math.round(end.ms / 100) / 10,
-                logs: output.logs,
-                sizes,
-                ...(stdout !== undefined ? { stdout } : {}),
-                ...(stderr !== undefined ? { stderr } : {}),
-              };
+              const structuredContent = { ...view, ...(stdout !== undefined ? { stdout } : {}), ...(stderr !== undefined ? { stderr } : {}) };
               const content = [{ type: "text" as const, text }];
               return failed ? { content, details, structuredContent, isError: true } : { content, details, structuredContent };
             }

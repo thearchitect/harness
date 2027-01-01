@@ -34,14 +34,14 @@ test("a declaration's steps are numbered 1…N in order and named once", () => {
       ]),
     /step name a is used twice/,
   );
-  assert.equal(knownLayout(HUB_LAYOUT), 4);
+  assert.equal(knownLayout(HUB_LAYOUT), 5);
 });
 
 test("the steps after a store's record; a newer store refused with its text", () => {
-  assert.deepEqual(stepsAfter(HUB_LAYOUT, 0, "/h").map((step) => step.number), [1, 2, 3, 4]);
-  assert.deepEqual(stepsAfter(HUB_LAYOUT, 2, "/h").map((step) => step.number), [3, 4]);
-  assert.deepEqual(stepsAfter(HUB_LAYOUT, 4, "/h"), []);
-  assert.throws(() => stepsAfter(HUB_LAYOUT, 5, "/h"), (error) => error instanceof LayoutTooNew && error.message === "/h is laid out by a newer harness (layout 5, this one knows 4): update harness");
+  assert.deepEqual(stepsAfter(HUB_LAYOUT, 0, "/h").map((step) => step.number), [1, 2, 3, 4, 5]);
+  assert.deepEqual(stepsAfter(HUB_LAYOUT, 2, "/h").map((step) => step.number), [3, 4, 5]);
+  assert.deepEqual(stepsAfter(HUB_LAYOUT, 5, "/h"), []);
+  assert.throws(() => stepsAfter(HUB_LAYOUT, 6, "/h"), (error) => error instanceof LayoutTooNew && error.message === "/h is laid out by a newer harness (layout 6, this one knows 5): update harness");
   assert.equal(newerLayoutText("p", 7, 2), "p is laid out by a newer harness (layout 7, this one knows 2): update harness");
 });
 

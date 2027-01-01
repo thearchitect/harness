@@ -396,7 +396,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   ),
   harness_work_stop: Request("harness_work_stop", {}, "A subagent's work stopped by its agent: its run and every task of it, their ends told to nobody."),
   harness_task_send: Request("harness_task_send", { taskId: Str(), text: Str("A command's stdin as given; a subagent's steering") }, "The operator's text for a running task."),
-  harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("Byte offset in the command's log (combined.log); its `next` continues"), limit: Int("Bytes at most: whole lines, a longer line in pieces") }, "A command's output from its log as written (stamped lines, the client draws them), from a byte offset: { text, offset, next }."),
+  harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("A position in the command's output: 0 from its start; its `next` continues"), limit: Int("Bytes at most: whole lines, a longer line cut") }, "A command's output as the session's store keeps it (stamped lines, the client draws them), after a position: { text, offset, next }."),
   harness_complete: Request("harness_complete", { kind: Type.Union([Type.Literal("path"), Type.Literal("file")]), prefix: Str() }, "Completions of paths on the agent's machine."),
   harness_component_input: Request("harness_component_input", { componentId: Str(), data: Str("Keys as the terminal sends them") }, "Keys for a bridged component."),
   harness_component_resize: Request(

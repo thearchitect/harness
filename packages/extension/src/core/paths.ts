@@ -11,5 +11,5 @@ export function isInside(root: string, candidate: string): boolean {
 
 /** Whether a path (relative to cwd) lies inside a root, both compared in their canonical form. */
 export async function isInsideRoot(path: string, cwd: string, root: string): Promise<boolean> {
-  return isInside(await canonicalizeProspectivePath(root), await canonicalizeProspectivePath(resolve(cwd, path)));
+  return isInside(canonicalizeProspectivePath(root), canonicalizeProspectivePath(resolve(cwd, path)));
 }

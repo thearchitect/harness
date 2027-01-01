@@ -13,6 +13,7 @@
 // gave it. A run an event starts takes the event's mode; an event never joins a run of another mode.
 
 
+import type { OutputView } from "./output-view.ts";
 import type { RunMode } from "./state.ts";
 import { ENTRY_TYPES } from "./documents/entries.ts";
 
@@ -43,21 +44,19 @@ export type CommandFacts = {
   /** The command line as started. */
   command: string;
   cwd: string;
-  /** The file the whole output goes to: stdout and stderr in the order they came (`combined.log`). */
-  log: string;
-  /** Byte length of the output (stdout and stderr, one stream) so far. */
+  /**
+   * Byte length of its output so far, as committed to the session's store of output
+   * (store/command-output.ts): its stdout, stderr and the files it wrote into, each line with its
+   * newline; a task in a terminal, what its program wrote.
+   */
   outputBytes: number;
-  /** Lines of the output so far (a last line without its newline counts). */
+  /** Lines of its output so far (stdout, stderr, files; a last line without its newline counts); a task in a terminal, none. */
   outputLines: number;
-  /** The streams' own files and sizes, beside `log` (tasks started before they were kept have none). */
-  stdoutLog?: string;
+  /** Each stream's own size (tasks started before they were counted have none). */
   stdoutBytes?: number;
   stdoutLines?: number;
-  stderrLog?: string;
   stderrBytes?: number;
   stderrLines?: number;
-  /** What the command showed when it filtered its output (stamped): beside `log`, the whole. */
-  viewLog?: string;
   /** Its verdict's status: the status of the command in it that failed, else the shell's exit. */
   exitCode?: number;
   /** The command in it that failed, as written (its verdict). */
@@ -69,12 +68,10 @@ export type CommandFacts = {
   /** Its timeout, in seconds: stopped when it is over (a task with a result); none for a background process. */
   timeoutS?: number;
   /**
-   * It runs in a terminal (extension/src/tasks/tty.ts): its screen's size now, the last screen as
-   * text (`screen.txt`) and the recording of everything its program wrote (`screen.cast`, asciicast
-   * v2). Its `log` holds the task's own lines (its start, sizes, exit); `outputBytes` counts what the
-   * program wrote, `outputLines` the log's lines.
+   * It runs in a terminal (extension/src/tasks/tty.ts): its screen's size now; everything its
+   * program wrote, and its sizes, are in the session's store of output (replayed into its screen).
    */
-  tty?: { cols: number; rows: number; screen: string; cast: string };
+  tty?: { cols: number; rows: number };
 };
 
 export type SubagentFacts = {
@@ -149,6 +146,8 @@ export type HarnessEvent = {
   mode: RunMode;
   /** Whether it is delivered as a message to the model (false: a wait took it, in a run that grants its mode). */
   deliver: boolean;
+  /** A command's end or its event past its expected time: its output as the model reads it (its last lines); `text` is its head. */
+  output?: OutputView;
 };
 
 /** A subagent's name: short, lowercase, what the operator's list shows after `@`. */
@@ -312,6 +311,7 @@ export function eventForModel(event: HarnessEvent, now: number): Record<string, 
     at: new Date(event.at).toISOString(),
     source: event.source,
     text: event.text,
+    ...(event.output !== undefined ? { output: event.output } : {}),
     ...(event.facts !== undefined ? { facts: event.facts } : {}),
     ...(event.task !== undefined ? { task: taskForModel(event.task, now) } : {}),
   };

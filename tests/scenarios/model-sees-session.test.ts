@@ -6,10 +6,11 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import { readLogs } from "#hub/log-files.ts";
+import { CommandOutputReader } from "#store/command-output.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 import type { StandHome } from "#testkit/stand/stand.ts";
@@ -30,13 +31,16 @@ function until(model: AgentModel, condition: () => boolean, what: string): Promi
   }, what).finally(stop);
 }
 
-/** The commands' logs of the sessions' workspaces under `root`. */
-function commandLogs(root: string): string[] {
-  return existsSync(root)
-    ? readdirSync(root, { recursive: true, encoding: "utf8" })
-        .filter((path) => path.endsWith("combined.log"))
-        .map((path) => join(root, path))
-    : [];
+/** Every line the sessions' stores of output in `dir` keep, read as any reader does. */
+function storedLines(dir: string): string[] {
+  return (existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".db")) : []).flatMap((name) => {
+    const reader = CommandOutputReader.openReadOnly(join(dir, name));
+    try {
+      return (reader?.commands() ?? []).flatMap((row) => reader?.readLines(row.key, { channels: ["stdout", "stderr"] }) ?? []).map((line) => line.text);
+    } finally {
+      reader?.close();
+    }
+  });
 }
 
 function textOf(content: unknown): string {
@@ -184,16 +188,16 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the agent killed mid-command: at its next start the call's result is its output from the log and the line",
+      name: "the agent killed mid-command: at its next start the call's result is the line and its output from the store",
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
-        // the agent writes its command's log: killed once the line is in it, or the line dies with it
+        // the agent writes its command's output: killed once the line is committed, or the line dies with it
         const gate = join(stand.root, "kill-gate");
         execFileSync("mkfifo", [gate]);
         const command = `echo printed before the kill; read _ < ${JSON.stringify(gate)}; kill -9 $PPID`;
         stand.script([{ toolCalls: [{ name: "bash", args: { command, timeout: 600 } }] }, { text: "back after the crash" }]);
         await prompt(raw, main, "start");
-        await untilFact(() => commandLogs(join(stand.project, ".agent-workspace-tmp")).some((log) => readFileSync(log, "utf8").includes("printed before the kill")), "the line in the command's log");
+        await untilFact(() => storedLines(stand.layout.commandOutput).includes("printed before the kill"), "the line in the session's store of output");
         writeFileSync(gate, "\n");
         const again = await restarted(raw, stand, main);
         await prompt(raw, again, "go on");
@@ -201,7 +205,7 @@ export const scenario = defineScenario({
         const next = requests(stand)[1];
         const results = (next?.context.messages ?? []).filter((message) => message.role === "toolResult").map((message) => textOf(message.content));
         assert.equal(results.length, 1, "the call has its result");
-        assert.match(results[0] ?? "", /^The agent stopped before the call ended\.\nlog: .*combined\.log · 1 line\n\n\+\d\d:\d\d:\d\d\.\d{3} printed before the kill$/);
+        assert.match(results[0] ?? "", /^The agent stopped before the call ended\.\n\nid: b1\nstate: running\nline_count: 1\n[\s\S]*\ntext: 1 \+\d\d:\d\d:\d\d\.\d{3} stdout printed before the kill$/);
       },
     },
     {

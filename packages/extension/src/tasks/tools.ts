@@ -12,29 +12,30 @@
 // `tools.session_list`, `tools.transcript_*`).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { access } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { Type, type TSchema } from "typebox";
 import { isRunMode } from "#protocol/modes.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { eventForModel, eventRow, STATUS_ENTRY, taskForModel, taskRow, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
+import { eventForModel, eventRow, STATUS_ENTRY, taskForModel, taskRow, type HarnessEvent, type Task } from "#protocol/tasks.ts";
+import { OUTPUT_CHANNELS, type CommandOutputReader, type CommandRow } from "#store/command-output.ts";
 import { bracketedPaste, encodeKey, keyFromName } from "#terminal/keys.ts";
 import { encodeMouse, type MouseAction, type MouseButton } from "#terminal/mouse.ts";
 import { SETTLED_MS } from "#terminal/stream.ts";
-import { keepScreen, replayCast, screenBlock, TTY_DEFAULT, type TtyRun } from "./tty.ts";
+import { replayTerminal, screenPicture, screenPlain, screenView, TTY_DEFAULT, type TtyRun } from "./tty.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { named, optional } from "../core/schema-texts.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
 import { toYaml } from "../core/yaml.ts";
-import { commandLogDir } from "#store/session-workspace.ts";
 import { commandEnv, prepareRun } from "../tools/run.ts";
+import { countsView, OUTPUT_VIEW_SCHEMA } from "../tools/output-view.ts";
 import { sessionSecrets } from "../tools/secrets.ts";
 import { shellLaunch } from "../tools/shell.ts";
-import type { Commands } from "./command.ts";
+import { endFields, type Commands } from "./command.ts";
+import { channelsOf, CONTEXT_LINES_MAX, numbered, regexOf, rowFields, safe as safeName, searchSession, selected, selection, storedLines, terminalLines, writtenFile, type OutputGetParams } from "./output-get.ts";
+import type { OutputStores } from "./output-stores.ts";
 import type { BashCalls } from "../tools/builtins.ts";
 import type { Journal } from "./journal.ts";
-import { logRemoved, readLog } from "./log-read.ts";
 import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
 import type { TaskBook } from "./tasks.ts";
 import type { Timers } from "./timer.ts";
@@ -74,6 +75,7 @@ const EVENT_SCHEMA = named(
     at: Type.String(),
     source: Type.String(),
     text: Type.String(),
+    output: optional(OUTPUT_VIEW_SCHEMA),
     facts: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
     task: optional(TASK_SCHEMA),
   }),
@@ -146,9 +148,6 @@ const LIST_ROWS_MAX = 200;
 /** Entries of a journal read at once while a transcript's rows are collected. */
 const TRANSCRIPT_WINDOW = 500;
 
-/** Lines of another session's running command its task_output shows, when it names none. */
-const OUTPUT_TAIL_LINES = 20;
-
 export type TaskToolsDeps = {
   book: TaskBook;
   journal: Journal;
@@ -172,8 +171,8 @@ export type TaskToolsDeps = {
   operatorMachine: () => string | undefined;
   /** The name this session signs its messages to other sessions with. */
   senderName: (ctx: ExtensionContext) => string;
-  /** The days the hub keeps commands' logs (`commands.logRetentionDays`): a removed log is told with them. */
-  logRetentionDays: () => number;
+  /** The sessions' stores of output: output_get reads them, this session's commands write theirs. */
+  outputs: OutputStores;
 };
 
 /** What task_send gives a task in a terminal. */
@@ -183,9 +182,6 @@ type TtySendParams = {
   mouse?: { action: MouseAction["kind"]; at: number[]; button?: MouseButton | "up" | "down" | undefined; mods?: ("shift" | "alt" | "ctrl")[] | undefined } | undefined;
   resize?: { cols: number; rows: number } | undefined;
 };
-
-/** What task_output asks of a task in a terminal. */
-type TtyOutputParams = { id: string; styles?: boolean | undefined; image?: boolean | undefined; snapshot?: boolean | undefined; until?: string | undefined; settled?: boolean | undefined };
 
 /** The text of a message, a command's stdin: required where no keys go. */
 function needText(text: string | undefined): string {
@@ -219,12 +215,6 @@ function mouseBytes(mouse: NonNullable<TtySendParams["mouse"]>, run: TtyRun): st
       return encoded.bytes;
     }
   }
-}
-
-/** The lines after a terminal task's block: what its wait saw, the files its screen was kept in. */
-function keptLines(kept: { image?: string; snapshot?: string }, notes: readonly string[]): string[] {
-  const lines = [...notes, ...(kept.image !== undefined ? [`image: ${kept.image}`] : []), ...(kept.snapshot !== undefined ? [`snapshot: ${kept.snapshot}`] : [])];
-  return lines.length > 0 ? ["", ...lines] : [];
 }
 
 function regex(pattern: string): RegExp {
@@ -305,26 +295,6 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     }
   };
 
-  /**
-   * A command task's log the hub removed after its period (hub/log-retention.ts): the answer that says
-   * so; undefined while the log is there, or its command may not have opened it yet (it runs).
-   */
-  const removedLog = async (task: Task, runs: boolean): Promise<string | undefined> => {
-    if (task.kind !== "command" || runs) {
-      return undefined;
-    } else {
-      try {
-        await access(task.facts.log);
-        return undefined;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-          return logRemoved(deps.logRetentionDays());
-        } else {
-          throw error;
-        }
-      }
-    }
-  };
 
   /** How a subagent's run in the foreground ended there: its end (with its event), or moved to the background by the operator. */
   const foregroundEnd = (outcome: SubagentWaitOutcome): Record<string, unknown> => {
@@ -388,6 +358,39 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     }
   };
 
+  /** The command whose output a reference names (`b57`, `t12`, `t3/t1`, `<session>/t12`): its session (this one's or another's) and its id there. */
+  const locateOutput = async (ref: string, ctx: ExtensionContext): Promise<{ own: boolean; session: string; id: string }> => {
+    const parsed = parseItemRef(ref, "output");
+    switch (parsed.kind) {
+      case "own":
+        return { own: true, session: ctx.sessionManager.getSessionId(), id: parsed.id };
+      case "subagent":
+      case "session": {
+        const at = await locateSession(parsed.kind === "subagent" ? parsed.via : parsed.session, ctx);
+        return at.own ? { own: true, session: ctx.sessionManager.getSessionId(), id: parsed.id } : { own: false, session: at.session.id, id: parsed.id };
+      }
+      default:
+        throw new Error(`unknown reference: ${JSON.stringify(parsed satisfies never)}`);
+    }
+  };
+
+  /** A command's record in its session's store; refused, saying why, for a task that has no output or a command the store does not hold. */
+  const outputRow = (reader: CommandOutputReader | undefined, at: { own: boolean; id: string }, ref: string): { reader: CommandOutputReader; row: CommandRow } => {
+    const task = at.own && isTaskId(at.id) ? book.get(at.id) : undefined;
+    const row = reader?.find(at.id.startsWith("b") ? { bash: Number(at.id.slice(1)) } : { task: at.id });
+    if (task?.kind === "subagent") {
+      throw new Error(`${ref} is a subagent's task: its output is its transcript (transcript_list { session: "${ref}" })`);
+    } else if (task?.kind === "timer") {
+      throw new Error(`${ref} is a timer: it has no output (task_get { id: "${ref}" } shows it)`);
+    } else if (row === undefined && at.own && isTaskId(at.id) && task === undefined) {
+      throw new Error(`no task ${at.id}: task_list lists the tasks of this session`);
+    } else if (reader === undefined || row === undefined) {
+      throw new Error(`${ref}: its output is not kept — older than ${deps.outputs.retentionDays()} days, or from before harness kept output in log/commands/, or no command of that session (a subagent's or a timer's task has none)`);
+    } else {
+      return { reader, row };
+    }
+  };
+
   /** A task of another session's journal, by its id there. */
   const foreignTask = (work: JournalWork, id: string, session: HubSession): Task => {
     const task = work.tasks.find((candidate) => candidate.id === id);
@@ -438,58 +441,29 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   };
 
   /**
-   * A task in a terminal as task_output tells it: once what it waits for came (`until`: a match on its
-   * screen, or its exit; `settled`: its answer drawn), its block with the screen (`styles`: their
-   * spans), and the screen kept as asked (`image`, `snapshot`: their paths after the block). A task
-   * its process does not run (ended with a former agent, another session's): its end's block, its
-   * screen replayed from its recording.
+   * A running terminal's waits output_get asks for: until its screen shows a match (or its program
+   * exited: `false`), then until its program has drawn its answer; the operator's "/-" stops them, as
+   * the call's own signal does. Whether the screen matched; undefined when no match was waited for.
    */
-  const ttyOutput = async (toolCallId: string, task: CommandTask, own: boolean, params: TtyOutputParams, signal: AbortSignal | undefined): Promise<{ content: { type: "text"; text: string }[]; details: { id: string; image?: string; snapshot?: string } }> => {
-    const run = own ? commands.tty(task.id) : undefined;
-    const tty = task.facts.tty;
-    if (tty === undefined) {
-      throw new Error(`${task.id} runs without a terminal`);
-    } else if (run !== undefined) {
-      const notes: string[] = [];
-      const pattern = params.until !== undefined ? regex(params.until) : undefined;
-      if (pattern !== undefined || params.settled === true) {
-        // a wait the operator stops with "/-", as the call's own signal does
-        const interrupt = interrupts.register(toolCallId);
-        const aborted = signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal;
-        try {
-          if (pattern !== undefined) {
-            const { matched } = await run.until(pattern, aborted);
-            notes.push(matched ? `until: the screen shows ${params.until}` : `until: its program exited before the screen showed ${params.until}`);
-          } else {
-            // no pattern to wait for
-          }
-          if (params.settled === true) {
-            await run.settled(aborted);
-          } else {
-            // not asked to wait for its answer
-          }
-        } catch (error) {
-          throw interrupt.signal.aborted ? interruptedError(error instanceof Error ? error : new Error(String(error)), interrupt.reason()) : error;
-        } finally {
-          interrupts.release(toolCallId);
-        }
-      } else {
-        // nothing to wait for: the screen as it is
-      }
-      const kept = await keepScreen(run.screen, dirname(task.facts.log), { image: params.image === true, snapshot: params.snapshot === true, styles: params.styles === true, ...(run.exit !== undefined ? { exit: run.exit } : {}) });
-      return { content: [{ type: "text", text: [commands.ttyBlock(task.id, params.styles === true), ...keptLines(kept, notes)].join("\n") }], details: { id: params.id, ...kept } };
+  const terminalWaits = async (toolCallId: string, run: TtyRun, params: OutputGetParams, signal: AbortSignal | undefined): Promise<boolean | undefined> => {
+    const pattern = params.wait_until_screen_matches !== undefined ? regexOf(params.wait_until_screen_matches) : undefined;
+    if (pattern === undefined && params.wait_until_settled !== true) {
+      return undefined; // nothing to wait for: the screen as it is
     } else {
-      const lastEvent = own ? journal.list({ task: task.id }).at(-1) : undefined;
-      const replayed = await replayCast(tty.cast);
+      const interrupt = interrupts.register(toolCallId);
+      const aborted = signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal;
       try {
-        const exit = { code: task.facts.exitCode ?? -1, signal: task.facts.signal };
-        const screen = screenBlock(replayed.screen, { styles: params.styles === true, exit, trim: true });
-        const head = lastEvent?.text.split("\n")[0] ?? `${params.id} ${taskLabel(task)}: ${task.state}`;
-        const kept = await keepScreen(replayed.screen, dirname(task.facts.log), { image: params.image === true, snapshot: params.snapshot === true, styles: params.styles === true, exit });
-        const logs = `log: ${task.facts.log} · screen: ${tty.screen} · cast: ${tty.cast}`;
-        return { content: [{ type: "text", text: [head, logs, "", screen, ...keptLines(kept, [])].join("\n") }], details: { id: params.id, ...kept } };
+        const matched = pattern !== undefined ? (await run.until(pattern, aborted)).matched : undefined;
+        if (params.wait_until_settled === true) {
+          await run.settled(aborted);
+        } else {
+          // not asked to wait for its answer
+        }
+        return matched;
+      } catch (error) {
+        throw interrupt.signal.aborted ? interruptedError(error instanceof Error ? error : new Error(String(error)), interrupt.reason()) : error;
       } finally {
-        replayed.dispose();
+        interrupts.release(toolCallId);
       }
     }
   };
@@ -544,7 +518,6 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       } else if (params.command !== undefined && typeof params.command.timeout_s === "number" && typeof params.command.expect_s !== "number") {
         throw new Error("command.expect_s: how long the work should take, in seconds — a task with a result (a timeout_s) has one");
       } else if (params.command !== undefined) {
-        const workspace = await scratchWorkspaceRoot(ctx);
         const shell = shellLaunch(ctx.cwd, deps.agentDir);
         const tty = params.command.tty;
         // taken now: the task outlives the call, whose context is stale after a reload (the session's id stays)
@@ -558,7 +531,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           ...(params.command.name !== undefined ? { name: params.command.name } : {}),
           resultMode,
           env: commandEnv(ctx, deps.agentDir),
-          logDir: commandLogDir(workspace, "tasks", toolCallId),
+          toolCallId,
           mask: (text) => sessionSecrets.maskText(sessionId, text),
           watch: (params.command.watch ?? []).map(regex),
           ...(typeof params.command.timeout_s === "number" ? { timeoutMs: params.command.timeout_s * 1000 } : {}),
@@ -669,13 +642,9 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const at = await locateItem(params.id, "task", ctx);
       if (at.own) {
-        const task = require(at.id);
-        const removed = await removedLog(task, commands.has(task.id));
-        return result({ task: taskView(task), events: journal.list({ task: at.id }).map(eventView), ...(removed !== undefined ? { note: removed } : {}) });
+        return result({ task: taskView(require(at.id)), events: journal.list({ task: at.id }).map(eventView) });
       } else {
-        const task = foreignTask(at.work, at.id, at.session);
-        const removed = await removedLog(task, task.endedAt === undefined);
-        return result({ task: taskView(task), events: filteredEvents(at.work.events, { task: at.id }).map(eventView), ...(removed !== undefined ? { note: removed } : {}) });
+        return result({ task: taskView(foreignTask(at.work, at.id, at.session)), events: filteredEvents(at.work.events, { task: at.id }).map(eventView) });
       }
     },
   });
@@ -806,58 +775,89 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   });
 
   registerOwnTool(pi, {
-    name: "task_output",
-    label: "Task output",
+    name: "output_get",
+    label: "Output",
     parameters: Type.Object({
-      id: Type.String(),
-      offset: Type.Optional(Type.Number()),
-      tail_lines: Type.Optional(Type.Number()),
+      id: Type.Optional(Type.String()),
+      lines: Type.Optional(Type.String()),
       grep: Type.Optional(Type.String()),
-      styles: Type.Optional(Type.Boolean()),
-      image: Type.Optional(Type.Boolean()),
-      snapshot: Type.Optional(Type.Boolean()),
-      until: Type.Optional(Type.String()),
-      settled: Type.Optional(Type.Boolean()),
+      context_lines: Type.Optional(Type.Integer({ minimum: 0, maximum: CONTEXT_LINES_MAX })),
+      channel: Type.Optional(Type.Union(OUTPUT_CHANNELS.map((channel) => Type.Literal(channel)))),
+      file: Type.Optional(Type.Boolean()),
+      with_styles: Type.Optional(Type.Boolean()),
+      as_image: Type.Optional(Type.Boolean()),
+      wait_until_screen_matches: Type.Optional(Type.String()),
+      wait_until_settled: Type.Optional(Type.Boolean()),
     }),
+    outputSchema: Type.Union([
+      OUTPUT_VIEW_SCHEMA,
+      Type.Object({
+        match_count: Type.Integer({ minimum: 0 }),
+        command_count: Type.Integer({ minimum: 0 }),
+        selected_line_count: Type.Integer({ minimum: 0 }),
+        returned_line_count: Type.Optional(Type.Integer({ minimum: 0 })),
+        matches: Type.Optional(Type.Array(Type.Object({ id: Type.String(), first_line: Type.Integer({ minimum: 0 }), last_line: Type.Integer({ minimum: 0 }), text: Type.String() }))),
+        file: Type.Optional(Type.Object({ path: Type.String(), size_bytes: Type.Integer({ minimum: 0 }), line_count: Type.Integer({ minimum: 0 }) })),
+      }),
+    ]) as TSchema,
     executionMode: "parallel",
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
-      const at = await locateItem(params.id, "task", ctx);
-      const task = at.own ? require(at.id) : foreignTask(at.work, at.id, at.session);
-      const screenAsked = params.styles !== undefined || params.image !== undefined || params.snapshot !== undefined || params.until !== undefined || params.settled !== undefined;
-      if (task.kind === "command" && task.facts.tty !== undefined && params.offset === undefined && params.tail_lines === undefined && params.grep === undefined) {
-        return await ttyOutput(toolCallId, task, at.own, params, signal);
-      } else if (screenAsked && (task.kind !== "command" || task.facts.tty === undefined)) {
-        throw new Error(`${params.id} runs without a terminal: styles, image, snapshot, until and settled are a terminal task's (task_start command.tty)`);
-      } else if (task.kind === "subagent") {
-        throw new Error(`${params.id} is a subagent's task: its result is its report (task_get { id: "${params.id}" })`);
-      } else if (task.kind === "timer") {
-        throw new Error(`${params.id} is a timer: it has no output (task_get { id: "${params.id}" } shows it)`);
+      const workspace = await scratchWorkspaceRoot(ctx);
+      const screenAsked = params.with_styles !== undefined || params.as_image !== undefined || params.wait_until_screen_matches !== undefined || params.wait_until_settled !== undefined;
+      if (params.id === undefined && params.grep === undefined) {
+        throw new Error("output_get: give the command's id, or grep without it to search the output of every command of the session");
+      } else if (params.id === undefined && (screenAsked || params.lines !== undefined)) {
+        throw new Error("output_get: lines and a terminal's arguments read one command: give its id");
+      } else if (params.id === undefined) {
+        return result(searchSession(deps.outputs.own(), params, "", workspace));
       } else {
-        // the block its events tell, as it is now; another session's running command: its last lines; asked for lines, they come from its whole log
-        const lastEvent = at.own ? journal.list({ task: task.id }).at(-1) : filteredEvents(at.work.events, { task: task.id }).at(-1);
-        const removed = await removedLog(task, at.own ? commands.has(task.id) : task.endedAt === undefined);
-        const block =
-          at.own && commands.has(task.id)
-            ? commands.block(task.id)
-            : (lastEvent?.text ??
-              (at.own
-                ? `${task.id}: ${task.state}`
-                : `${params.id} ${taskLabel(task)}: ${task.state}\nlog: ${task.facts.log}\n\n${removed !== undefined ? `(${removed})` : (await readLog(task.facts.log, { tailLines: OUTPUT_TAIL_LINES }).catch((error: unknown) => ({ text: `(its log is not read: ${error instanceof Error ? error.message : String(error)})` }))).text}`));
-        if (params.offset === undefined && params.tail_lines === undefined && params.grep === undefined) {
-          // its block as its end told it; a log removed since is said after it
-          const text = removed !== undefined && (at.own || lastEvent !== undefined) ? `${block}\n\n${removed}` : block;
-          return { content: [{ type: "text", text }], details: { id: params.id } as { id: string; next?: number } };
-        } else if (removed !== undefined) {
-          throw new Error(removed);
-        } else {
-          const read = await readLog(task.facts.log, {
-            offset: params.offset,
-            tailLines: params.offset === undefined ? params.tail_lines : undefined,
-            grep: params.grep !== undefined ? regex(params.grep) : undefined,
-          });
-          const head = block.split("\n\n")[0] ?? block;
-          const text = `${head}\nread: ${params.grep !== undefined ? `the lines matching ${params.grep}` : params.offset !== undefined ? `from offset ${params.offset}` : `the last ${params.tail_lines} lines`} · next offset: ${read.next}\n\n${read.text}`;
-          return { content: [{ type: "text", text }], details: { id: params.id, next: read.next } };
+        const id = params.id;
+        const at = await locateOutput(id, ctx);
+        const opened = deps.outputs.open(at.session);
+        try {
+          const { reader, row } = outputRow(opened.reader, at, id);
+          const task = at.own && isTaskId(at.id) ? book.get(at.id) : undefined;
+          const header = task !== undefined && task.kind === "command" ? { id, ...endFields(task), ...countsView(row.lines) } : rowFields(row, id);
+          if (!row.terminal && screenAsked) {
+            throw new Error(`${id} runs without a terminal: with_styles, as_image, wait_until_screen_matches and wait_until_settled are a terminal task's (task_start command.tty)`);
+          } else if (row.terminal && params.channel !== undefined) {
+            throw new Error(`${id} runs in a terminal: it has no channels, only its screen and its lines`);
+          } else if (!row.terminal) {
+            const chosen = selection(storedLines(reader, row, channelsOf(params.channel)), params, params.channel ?? "all");
+            return result({ ...header, ...selected(chosen, params.file === true ? { workspace, ref: id } : undefined) });
+          } else {
+            const run = at.own ? commands.tty(at.id) : undefined;
+            const replayed = run === undefined ? await replayTerminal(reader.terminalEvents(row.key)) : undefined;
+            try {
+              const screen = run?.screen ?? replayed?.screen;
+              if (screen === undefined) {
+                throw new Error(`${id}: its screen is neither running here nor kept`);
+              } else if (params.lines !== undefined || params.grep !== undefined) {
+                const chosen = selection(terminalLines(screen), params, "lines");
+                return result({ ...header, ...selected(chosen, params.file === true ? { workspace, ref: id } : undefined) });
+              } else {
+                const matched = run !== undefined ? await terminalWaits(toolCallId, run, params, signal) : undefined;
+                const ended = run === undefined || run.exit !== undefined;
+                const view = screenView(screen, { styles: params.with_styles === true, trim: ended });
+                const image = params.as_image === true ? writtenFile(workspace, numbered(workspace, `${safeName(id)}-screen`, ".png"), await screenPicture(screen), 0) : undefined;
+                const kept =
+                  params.file === true
+                    ? writtenFile(workspace, numbered(workspace, `${safeName(id)}-screen${params.with_styles === true ? "-styles" : ""}`, ".txt"), `${screenPlain(screen, params.with_styles === true)}\n`, screenPlain(screen, params.with_styles === true).split("\n").length)
+                    : undefined;
+                return result({
+                  ...header,
+                  screen: view.screen,
+                  ...(kept !== undefined ? { file: kept } : { text: view.text, ...(view.styles !== undefined ? { styles: view.styles } : {}) }),
+                  ...(image !== undefined ? { image: { path: image.path, size_bytes: image.size_bytes } } : {}),
+                  ...(matched !== undefined ? { screen_matched: matched } : {}),
+                });
+              }
+            } finally {
+              replayed?.dispose();
+            }
+          }
+        } finally {
+          opened.close();
         }
       }
     },

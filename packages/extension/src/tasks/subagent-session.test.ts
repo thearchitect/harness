@@ -80,7 +80,7 @@ const command = (id: string, ended: boolean): Task => ({
   startedAt: 1,
   ...(ended ? { endedAt: 2 } : {}),
   resultMode: "build",
-  facts: { command: "build", cwd: "/p", log: "/l", outputBytes: 0, outputLines: 0, timeoutS: 600 },
+  facts: { command: "build", cwd: "/p", outputBytes: 0, outputLines: 0, timeoutS: 600 },
 });
 
 function told(session: SubagentSession, kinds: SubagentEvent["kind"][] = ["result", "working"]): SubagentEvent[] {

@@ -1,8 +1,8 @@
 {
  "columns": 120,
  "rows": [
-  "  inprocess       │ ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xx",
-  "+ add             │ xxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/screen.cast",
+  "  inprocess       │       cols: 72",
+  "+ add             │       rows: 10",
   "──────────────────│     exitCode: 0",
   "  project         │",
   "  project         │",
@@ -43,8 +43,8 @@
   "                  │ mc: 00K (00%) · idle"
  ],
  "styles": [
-  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*100",
-  "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*51 -/#e6e4ee/////*49",
+  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*14 -/#e6e4ee/////*86",
+  "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/#e6e4ee/////*1 #677176/#e6e4ee/////*14 -/#e6e4ee/////*86",
   "#9aa2a7/-/////*19 -/#e6e4ee/////*1 #677176/#e6e4ee/////*15 -/#e6e4ee/////*85",
   "-/#dfe7ec/////*2 #ff8b3d/#dfe7ec/////*7 -/#dfe7ec/////*9 #9aa2a7/-/////*1 -/#e6e4ee/////*101",
   "-/-/////*2 #ff8b3d/-/////*7 -/-/////*9 #9aa2a7/-/////*1 -/-/////*101",

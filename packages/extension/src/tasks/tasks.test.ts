@@ -29,7 +29,7 @@ const command = (id: string, timeoutS: number | undefined, state: Task["state"] 
   startedAt: 1,
   ...(state === "running" ? {} : { endedAt: 2 }),
   resultMode: "build",
-  facts: { command: id, cwd: "/p", log: "/l", outputBytes: 0, outputLines: 0, ...(timeoutS !== undefined ? { timeoutS } : {}) },
+  facts: { command: id, cwd: "/p", outputBytes: 0, outputLines: 0, ...(timeoutS !== undefined ? { timeoutS } : {}) },
 });
 
 function sessionOf(tasks: Task[]): ExtensionContext {

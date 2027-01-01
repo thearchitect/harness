@@ -15,7 +15,7 @@
   "- slider \"Resize the strip\"",
   "- text: ● echo · t4 running 0s",
   "- button \"Stop\"",
-  "- text: Command printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\" Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Running for 0s Result running Result in PLAN Screen 72×10 Output 35 B Log ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/combined.log",
+  "- text: Command printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\" Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Running for 0s Result running Result in PLAN Screen 72×10 Output 35 B Full output harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t4",
   "- button \"copy\"",
   "- text: ctrl+/ takes it over · ↑↓ scroll · esc back t4 · echo · 72×10 · ctrl+/ takes it over ready to type"
  ],
@@ -53,8 +53,8 @@
   "72×10 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Output │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "35 B │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "Log │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-x │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "Full output │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t4 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "copy │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "ctrl+/ takes it over · ↑↓ scroll · esc back │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "t4 · echo · 72×10 · ctrl+/ takes it over │ rgb(61, 142, 179) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
@@ -66,7 +66,7 @@
   "hubs │ 0,0 263×68",
   "session items │ 0,557 263×243",
   "Resize the strip │ 260,0 8×800",
-  "task heading │ 264,0 1016×462",
-  "task terminal │ 264,463 1016×337"
+  "task heading │ 264,0 1016×408",
+  "task terminal │ 264,409 1016×391"
  ]
 }

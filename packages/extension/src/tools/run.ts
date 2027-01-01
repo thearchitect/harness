@@ -1,23 +1,24 @@
 // How a command of the session runs, for bash and command tasks alike: in the session's shell
 // (shell.ts) and its own process group, with the session's environment and secrets, recorded
-// (record.ts) when the shell is bash. Its output is kept whole in a directory of its own, line by
-// line as it comes from its channels: stdout.log and stderr.log the program's exact text;
-// combined.log the whole output in the order it came, each line stamped with the time since the
-// command started — what the model's pipes filtered, what went to /dev/null and what it redirected
-// into files (file-taps.ts, each file's text after a line naming it) included; view.log (a command
-// that filters) what the command showed, stamped too. Output that is not text is never kept
-// (text-guard.ts): every log and what the command showed get the mark of where it went and how
-// many bytes it was. What the model is told of it is command-result.ts's: the verdict, the last
-// lines of what the command showed, the log.
+// (record.ts) when the shell is bash. Its output is kept whole in the session's store of output
+// (store/command-output.ts), line by line as it comes, each line numbered (one numbering a command,
+// across its channels), timed and named by its channel: `stdout` and `stderr` — what the model's
+// pipes filtered and what went to /dev/null included —, `file` (the text it redirected into a file,
+// file-taps.ts, with the file's path), and `shown`, for a command that filters, what it showed. A
+// line longer than a piece is kept in pieces, the next numbers of its channel. Output that is not
+// text is never kept (text-guard.ts): its line is the mark of where it went and how many bytes it
+// was. What the model is told of it is output-view.ts's: the verdict, the counts of its lines, the
+// last lines of what the command showed.
 
 import { getShellConfig, SHELL_COMMAND_ENV_VAR, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import { OUTPUT_STAMP, stampedTerminalText } from "#protocol/terminal-text.ts";
-import { ANSWER_CHARS, ANSWER_LINES, STRUCTURED_STREAM_MAX_BYTES, type CommandBlock } from "./command-result.ts";
+import type { OutputView } from "#protocol/output-view.ts";
+import { linePieces, type ChannelCounts, type CommandOutputWriter, type OutputChannel, type StoredLine } from "#store/command-output.ts";
+import { terminalText } from "#protocol/terminal-text.ts";
+import { answerLines, countsView, lastLinesView, STRUCTURED_STREAM_MAX_BYTES } from "./output-view.ts";
 import { operatorEnv } from "../core/provider-gate.ts";
 import { readManifest } from "../manifest.ts";
 import { FileTaps } from "./file-taps.ts";
@@ -41,35 +42,20 @@ const EXTRA_CHANNELS: Channel[] = ["tapOut", "tapErr", "view", "records"];
 /** The fd of the acks' channel as the shell gets it (record.ts `CHANNEL_FDS.acks` once moved). */
 const ACKS_FD = 3 + EXTRA_CHANNELS.length;
 
-/** A command's logs: one per stream, everything stamped in order, what it showed. */
-export type LogStream = OutputStream | "combined";
+/** A command's output as the store counts it, committed: its lines and their bytes on each channel. */
+export type OutputCounts = { lines: ChannelCounts; bytes: ChannelCounts };
 
-export type CommandLogs = { dir: string; view: string } & Record<LogStream, string>;
-
-export type StreamSize = { bytes: number; lines: number };
-
-export type OutputSizes = Record<LogStream, StreamSize>;
-
-/** The logs of a command whose output goes to `dir`. */
-export function commandLogs(dir: string): CommandLogs {
-  return { dir, stdout: join(dir, "stdout.log"), stderr: join(dir, "stderr.log"), combined: join(dir, "combined.log"), view: join(dir, "view.log") };
-}
-
-/** A line's time since its command started, of one width: `+HH:MM:SS.mmm`. */
-export function stampOf(ms: number): string {
-  const at = Math.max(0, Math.floor(ms));
-  const pad = (n: number, width: number): string => String(n).padStart(width, "0");
-  return `+${pad(Math.floor(at / 3_600_000), 2)}:${pad(Math.floor(at / 60_000) % 60, 2)}:${pad(Math.floor(at / 1000) % 60, 2)}.${pad(at % 1000, 3)}`;
-}
+/** A command's record in the session's store: the writer, its key there, its id (`b57`, `t12`). */
+export type OutputRecord = { writer: CommandOutputWriter; key: number; id: string };
 
 /** A line that has not ended is written after this much quiet; what comes after it is a line of its own. */
 export const PARTIAL_LINE_MS = 1000;
 
-/** The lines kept in memory for the answers (the logs keep everything). */
+/** The lines kept in memory for the answers (the store keeps everything). */
 const KEPT_LINES = 200;
 
-/** A line as it is written: its channel (`file`: a file the command redirects into, or the line naming it), its text, stamped. */
-export type OutputLine = { channel: Channel | "file"; text: string; stamped: string; at: number };
+/** A line as it is kept: its number, time, channel (a file's path), text. */
+export type OutputLine = StoredLine;
 
 /** Every channel of a command's process: its streams and, recorded, the four after them. */
 export function channelsOf(child: ChildProcess): [Channel, Readable][] {
@@ -108,35 +94,15 @@ export function letGo(child: ChildProcess): void {
   acksOf(child)?.destroy();
 }
 
-/** How a log is opened: a file appended to (a test gives one in the state it needs). */
-export type OpenLog = (path: string) => WriteStream;
-
-const openFile: OpenLog = (path) => createWriteStream(path, { flags: "a" });
-
-/** Bytes and lines of a log as it grows, a line at a time (a line written before it ended counts). */
-class Counter {
-  private bytes = 0;
-  private lines = 0;
-
-  addLine(bytes: number): void {
-    this.bytes += bytes;
-    this.lines += 1;
-  }
-
-  size(): StreamSize {
-    return { bytes: this.bytes, lines: this.lines };
-  }
-}
-
-/** What a command's output is kept as: the files and the time its lines are stamped by. */
+/** The time a command's lines are stamped by, and what every line's text goes through. */
 export type OutputOptions = {
-  openLog?: OpenLog;
   clock?: Clock;
   /** A line's text as it is kept and shown: the session's secrets masked (secrets.ts `maskText`). */
   mask?: (text: string) => string;
 };
 
-const FULL_STREAM: Partial<Record<Channel, OutputStream>> = { stdout: "stdout", tapOut: "stdout", stderr: "stderr", tapErr: "stderr" };
+/** The channel a process's lines are kept on: its streams and their taps (what flowed into a filter or went to /dev/null) alike, a filter's output as what was shown. */
+const CHANNEL_OF: Partial<Record<Channel, OutputChannel>> = { stdout: "stdout", tapOut: "stdout", stderr: "stderr", tapErr: "stderr", view: "shown" };
 const SHOWN: ReadonlySet<Channel> = new Set(["stdout", "stderr", "view"]);
 
 /** Where lines come from: a channel of the process, or a file it redirects into (its path). */
@@ -160,16 +126,15 @@ function whereOf(source: Source): string {
 
 /**
  * A command's output as it comes from its channels and the files it redirects into, line by line,
- * written to its logs (record.ts says what each channel brings). A log that cannot be written (its
- * directory gone) loses its file only: the sizes go on, and closing tells the end all the same.
+ * written to the session's store (record.ts says what each channel brings). A batch the store cannot
+ * commit is lost there alone (its writer logs it): the command goes on, and closing tells the end
+ * all the same.
  */
 export class CommandOutput {
-  readonly logs: CommandLogs;
+  readonly record: OutputRecord;
   readonly prepared: Prepared;
-  /** Whether the command filters or hides output somewhere: then what it showed is a view of its own. */
+  /** Whether the command filters or hides output somewhere: then what it showed is a view of its own, the `shown` channel. */
   readonly filters: boolean;
-  private readonly files: Partial<Record<LogStream | "view", WriteStream>>;
-  private readonly counters: Record<LogStream, Counter> = { stdout: new Counter(), stderr: new Counter(), combined: new Counter() };
   private readonly clock: Clock;
   /** What every line's text goes through before it is kept or shown. */
   private readonly mask: (text: string) => string;
@@ -182,11 +147,9 @@ export class CommandOutput {
   private readonly taps: FileTaps;
   /** Where the answers to the files' records go: the process's acks' channel. */
   private acks: Writable | undefined;
-  /** The source of the last line of the full log: a file's text after another's starts with the line naming it. */
-  private lastCombinedSource: Source | undefined;
-  private readonly lastCombined: string[] = [];
-  private readonly lastView: string[] = [];
-  private viewLineCount = 0;
+  /** The last lines of the channels read by default, and of what it showed when it filters: the answers'. */
+  private readonly lastLines: StoredLine[] = [];
+  private readonly lastShown: StoredLine[] = [];
   /** What the command showed, as it printed it, for scripts (at most STRUCTURED_STREAM_MAX_BYTES each). */
   private readonly shownBytes: Record<OutputStream, { chunks: Buffer[]; bytes: number }> = { stdout: { chunks: [], bytes: 0 }, stderr: { chunks: [], bytes: 0 } };
   private readonly listeners = new Set<(line: OutputLine) => void>();
@@ -201,26 +164,17 @@ export class CommandOutput {
   /** The times of the lines of the last minutes (the events of a task past its expected time). */
   private readonly recentLines: number[] = [];
 
-  constructor(dir: string, prepared: Prepared, options: OutputOptions = {}) {
-    this.logs = commandLogs(dir);
+  /** `startedAt`: when the command started (its record's time), else now. */
+  constructor(record: OutputRecord, prepared: Prepared, options: OutputOptions & { startedAt?: number } = {}) {
+    this.record = record;
     this.prepared = prepared;
     this.filters = "recording" in prepared && prepared.recording.filters;
     this.clock = options.clock ?? systemClock;
     this.mask = options.mask ?? ((text) => text);
-    this.startedAt = this.clock.now();
-    mkdirSync(dir, { recursive: true });
-    const openLog = options.openLog ?? openFile;
-    this.files = {
-      stdout: openLog(this.logs.stdout),
-      stderr: openLog(this.logs.stderr),
-      combined: openLog(this.logs.combined),
-      ...(this.filters ? { view: openLog(this.logs.view) } : {}),
-    };
-    for (const file of Object.values(this.files)) {
-      file?.on("error", () => undefined);
-    }
+    this.startedAt = options.startedAt ?? this.clock.now();
     this.taps = new FileTaps(
-      dir,
+      // never the store's own files: a redirect into them would feed itself
+      dirname(record.writer.path),
       {
         bytes: (path, chunk) => {
           this.guarded(() => this.take(fileSource(path), chunk));
@@ -428,59 +382,53 @@ export class CommandOutput {
 
   private line(source: Source, written: Buffer, ended: boolean): void {
     if (source === "records") {
-      this.record(written.toString("utf8")); // harness's own lines: no output of the command
+      this.recordLine(written.toString("utf8")); // harness's own lines: no output of the command
     } else {
-      const decoded = written.toString("utf8");
-      const text = this.mask(decoded);
-      const bytes = text === decoded ? written : Buffer.from(text); // the exact bytes unless masked
-      this.outputLine(source, text, bytes, ended);
+      this.outputLine(source, this.mask(written.toString("utf8")), ended);
     }
   }
 
-  /** A line of the command's output, its text masked: in its logs, its view and to its listeners. */
-  private outputLine(source: Source, text: string, bytes: Buffer, ended: boolean): void {
+  /**
+   * A line of the command's output, its text masked: in the store on its channel (a file's with its
+   * path; a line a filtering command showed also as `shown`), in pieces when it is longer than one,
+   * and to its listeners.
+   */
+  private outputLine(source: Source, text: string, ended: boolean): void {
+    const at = this.clock.now();
     if (isFile(source)) {
-      if (this.lastCombinedSource !== source) {
-        this.fullLine(source, "file", `→ ${whereOf(source)}`, 0); // the file whose text follows
-      } else {
-        // its text goes on
-      }
-      this.fullLine(source, "file", text, bytes.length + (ended ? 1 : 0));
+      this.kept("file", at, text, ended, whereOf(source));
     } else {
-      const at = this.clock.now();
-      const stamped = `${stampOf(at - this.startedAt)} ${text}`;
-      const raw = ended ? Buffer.concat([bytes, Buffer.from("\n")]) : bytes;
-      const stream = FULL_STREAM[source];
-      if (stream !== undefined) {
-        this.append(stream, raw);
-        this.append("combined", Buffer.from(`${stamped}\n`), raw.length);
-        keep(this.lastCombined, stamped);
-        this.lastCombinedSource = source;
+      const channel = CHANNEL_OF[source];
+      if (channel !== undefined && channel !== "shown") {
+        this.kept(channel, at, text, ended);
       } else {
-        // the view's own: not in the full log
+        // a filter's output: what it showed alone
       }
       if (this.filters && SHOWN.has(source)) {
-        this.writeFile("view", Buffer.from(`${stamped}\n`));
-        this.viewLineCount += 1;
-        keep(this.lastView, stamped);
+        this.kept("shown", at, text, ended);
       } else {
         // no view of its own, or not shown
       }
-      this.told({ channel: source, text, stamped, at });
     }
   }
 
-  /** A line of the full log alone (a file's): stamped, counted as `counted` bytes of output. */
-  private fullLine(source: Source, channel: "file", text: string, counted: number): void {
-    const at = this.clock.now();
-    const stamped = `${stampOf(at - this.startedAt)} ${text}`;
-    this.append("combined", Buffer.from(`${stamped}\n`), counted);
-    keep(this.lastCombined, stamped);
-    this.lastCombinedSource = source;
-    this.told({ channel, text, stamped, at });
+  /** A line on a channel: in the store, its pieces each a number of its own, its bytes counted with its newline when it ended. */
+  private kept(channel: OutputChannel, at: number, text: string, ended: boolean, path?: string): void {
+    const pieces = linePieces(text);
+    pieces.forEach((piece, index) => {
+      const bytes = Buffer.byteLength(piece) + (ended && index === pieces.length - 1 ? 1 : 0);
+      const number = this.record.writer.line(this.record.key, { at, channel, ...(path !== undefined ? { path } : {}), text: piece, bytes });
+      const line: OutputLine = { number, at, channel, ...(path !== undefined ? { path } : {}), text: piece };
+      if (channel === "shown") {
+        keep(this.lastShown, line);
+      } else {
+        keep(this.lastLines, line);
+        this.told(line);
+      }
+    });
   }
 
-  /** A line written: its time counted, its listeners told. */
+  /** A line of its output (not what it showed again): its time counted, its listeners told. */
   private told(line: OutputLine): void {
     this.lastLineAt = line.at;
     this.recentLines.push(line.at);
@@ -493,7 +441,7 @@ export class CommandOutput {
   }
 
   /** A line of the records' channel: a file's record handled and answered (the shell waits for it), a status's kept. */
-  private record(line: string): void {
+  private recordLine(line: string): void {
     const file = fileRecord(line);
     if (file === undefined) {
       this.recordLines.push(line);
@@ -522,22 +470,17 @@ export class CommandOutput {
     }
   }
 
-  private append(log: LogStream, bytes: Buffer, counted = bytes.length): void {
-    this.counters[log].addLine(counted);
-    this.writeFile(log, bytes);
+  /** Its output as the store has committed it (what is written and not committed yet committed first). */
+  counts(): OutputCounts {
+    return this.record.writer.counts(this.record.key);
   }
 
-  private writeFile(log: LogStream | "view", bytes: Buffer): void {
-    const file = this.files[log];
-    if (file !== undefined && file.writable) {
-      file.write(bytes);
-    } else {
-      // its file could not be written: the size goes on
-    }
-  }
-
-  sizes(): OutputSizes {
-    return { stdout: this.counters.stdout.size(), stderr: this.counters.stderr.size(), combined: this.counters.combined.size() };
+  /**
+   * A line of harness's own about the command, on its stdout (what a secret's command gave, never its
+   * value): kept and told as any of its lines.
+   */
+  note(text: string): void {
+    this.guarded(() => this.kept("stdout", this.clock.now(), text, true));
   }
 
   /** Lines in the last RECENT_MS before `now`. */
@@ -561,23 +504,25 @@ export class CommandOutput {
   }
 
   /**
-   * The block of an answer (command-result.ts `commandBlock`): the last lines of what the command
-   * showed — its view when it filters, else its whole output — within ANSWER_LINES and ANSWER_CHARS,
-   * as a terminal's lines would show them (terminal-text.ts); the log, and the view's.
+   * Its output as an answer gives it (output-view.ts): its id, the counts of its lines as committed,
+   * the last lines of what it showed — what it showed when it filters, else its output — within
+   * ANSWER_LINES and ANSWER_CHARS; why its statuses are the shell's exit alone, when not recorded.
    */
-  block(head: string, failed: Verdict["failed"] | undefined): CommandBlock {
-    const source = this.filters ? this.lastView : this.lastCombined;
+  view(): Pick<OutputView, "id" | "statuses_not_recorded" | "line_count" | "line_count_by_channel" | "first_line" | "last_line" | "text"> {
     return {
-      head,
-      ...(failed !== undefined ? { failed } : {}),
-      ...("plain" in this.prepared ? { plain: this.prepared.plain } : {}),
-      log: { path: this.logs.combined, lines: this.counters.combined.size().lines },
-      ...(this.filters ? { view: { path: this.logs.view, lines: this.viewLineCount } } : {}),
-      lines: lastLines(source),
+      id: this.record.id,
+      ...("plain" in this.prepared ? { statuses_not_recorded: this.prepared.plain } : {}),
+      ...countsView(this.counts().lines),
+      ...lastLinesView(this.filters ? this.lastShown : this.lastLines, this.startedAt),
     };
   }
 
-  /** Resolves once every log is closed, the lines that had not ended written: whole on disk, or failed. */
+  /** The texts of the lines an answer gives, as a terminal shows them (the operator's row of a bash call). */
+  answerTexts(): string[] {
+    return answerLines(this.filters ? this.lastShown : this.lastLines, this.startedAt).map(({ line }) => terminalText(line.text));
+  }
+
+  /** Resolves once its lines that had not ended are written and everything is committed to the store. */
   close(): Promise<void> {
     this.clock.clearTimeout(this.partialTimer);
     this.taps.close(); // the files still followed (`exec >`), read to their end
@@ -586,54 +531,21 @@ export class CommandOutput {
         this.endFlow(source);
       }
     });
-    return Promise.all(
-      Object.values(this.files).map(
-        (file) =>
-          new Promise<void>((resolve) => {
-            if (file === undefined || file.closed) {
-              resolve(); // closed already (its file could not be written): no close is to come
-            } else {
-              file.once("close", () => resolve());
-              file.end();
-            }
-          }),
-      ),
-    ).then(() => undefined);
+    this.record.writer.flush();
+    return Promise.resolve();
   }
 }
 
 /** The window of the lines a task past its expected time counts. */
 export const RECENT_MS = 5 * 60 * 1000;
 
-function keep(lines: string[], line: string): void {
+function keep(lines: StoredLine[], line: StoredLine): void {
   lines.push(line);
   if (lines.length > KEPT_LINES) {
     lines.shift();
   } else {
     // room for more
   }
-}
-
-/** The last ANSWER_LINES within ANSWER_CHARS, as a terminal shows them; a line too long keeps its stamp and its end. */
-export function lastLines(stamped: readonly string[]): string[] {
-  const taken: string[] = [];
-  let used = 0;
-  for (const line of [...stamped].reverse()) {
-    const shown = stampedTerminalText(line);
-    if (taken.length >= ANSWER_LINES) {
-      break;
-    } else if (used + shown.length + 1 <= ANSWER_CHARS) {
-      taken.push(shown);
-      used += shown.length + 1;
-    } else if (taken.length === 0) {
-      const stamp = OUTPUT_STAMP.exec(shown)?.[0] ?? "";
-      taken.push(`${stamp}…${shown.slice(shown.length - (ANSWER_CHARS - stamp.length - 1))}`);
-      break;
-    } else {
-      break;
-    }
-  }
-  return taken.reverse();
 }
 
 /** How a command of the session runs (record.ts): recorded with the bundle's parser and tee when its shell is bash, else as it is. */

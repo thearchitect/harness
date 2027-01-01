@@ -283,6 +283,16 @@ export class Screen {
     return screenText(this.term);
   }
 
+  /** Every line the terminal holds — its history, then its screen's rows — as text, trailing spaces cut. */
+  lines(): string[] {
+    const buffer = this.term.buffer.active;
+    const lines: string[] = [];
+    for (let index = 0; index < buffer.length; index += 1) {
+      lines.push(buffer.getLine(index)?.translateToString(true) ?? "");
+    }
+    return lines;
+  }
+
   cells(): Cell[][] {
     return screenCells(this.term);
   }

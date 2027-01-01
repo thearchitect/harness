@@ -14,7 +14,7 @@
 //             (context.db, …) and its user configuration, magic-context.jsonc
 //   run/      what lives while processes do: hub.sock, hub.lock, locks/, browser/ (the machine's
 //             browser's launch: its holder's socket and state, extension/browser/holder.ts)
-//   log/      the logs
+//   log/      the logs: commands/ the output of the sessions' commands, a database a session
 //   macos/    (macOS) harness's signing of its Harness.app: signing.keychain-db (a keychain of its
 //             own), signing.password; kitty-config, a link to the bundle's kitty configuration
 //             (packages/hub/src/macos-signing.ts, apps.ts)
@@ -71,6 +71,8 @@ export type Layout = {
   log: string;
   /** Each agent's raw stderr: `<agent id>.stderr` (the hub removes it once the agent ended: hub/log-retention.ts). */
   agentStderr: string;
+  /** The output of the sessions' commands, one database a session: `<session id>.db` (store/command-output.ts). */
+  commandOutput: string;
   /** The browser host's raw output, a file a day: `<YYYY-MM-DD>.stderr`. */
   browserHostLog: string;
   /** What launchd writes of the macOS service's job (its plist's StandardOutPath, StandardErrorPath): the hub moves it into `hubServiceDays`. */
@@ -142,6 +144,7 @@ export function layoutOf(home: string): Layout {
     log: at("log"),
     agentStderr: at("log", "agents"),
     browserHostLog: at("log", "browser-host"),
+    commandOutput: at("log", "commands"),
     hubServiceLog: at("log", "hub-service.log"),
     hubServiceDays: at("log", "hub-service"),
     update: at("update"),

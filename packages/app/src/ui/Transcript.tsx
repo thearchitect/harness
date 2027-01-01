@@ -244,7 +244,7 @@ export function ToolRow({ call, result, live, expanded }: { call: Block; result:
   const bash = call.name === "bash" && done ? entryValue(DETAIL_TYPES.bash, result.details) : undefined;
   const text =
     bash?.shown !== undefined
-      ? [bash.shown, ...(bash.fullOutputPath !== undefined ? [`[Full output: ${bash.fullOutputPath}]`] : [])].join("\n\n")
+      ? [bash.shown, ...(bash.output !== undefined ? [`[Full output: harness output ${bash.output}]`] : [])].join("\n\n")
       : output
           .filter((block) => block.type === "text")
           .map((block) => block.text ?? "")

@@ -8,7 +8,7 @@
 // both modes.
 
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -21,10 +21,10 @@ import { mcpServersOf } from "#store/pi-files.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
 import type { HubRequests } from "../host.ts";
-import { BASH_MAX_S, bashStatus } from "./builtins.ts";
-import { commandBlockText } from "./command-result.ts";
-import { commandLogDir } from "#store/session-workspace.ts";
-import { commandEnv, CommandOutput, runToEnd, stampOf } from "./run.ts";
+import { toYaml } from "../core/yaml.ts";
+import type { OutputStores } from "../tasks/output-stores.ts";
+import { BASH_MAX_S, bashState } from "./builtins.ts";
+import { commandEnv, CommandOutput, runToEnd } from "./run.ts";
 import { secretNameProblem, sessionSecrets } from "./secrets.ts";
 import { shellLaunch } from "./shell.ts";
 
@@ -35,6 +35,8 @@ export type SecretToolsDeps = {
   agentDir: string;
   /** The hub, told when its store changed (`secrets_check`). */
   hub: HubRequests;
+  /** The session's store of output: a command's stderr and its statuses go there, as a bash call's. */
+  outputs: OutputStores;
 };
 
 export const SECRETS_NAMESPACE = { name: "harness_secrets" };
@@ -140,7 +142,9 @@ class HeldFiles {
 }
 
 /** The value of a source, never shown: from harness's store, a cage, a file or a command's stdout. */
-async function loadedValue(from: From, name: string, call: { toolCallId: string; signal: AbortSignal | undefined; ctx: ExtensionContext; agentDir: string }): Promise<string> {
+type LoadCall = { toolCallId: string; signal: AbortSignal | undefined; ctx: ExtensionContext; agentDir: string; outputs: OutputStores };
+
+async function loadedValue(from: From, name: string, call: LoadCall): Promise<string> {
   if ("secret" in from) {
     const value = harnessStore().get(from.secret, from.var);
     if (value === undefined) {
@@ -175,19 +179,21 @@ async function loadedValue(from: From, name: string, call: { toolCallId: string;
 
 /**
  * A command's stdout as a value: run as bash runs it (the session's shell, environment and secrets,
- * its logs in the session workspace), but not recorded — a value piped or redirected would be in its
- * log — and its stdout taken here alone: the log has its stderr, its status and a line saying where
- * its stdout went.
+ * its output in the session's store as a bash call's, `b<N>`), but not recorded — a value piped or
+ * redirected would be in its output — and its stdout taken here alone: its output has its stderr, its
+ * status and a line saying where its stdout went.
  */
-async function commandValue(command: string, name: string, call: { toolCallId: string; signal: AbortSignal | undefined; ctx: ExtensionContext; agentDir: string }): Promise<string> {
+async function commandValue(command: string, name: string, call: LoadCall): Promise<string> {
   const { ctx, agentDir } = call;
   // its stderr masked as any command's (the secrets the session holds already: the value it loads is not one yet);
   // the session's id taken now, as every mask of a command's output takes it: nothing that runs on holds the call's context
   const sessionId = ctx.sessionManager.getSessionId();
+  const writer = call.outputs.own();
+  const startedAt = Date.now();
   const output = new CommandOutput(
-    commandLogDir(await scratchWorkspaceRoot(ctx), "bash", call.toolCallId),
+    { writer, ...writer.begin({ kind: "bash", toolCallId: call.toolCallId, command, startedAt, terminal: false }) },
     { command, plain: "its stdout is a secret's value: not recorded" },
-    { mask: (text) => sessionSecrets.maskText(sessionId, text) },
+    { startedAt, mask: (text) => sessionSecrets.maskText(sessionId, text) },
   );
   const taken: Buffer[] = [];
   let bytes = 0;
@@ -212,14 +218,29 @@ async function commandValue(command: string, name: string, call: { toolCallId: s
     throw new Error("Not loaded: the command was handed over"); // no handover is offered: it cannot come
   } else {
     const verdict = output.verdict(end.exitCode);
+    writer.ended(output.record.key, {
+      state: bashState(end, verdict),
+      ...(verdict.exitCode !== undefined ? { exitCode: verdict.exitCode } : {}),
+      ...(end.signal !== undefined ? { signal: end.signal } : {}),
+      endedAt: Date.now(),
+    });
     if (end.how !== "exit" || end.signal !== undefined || verdict.failed !== undefined) {
-      const block = output.block(bashStatus(end, verdict, BASH_MAX_S), end.how === "exit" && end.signal === undefined ? verdict.failed : undefined);
-      throw new Error(`Not loaded: ${commandBlockText(block)}`);
+      const { id, ...shown } = output.view();
+      const view = {
+        id,
+        state: bashState(end, verdict),
+        ...(verdict.exitCode !== undefined ? { exit_code: verdict.exitCode } : {}),
+        ...(end.signal !== undefined ? { signal: end.signal } : {}),
+        ...(end.how === "exit" && end.signal === undefined && verdict.failed !== undefined ? { failed_command: verdict.failed.command } : {}),
+        ...shown,
+      };
+      throw new Error(`Not loaded: the command failed.\n${toYaml(view)}`);
     } else if (bytes > SECRET_MAX_BYTES + 2) {
       throw new Error(`Not loaded: ${TOO_LONG}`);
     } else {
       const value = withoutLastBreak(Buffer.concat(taken).toString("utf8"));
-      appendFileSync(output.logs.combined, `${stampOf(Date.now() - output.startedAt)} [secret → $${name}: ${Buffer.byteLength(value)} bytes]\n`);
+      output.note(`[secret → $${name}: ${Buffer.byteLength(value)} bytes]`);
+      output.record.writer.flush();
       return value;
     }
   }
@@ -328,7 +349,7 @@ export function registerSecretTools(pi: ExtensionAPI, deps: SecretToolsDeps): vo
       } else if (nameProblem !== undefined) {
         throw new Error(nameProblem);
       } else {
-        const value = await loadedValue(params.from, params.name, { toolCallId, signal, ctx, agentDir: deps.agentDir });
+        const value = await loadedValue(params.from, params.name, { toolCallId, signal, ctx, agentDir: deps.agentDir, outputs: deps.outputs });
         const problem = valueProblem(value);
         if (problem !== undefined) {
           throw new Error(`Not loaded: ${problem}`);

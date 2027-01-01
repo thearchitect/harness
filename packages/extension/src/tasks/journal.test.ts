@@ -202,7 +202,7 @@ test("a wrong event is not recorded: its reason goes back to the extension and i
 test("event_list selects from an event on (its id or a time), by source, by task", () => {
   const { journal } = setup();
   journal.emit({ source: "ci", text: "a", mode: "plan" });
-  const second = journal.emit({ source: "task", text: "b", mode: "plan", task: { id: "t1", kind: "command", title: "x", state: "done", startedAt: 0, resultMode: "plan", facts: { command: "x", cwd: "/", log: "/l", outputBytes: 0, outputLines: 0 } } });
+  const second = journal.emit({ source: "task", text: "b", mode: "plan", task: { id: "t1", kind: "command", title: "x", state: "done", startedAt: 0, resultMode: "plan", facts: { command: "x", cwd: "/", outputBytes: 0, outputLines: 0 } } });
   journal.emit({ source: "ci", text: "c", mode: "plan" });
   assert.deepEqual(journal.list({}).map((event) => event.text), ["a", "b", "c"]);
   assert.deepEqual(journal.list({ since: second.id }).map((event) => event.text), ["b", "c"]);

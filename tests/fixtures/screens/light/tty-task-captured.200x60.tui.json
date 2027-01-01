@@ -10,7 +10,7 @@
   "                  │ Result in    PLAN",
   "                  │ Screen       72×10",
   "                  │ Output       58 B",
-  "                  │ Log          ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/combined.log",
+  "                  │ Full output  harness output xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/t4",
   "                  │ ctrl+/ takes it over · ↑↓ scroll · esc back",
   "                  │─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
   "                  │╭─ t4 · echo · 72×10 · ctrl+/ gives it back ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮",

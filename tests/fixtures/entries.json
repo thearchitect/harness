@@ -11,7 +11,8 @@
     "1": { "v": 1, "task": { "id": "t2", "kind": "subagent", "name": "scout", "title": "look", "state": "running", "startedAt": 3, "notify": "wake" }, "resume": { "sessionFile": "/s.jsonl", "background": true } },
     "2": { "v": 2, "task": { "id": "t3", "kind": "subagent", "name": "dev", "title": "make", "state": "running", "startedAt": 4, "resultMode": "simple", "facts": { "session": "s1", "mode": "simple", "costUsd": 0, "files": [] } } },
     "3": { "v": 3, "task": { "id": "t4", "kind": "command", "title": "make", "state": "running", "startedAt": 5, "resultMode": "build", "facts": { "command": "make", "cwd": "/p", "log": "/l", "outputBytes": 0, "outputLines": 0 } } },
-    "4": { "v": 4, "task": { "id": "t5", "kind": "timer", "title": "look at CI", "state": "running", "startedAt": 6, "resultMode": "plan", "facts": { "at": 3606, "message": "look at CI" } } }
+    "4": { "v": 4, "task": { "id": "t5", "kind": "timer", "title": "look at CI", "state": "running", "startedAt": 6, "resultMode": "plan", "facts": { "at": 3606, "message": "look at CI" } } },
+    "5": { "v": 5, "task": { "id": "t7", "kind": "command", "title": "make", "state": "done", "startedAt": 8, "resultMode": "build", "facts": { "command": "make", "cwd": "/p", "outputBytes": 4, "outputLines": 1, "stdoutBytes": 4, "stdoutLines": 1, "tty": { "cols": 80, "rows": 24 } } } }
   },
   "harness-status": { "0": { "command": "/task-status", "text": "tasks: []" }, "1": { "v": 1, "command": "/event-list", "text": "events: []" } },
   "harness-lane": { "0": { "lane": { "task": "t2", "name": "scout" }, "file": "/s.jsonl", "at": 3, "after": null }, "1": { "v": 1, "lane": { "task": "t2" }, "file": "/s.jsonl", "at": 9, "end": true } },
@@ -30,6 +31,7 @@
   "send_file": { "0": { "path": "/p/a.zip", "name": "a.zip", "size": 10 }, "1": { "v": 1, "path": "/p/b.zip", "name": "b.zip" } },
   "bash": {
     "0": { "truncation": { "truncated": true, "truncatedBy": "lines", "totalLines": 3000, "outputLines": 2000 }, "fullOutputPath": "/tmp/pi-bash-1.log" },
-    "1": { "v": 1, "shown": "82\n83", "fullOutputPath": "/p/.agent-workspace-tmp/s/bash/1-abcdefgh/combined.log" }
+    "1": { "v": 1, "shown": "82\n83", "fullOutputPath": "/p/.agent-workspace-tmp/s/bash/1-abcdefgh/combined.log" },
+    "2": { "v": 2, "shown": "82\n83", "output": "s1/b57" }
   }
 }

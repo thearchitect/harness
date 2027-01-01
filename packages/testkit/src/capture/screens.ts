@@ -41,6 +41,8 @@ const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?
   [/\b\d{13}(?:-[A-Za-z0-9]{0,8})?(?![A-Za-z0-9])/g, (dir) => dir.replace(/[A-Za-z0-9]/g, "x")],
   // the rest of the workspace's session id on a row of its own (a narrow screen breaks the path there)
   [/(?<![\w/])[0-9a-f-]+(?=\/tasks\/)/g, (rest) => rest.replace(/[0-9a-f]/g, "x")],
+  // the rest of a session id before a command's output on a row of its own (`harness output <session>/t3`)
+  [/(?<![\w/])[0-9a-f-]+(?=\/[tb]\d+\b)/g, (rest) => rest.replace(/[0-9a-f]/g, "x")],
   // session ids, whole or cut short by a narrow screen
   [/\b[0-9a-f]{8}-[0-9a-f]{1,4}(?:-[0-9a-f-]*)?/g, (id) => id.replace(/[0-9a-f]/g, "x")],
   [/\ba\d+-[0-9a-f]{4}\b/g, (id) => id.replace(/-[0-9a-f]{4}$/, "-xxxx")],
@@ -58,6 +60,9 @@ const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?
   [/(?<=\bTook )\d+(\.\d*)?(?![\d.]|ms|s|m|h|d)/g, (span) => span.replace(/\d/g, "0"), () => "0"],
   // a task's duration: in its YAML, in its end event's line (`· 0.2 s`)
   [/\bseconds: \d+/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],
+  // a command's output's times (output-view.ts: `wall_time_seconds: 1.8`, `quiet_seconds: 12`)
+  // (`0`, `0.4`, `12.3` alike: compared as one form)
+  [/\b(?:wall_time|quiet)_seconds: \d+(\.\d+)?/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+(\.\d+)?$/, "0")],
   [/\b\d+\.\d+ s\b/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],
   [/\$\d+\.\d+/g, (cost) => cost.replace(/\d/g, "0")],
   // a context's size and share (magic-context's `mc: 9.8K (12%)`): its form changes with its value, so compared as one form

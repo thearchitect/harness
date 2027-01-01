@@ -12,6 +12,7 @@ import { HUB_LAYOUT } from "#protocol/layouts/hub.ts";
 import { knownLayout, LayoutTooNew, type LayoutNote } from "#protocol/layouts/sequence.ts";
 import { HomeBusy, migrateHome, prepareHome, type MigrateHome } from "./home.ts";
 import { magicContextSources } from "./magic-context-copy.ts";
+import { sessionWorkspaceRoot } from "./session-workspace.ts";
 
 const untold = (): never => assert.fail("no document problem expected");
 
@@ -30,10 +31,10 @@ test("a new home: every step, each finding nothing but harness's own magic-conte
   const { home, options, notes } = machine();
   migrateHome(home, options);
   assert.deepEqual(recorded(home), { version: 1, layout: knownLayout(HUB_LAYOUT) });
-  assert.deepEqual(notes.map((note) => [note.fields.step, note.fields.name, note.level]), [[1, "counted", "info"], [2, "one-browser", "info"], [3, "magic-context-copied", "info"], [4, "browser-host-log-dated", "info"]]);
+  assert.deepEqual(notes.map((note) => [note.fields.step, note.fields.name, note.level]), [[1, "counted", "info"], [2, "one-browser", "info"], [3, "magic-context-copied", "info"], [4, "browser-host-log-dated", "info"], [5, "command-output-in-store", "info"]]);
   assert.deepEqual(readdirSync(join(home, "magic-context")), [], "nothing kept before: harness's own, empty");
   migrateHome(home, options);
-  assert.equal(notes.length, 4, "in this layout: no step runs again");
+  assert.equal(notes.length, 5, "in this layout: no step runs again");
 });
 
 test("a home of layout 0 (made before it was counted) and of layout 1: the old browser's profile moved, the layout recorded", () => {
@@ -47,9 +48,9 @@ test("a home of layout 0 (made before it was counted) and of layout 1: the old b
       // no record: layout 0
     }
     migrateHome(home, options);
-    assert.deepEqual(recorded(home), { version: 1, layout: 4 });
+    assert.deepEqual(recorded(home), { version: 1, layout: 5 });
     assert.deepEqual(readdirSync(join(home, "browser")), ["profile"]);
-    assert.deepEqual(notes.map((note) => note.fields.step), before === undefined ? [1, 2, 3, 4] : [2, 3, 4]);
+    assert.deepEqual(notes.map((note) => note.fields.step), before === undefined ? [1, 2, 3, 4, 5] : [2, 3, 4, 5]);
   }
 });
 
@@ -104,7 +105,7 @@ test("a copy of magic-context that fails: told as a warning, the step done, the 
   }
   assert.equal(notes[0]?.level, "warn");
   assert.equal(typeof notes[0]?.fields.failed, "string");
-  assert.equal((recorded(home) as { layout: number }).layout, 4);
+  assert.equal((recorded(home) as { layout: number }).layout, 5);
 });
 
 test("a home of layout 3: the browser host's one log file moved into its day's file, added to one there already; again, nothing", () => {
@@ -125,14 +126,47 @@ test("a home of layout 3: the browser host's one log file moved into its day's f
     migrateHome(home, options);
     assert.equal(existsSync(old), false);
     assert.equal(readFileSync(day, "utf8"), dayThere ? "that day\nbefore\n" : "before\n");
-    assert.deepEqual(notes.map((note) => note.fields), [{ store: "hub", step: 4, name: "browser-host-log-dated", moved: day }]);
+    assert.deepEqual(notes.filter((note) => note.fields.step === 4).map((note) => note.fields), [{ store: "hub", step: 4, name: "browser-host-log-dated", moved: day }]);
 
     // run again (cut short before its layout was written): nothing moves
     writeFileSync(join(home, "home.json"), JSON.stringify({ version: 1, layout: 3 }));
     migrateHome(home, options);
     assert.equal(readFileSync(day, "utf8"), dayThere ? "that day\nbefore\n" : "before\n");
-    assert.deepEqual(notes[1]?.fields, { store: "hub", step: 4, name: "browser-host-log-dated" });
+    assert.deepEqual(notes.filter((note) => note.fields.step === 4)[1]?.fields, { store: "hub", step: 4, name: "browser-host-log-dated" });
   }
+});
+
+test("a home of layout 4: the commands' old output in the sessions' workspaces removed, the model's files beside it kept; again, nothing", () => {
+  const { home, options, notes } = machine();
+  const project = mkdtempSync(join(tmpdir(), "project-"));
+  const header = { type: "session", version: 3, id: "01a2cd6c-e140-7200-b807-a2ffbd56b343", timestamp: "2026-12-31T23:46:12.345Z", cwd: project };
+  mkdirSync(join(home, "hub", "sessions", "--project--"), { recursive: true });
+  writeFileSync(join(home, "hub", "sessions", "--project--", "s.jsonl"), `${JSON.stringify(header)}\n`);
+  writeFileSync(join(home, "hub", "sessions", "--project--", "broken.jsonl"), "not a header\n");
+  const workspace = sessionWorkspaceRoot(project, header);
+  for (const [path, text] of [
+    ["bash/1795000000000-abcdefgh/combined.log", "+00:00:00.000 a\n"],
+    ["bash/1795000000000-abcdefgh/stdout.log", "a\n"],
+    ["tasks/1795000000001-c1/combined.log", "+00:00:00.000 b\n"],
+    ["tasks/1795000000002-c2/notes.txt", "the model's folder of that form, no combined.log"],
+    ["tasks/135-output-store.md", "a task file"],
+    ["tasks/plans/combined.log", "the model's own"],
+    ["plan.md", "a plan"],
+  ]) {
+    mkdirSync(join(workspace, path, ".."), { recursive: true });
+    writeFileSync(join(workspace, path), text);
+  }
+  writeFileSync(join(home, "home.json"), JSON.stringify({ version: 1, layout: 4 }));
+  migrateHome(home, options);
+  assert.deepEqual(readdirSync(join(workspace, "bash")), []);
+  assert.deepEqual(readdirSync(join(workspace, "tasks")).sort(), ["135-output-store.md", "1795000000002-c2", "plans"]);
+  assert.ok(existsSync(join(workspace, "plan.md")));
+  assert.deepEqual(notes.map((note) => note.fields), [{ store: "hub", step: 5, name: "command-output-in-store", removed: 2, skipped: 1 }]);
+
+  // run again (cut short before its layout was written): nothing more
+  writeFileSync(join(home, "home.json"), JSON.stringify({ version: 1, layout: 4 }));
+  migrateHome(home, options);
+  assert.deepEqual(notes[1]?.fields, { store: "hub", step: 5, name: "command-output-in-store", removed: 0, skipped: 1 });
 });
 
 test("step 2 does not move a profile a Chrome runs on: the home is not opened until it is closed", () => {
@@ -148,10 +182,10 @@ test("step 2 does not move a profile a Chrome runs on: the home is not opened un
 
 test("a home of a newer layout or of a newer record format is not opened, and nothing of it changes", () => {
   const newerLayout = machine();
-  writeFileSync(join(newerLayout.home, "home.json"), JSON.stringify({ version: 1, layout: 5 }));
+  writeFileSync(join(newerLayout.home, "home.json"), JSON.stringify({ version: 1, layout: 6 }));
   assert.throws(
     () => migrateHome(newerLayout.home, newerLayout.options),
-    (error) => error instanceof LayoutTooNew && error.message === `${newerLayout.home} is laid out by a newer harness (layout 5, this one knows 4): update harness`,
+    (error) => error instanceof LayoutTooNew && error.message === `${newerLayout.home} is laid out by a newer harness (layout 6, this one knows 5): update harness`,
   );
   assert.equal(existsSync(join(newerLayout.home, "magic-context")), false);
   const newerFormat = machine();
