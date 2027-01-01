@@ -526,11 +526,15 @@ export const scenario = defineScenario({
         await panel.getByText("NETWORK", { exact: true }).waitFor();
         await until(async () => (await focused()) !== undefined, "the keyboard on a row of HUB");
         assert.equal(await tab("HUB").evaluate((node) => node === document.activeElement), false, "the tab bar is no row");
-        // ↓ to the next row, ← and back →: each tab on its own row
-        const first = await focused();
-        await web.page.keyboard.press("ArrowDown");
-        await until(async () => (await focused()) !== first, "the keyboard on the next row");
-        const second = (await focused()) ?? "";
+        // ↓ to a next row that is no field (a field keeps ← and → for its cursor), ← and back →: each tab on its own row
+        const inField = (): Promise<boolean> => web.page.evaluate(() => document.activeElement instanceof HTMLInputElement);
+        let second = (await focused()) ?? "";
+        do {
+          const before = second;
+          await web.page.keyboard.press("ArrowDown");
+          await until(async () => (await focused()) !== before, "the keyboard on the next row");
+          second = (await focused()) ?? "";
+        } while (await inField());
         await web.page.keyboard.press("ArrowLeft");
         await focusedOn(ui);
         await web.page.keyboard.press("ArrowRight");
