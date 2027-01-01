@@ -17,7 +17,7 @@ import type { OpenedStore } from "#client/store/store.ts";
 import type { App } from "#tui/app.ts";
 import { LOCAL_HUB, startWindow, type WindowStart } from "#cli/window.ts";
 import type { Remote } from "#cli/remotes.ts";
-import { gridHtml, screenshot } from "../capture/rasterize.ts";
+import { screenPng } from "../capture/rasterize.ts";
 import { until } from "../wait.ts";
 import { watchdog } from "../watchdog.ts";
 import { VirtualTerminal, type PlaceholderImage } from "./terminal.ts";
@@ -243,7 +243,7 @@ export class TuiDriver {
     writeFileSync(files[1] ?? "", this.terminal.ansi);
     try {
       const png = join(dir, `${name}.png`);
-      writeFileSync(png, await screenshot(gridHtml(this.terminal.cells())));
+      writeFileSync(png, await screenPng(this.terminal.cells()));
       files.push(png);
     } catch {
       // no browser here: text and ANSI only

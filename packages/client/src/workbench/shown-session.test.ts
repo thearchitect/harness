@@ -98,6 +98,7 @@ function windowOf(parent: AgentModel, child: AgentModel, selected: string, aroun
     link: undefined,
     relays: [],
     terminal: undefined,
+    tty: undefined,
     reveal: undefined,
     restored: 0,
   };

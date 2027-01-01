@@ -724,7 +724,7 @@ let
   };
 
   # Read through extension/src/manifest.ts (deps.ts, the CLI, the diagrams' rasterizing in
-  # tui/src/diagram-raster.ts): absolute
+  # extension/src/raster.ts): absolute
   # paths and versions of everything harness registers, reports or reads at run time. The bundle's
   # names its commit; the development shell's (devManifest) names `dev`, so that the shell is made
   # of Nix's inputs alone and a change of the sources leaves it built.
@@ -820,8 +820,9 @@ let
         version = p.version or "";
       }) agentPackages;
       agentPath = lib.makeBinPath agentPackages;
-      # Files read at run time: resvg's WebAssembly and the fonts Mermaid's diagrams are measured
-      # with (Arial's metrics) and rasterized in (tui/src/diagram-raster.ts)
+      # Files read at run time (extension/src/raster.ts): resvg's WebAssembly, the fonts Mermaid's
+      # diagrams are measured with (Arial's metrics) and rasterized in, and the monospace font a
+      # terminal's screen is drawn in (a task's screen as an image, the tests' captures)
       files = {
         resvgWasm = "${nodeModules}/@resvg/resvg-wasm/index_bg.wasm";
         diagramFonts = map (style: "${liberation_ttf}/share/fonts/truetype/LiberationSans-${style}.ttf") [
@@ -829,6 +830,12 @@ let
           "Bold"
           "Italic"
           "BoldItalic"
+        ];
+        terminalFonts = map (style: "${dejavu_fonts}/share/fonts/truetype/DejaVuSansMono${style}.ttf") [
+          ""
+          "-Bold"
+          "-Oblique"
+          "-BoldOblique"
         ];
       };
       # Banners (banner/draw.ts): toilet's own fonts (harness's are in its sources: share/harness/fonts)

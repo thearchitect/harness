@@ -38,7 +38,7 @@ type RequestWaiter = Waiter & { agent: string | undefined };
 type HapWaiter = Waiter & { agent: string };
 
 /** The hub's operations an agent answers (the hub passes them to it): a wait on the agent, ended by its exit. */
-const AGENT_ANSWERED: ReadonlySet<HubOp> = new Set<HubOp>(["agent_attach"]);
+const AGENT_ANSWERED: ReadonlySet<HubOp> = new Set<HubOp>(["agent_attach", "tty_open"]);
 
 export class HubConnection {
   private readonly transport: Transport;

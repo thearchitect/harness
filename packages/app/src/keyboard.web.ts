@@ -9,7 +9,8 @@ import type { ActionId } from "#client/input/actions.ts";
 import { domKeyRead, type KeyRead } from "#client/input/keys.ts";
 import { modeOf, type Capture, type Mode, type ModeInputs } from "#client/input/modes.ts";
 import type { Keymap } from "#client/input/policy.ts";
-import { bracketedPaste, componentBytes, LEGACY, terminalKey, type KeyModes } from "#client/terminal-keys.ts";
+import { componentBytes } from "#client/component-keys.ts";
+import { bracketedPaste, LEGACY, terminalKey, type KeyModes } from "#terminal/keys.ts";
 
 /** The message field's own keys: sending and new lines are its handlers'. */
 const FIELD_OWN = new Set<ActionId>(["editor.submit", "editor.newline"]);
@@ -118,12 +119,16 @@ export function listenDialogKeys(onKey: (key: { own: DialogKey } | { read: KeyRe
  * protocol), but its way out (listenKeys acts on that); pasted text arrives as bracketed paste where
  * `bracketed` says the program takes it. An extension's component knows the default keys alone: a
  * key the operator added to an action reaches it as that action's default (componentBytes).
+ * `captured`: whether it holds the keys now, read at each key (a task's terminal given back holds
+ * none from that moment, before the page draws it again).
  */
-export function listenComponentKeys(send: (bytes: string) => void, owner: Capture, keymap: () => Keymap, bracketed: () => boolean = () => true, modes: () => KeyModes = () => LEGACY): () => void {
+export function listenComponentKeys(send: (bytes: string) => void, owner: Capture, keymap: () => Keymap, bracketed: () => boolean = () => true, modes: () => KeyModes = () => LEGACY, captured: () => boolean = () => true): () => void {
   const onKey = (event: KeyboardEvent): void => {
     const bytes = terminalKey({ key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }, modes());
     const mode: Mode = { kind: "capture", owner };
-    if (keymap().route(mode, nameOf(event, keymap(), mode)).kind === "action" || bytes === undefined) {
+    if (!captured()) {
+      return; // given back: the window's keys
+    } else if (keymap().route(mode, nameOf(event, keymap(), mode)).kind === "action" || bytes === undefined) {
       return; // the way out, or no key a terminal sends
     } else {
       event.preventDefault();
@@ -133,7 +138,9 @@ export function listenComponentKeys(send: (bytes: string) => void, owner: Captur
   };
   const onPaste = (event: ClipboardEvent): void => {
     const text = event.clipboardData?.getData("text/plain") ?? "";
-    if (text !== "") {
+    if (!captured()) {
+      // given back: the page's paste
+    } else if (text !== "") {
       event.preventDefault();
       send(bracketed() ? bracketedPaste(text) : text);
     } else {

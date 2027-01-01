@@ -4,7 +4,7 @@
 // other work (Ctrl+T, Ctrl+Z suspending, Ctrl+V pasting an image, Ctrl+G's editor) are unbound.
 // A window installs them with its keymap; the agent with the default keymap, for an extension's
 // component is drawn there once for every window that shows it: a window translates the keys its
-// operator added into the defaults before they reach it (terminal-keys.ts componentBytes). The
+// operator added into the defaults before they reach it (component-keys.ts componentBytes). The
 // table is plain data (an action's id, its keys' names), as every client reads it; installing it in
 // a process of pi's is extension/presentation/tui/keybindings.ts's.
 

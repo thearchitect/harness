@@ -620,8 +620,8 @@ export const spawnShell: Spawner = (command, options) => {
   }
 };
 
-/** Signals a command's whole process group. */
-export function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+/** Signals a command's whole process group (its shell's, or its terminal's program's: each leads its own). */
+export function killGroup(child: { pid?: number | undefined; kill(signal: NodeJS.Signals): unknown }, signal: NodeJS.Signals): void {
   try {
     if (child.pid !== undefined) {
       process.kill(-child.pid, signal);

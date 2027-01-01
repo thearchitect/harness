@@ -11,6 +11,7 @@ import type { LogRecord } from "./log.ts";
 import type { ProviderGatePolicy } from "./provider-gate.ts";
 import type { LimitedProvider, Limits, ProviderLimits } from "./limits.ts";
 import type { SentFrom } from "./entry-types.ts";
+import type { TtyChange } from "./tty.ts";
 
 /** A pi RPC command, response, session event or extension_ui record. */
 export type PiRecord = { type: string; id?: string; [field: string]: unknown };
@@ -232,21 +233,24 @@ export type SnapshotData = {
 
 /**
  * Whether a record the agent writes belongs to its stream: everything but answers
- * (harness_response, pi's response), its log, its hub frames and what it tells its hub alone
- * (harness_provider_gate, harness_limits_told, harness_journal, harness_timers). Each such record
+ * (harness_response, pi's response, harness_hub_answer: the hub's own questions'), its log, its hub
+ * frames and what it tells its hub alone (harness_provider_gate, harness_limits_told,
+ * harness_journal, harness_timers, harness_tty). Each such record
  * carries `seq` (1, 2, 3… within the agent's process: a new process, a new agent id, starts again),
  * but for its whole values (wholeValueKey), which carry `rev` instead.
  */
 export function isStreamRecord(record: { type?: unknown }): boolean {
   return (
     record.type !== "harness_response" &&
+    record.type !== "harness_hub_answer" &&
     record.type !== "response" &&
     record.type !== "harness_log" &&
     record.type !== "harness_hub" &&
     record.type !== "harness_provider_gate" &&
     record.type !== "harness_limits_told" &&
     record.type !== "harness_journal" &&
-    record.type !== "harness_timers"
+    record.type !== "harness_timers" &&
+    record.type !== "harness_tty"
   );
 }
 
@@ -324,7 +328,13 @@ export type HubToAgentRecord =
    * answers with harness_response (`{ values }`, `{ name }`): never asked by a client.
    */
   | { type: "harness_secrets_get"; id: string; names: string[] }
-  | { type: "harness_secret_take"; id: string; name: string; value: string };
+  | { type: "harness_secret_take"; id: string; name: string; value: string }
+  /**
+   * The hub's question for a client that shows a task in a terminal (tty_open): its screen as it is
+   * (TtySnapshot, `exited` once its program ended), answered with harness_hub_answer; its changes
+   * after it come as harness_tty.
+   */
+  | { type: "harness_tty_open"; id: string; taskId: string };
 
 /**
  * Agent → hub: a frame of the agent's own client connection to its hub (hub.ts ClientFrame); the
@@ -347,7 +357,12 @@ export type AgentToHubRecord =
    * timer's time, starts the session's agent when none runs (hub/src/schedules.ts). A subagent tells none.
    */
   | { type: "harness_timers"; session: string; file: string; timers: { taskId: string; at: number }[] }
-  /** The answer to the hub's own question (harness_secrets_get, harness_secret_take): the hub's alone, never sent on. */
+  /**
+   * A change of a task's terminal (extension/src/tasks/tty.ts), numbered in its own stream: the hub
+   * gives it to the clients that show it (tty_open), never to the agent's stream.
+   */
+  | { type: "harness_tty"; taskId: string; change: TtyChange }
+  /** The answer to the hub's own question (harness_secrets_get, harness_secret_take, harness_tty_open): the hub's alone, never sent on. */
   | ({ type: "harness_hub_answer"; id: string } & ({ ok: true; data: unknown } | { ok: false; error: string }));
 
 export type HapRecord = HapRequest | HapEvent | AgentToHubRecord | HubToAgentRecord | PiRecord;

@@ -7,6 +7,7 @@ import type { InteractionKind, InteractionMap } from "#protocol/interactions.ts"
 import type { HarnessState, StartedSubagent, SubagentLaunch } from "#protocol/state.ts";
 import type { Lane } from "#protocol/state.ts";
 import type { LimitedProvider, Limits } from "#protocol/limits.ts";
+import type { TtyChange } from "#protocol/tty.ts";
 import type { AgentSettingGroup, HubOp, HubOps } from "#protocol/hub.ts";
 
 /** The agent's own operations on its hub (the agent is a client of it). */
@@ -106,4 +107,6 @@ export interface ExtensionHost {
   tellLimits(provider: LimitedProvider, limits: Limits, at: number): void;
   /** The session's timers that wait, whole, at each change: for the hub, which starts the session's agent at their time (harness_timers). */
   tellTimers(session: string, file: string, timers: { taskId: string; at: number }[]): void;
+  /** A change of a task's terminal, numbered in its stream: for the hub, which gives it to the clients that show it (harness_tty). */
+  tellTty(taskId: string, change: TtyChange): void;
 }

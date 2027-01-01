@@ -1,0 +1,47 @@
+{
+ "aria": [
+  "- button \"Sessions\"",
+  "- text: ✓ echo · t4 done (exit 0) after 0s",
+  "- button \"Stop\" [disabled]",
+  "- text: Command printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\" Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Result done (exit 0) Result in PLAN Screen 72×10 Output 58 B Log ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/combined.log",
+  "- button \"copy\"",
+  "- text: ctrl+/ takes it over · ↑↓ scroll · esc back t4 · echo · 72×10 · ctrl+/ gives it back ready to type screens got screens [exited 0]"
+ ],
+ "styles": [
+  "Sessions │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "✓ │ rgb(104, 183, 141) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "echo · t4 │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 700 │ normal │ none │ 1",
+  "done (exit 0) after 0s │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Stop │ rgb(234, 127, 129) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Command │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; r │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Directory │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "~~~~~~~~~~~~~~~~~~~~~~~~/project │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Started │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "00:00:00 │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Ended │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "00:00:00 · after 0s │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Result │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "done (exit 0) │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Result in │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "PLAN │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Screen │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "72×10 │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Output │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "58 B │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Log │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-x │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "copy │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "ctrl+/ takes it over · ↑↓ scroll · esc back │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "t4 · echo · 72×10 · ctrl+/ gives it back │ rgb(160, 142, 213) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "ready │ rgb(0, 205, 0) │ rgb(33, 37, 44) │ 700 │ normal │ none │ 1",
+  "to type │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ underline │ 1",
+  "screens │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "got screens │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "[exited 0] │ rgb(205, 154, 34) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
+ ],
+ "regions": [
+  "task heading │ 0,32 390×504",
+  "task terminal │ 0,537 390×307"
+ ]
+}

@@ -129,13 +129,13 @@ pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo
 
 | Tool | What it does |
 |---|---|
-| `task_start` | starts a task and answers at once: exactly one of `command: { command, timeout_s, expect_s, cwd?, name?, watch? }` (`timeout_s` and `expect_s` numbers, or `null` for a background process) and `session: { subagent, name, prompt, cwd, mode, model?, fork?, foreground?, expect_s?, timeout_s? }`; a task's end is handled in the mode of the run that starts it |
+| `task_start` | starts a task and answers at once: exactly one of `command: { command, timeout_s, expect_s, cwd?, name?, watch?, tty? }` (`timeout_s` and `expect_s` numbers, or `null` for a background process) and `session: { subagent, name, prompt, cwd, mode, model?, fork?, foreground?, expect_s?, timeout_s? }`; a task's end is handled in the mode of the run that starts it |
 | `task_handle_result_in_plan` | a running task's end is handled in PLAN (the operator asked not to act on it) |
 | `task_list` | the tasks, the newest first, a row each: `id`, `name`, `state`; `session`: another session's |
 | `task_get` | one task whole by its reference, with its events |
-| `task_send` | a command's stdin as given; a subagent's next message; any other session's message, by its id |
+| `task_send` | a command's stdin as given; a subagent's next message; any other session's message, by its id; a task in a terminal's `resize`, `text`, `keys` and `mouse`, in that order |
 | `task_stop` | stops a command's process group, or a subagent's work: its run and all its tasks |
-| `task_output` | a command's block, running or ended, as its events tell it; asked for lines, from its whole log, stamped: a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` (after the stamp) |
+| `task_output` | a command's block, running or ended, as its events tell it; asked for lines, from its whole log, stamped: a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` (after the stamp); a task in a terminal's screen, with `styles`, `image`, `snapshot`, `until`, `settled` |
 | `event_list` | the journal in order, a row each (`id`, `at`, `source`, `task`): `since` (an event's id or a time), `source`, `task`; `session`: another session's |
 | `event_get` | one event whole by its reference |
 | `session_list` | the hub's sessions, the newest first, a row each: `session`, `name`, `cwd`, `modified`, `running`, `parent` (the session that started a subagent's); `cwd`, `grep`, `from` (an offset; `next` continues), `limit` |
@@ -144,6 +144,36 @@ pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo
 
 A list holds rows, its items are got whole by reference: a list that grows with the session never
 fills the model's context.
+
+### A task in a terminal
+
+`command.tty: { cols?, rows? }` runs the command in a pseudo-terminal of its own, 120×40 when no
+size is named, with `TERM=xterm-256color` and `COLORTERM=truecolor`: a TUI, a REPL, anything that
+draws a screen. It is a command task like any — its `tN`, its timeout, its expected time, its stop,
+its end as an event — whose output is a screen instead of lines (`packages/extension/src/tasks/tty.ts`,
+on the terminal core `packages/terminal/`). The agent owns its pseudo-terminal, as it owns any
+command's process.
+
+- **What the model reads.** `task_output` tells the screen as text: its size, the cursor (column,
+  row, from 1), the alternate screen, the program's exit, then its rows in a gutter of their numbers
+  (`12│…`). `styles` adds each row's spans of colour and attribute; `image` draws the screen into a
+  PNG (the product's rasterizer, `packages/extension/src/raster.ts`, in the bundle's DejaVu Sans
+  Mono) and `snapshot` writes the text to a file, both in the task's directory, their paths in the
+  answer. `until` (a regular expression) answers once the screen shows a match or the program
+  exits; `settled` once the program has written nothing for 300 ms after the last input
+  (`SETTLED_MS`, `packages/terminal/src/stream.ts`). `watch` matches the screen's rows, once each.
+- **What the model does.** `task_send` takes `resize: { cols, rows }`, `text` (a line break is
+  Enter; bracketed when the program asked for pasted text so), `keys` by harness's names (`enter`,
+  `esc`, `pgdn`, `ctrl+c`, `shift+tab`, a character) and one `mouse` action at a cell, in the
+  encoding the program asked for (X10, normal, button or any motion; default, UTF-8, SGR or urxvt
+  bytes), in that order. A pointer the program did not ask for is refused, saying why.
+- **Its records**, in the task's directory: `screen.cast` (asciicast v2: everything the program
+  wrote, with times and sizes, the session's secrets masked; replayable), `screen.txt` (the last
+  screen as text, written anew after each change: one write at a time, the latest screen next),
+  `combined.log` (the task's own lines: its start, its sizes, its exit). An ended task of an agent
+  run before is read from its recording, replayed.
+- **The operator** sees the live screen in the task's view and takes it over
+  ([the app](../operations/app.md#a-task-in-a-terminal), the TUI alike).
 
 ### Sessions, one kind of thing
 

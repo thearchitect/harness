@@ -16,6 +16,7 @@ import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch } fro
 import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage, instructionsText } from "./core/instructions.ts";
 import { MOVED_MESSAGE_TYPE, movedMessage, movedSession } from "./core/moved.ts";
 import type { ExtensionHost } from "./host.ts";
+import type { TtySnapshot } from "#protocol/tty.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
 import { modeOfText, modeSelector, type RunCause } from "#protocol/modes.ts";
@@ -163,6 +164,8 @@ export type TaskControl = {
   send(id: string, text: string): Promise<void>;
   /** A command task's log as written, from a byte offset, at most `limit` bytes: running, ended, or of an agent before a restart. */
   output(id: string, query: { offset: number; limit: number }): Promise<{ text: string; offset: number; next: number }>;
+  /** A task in a terminal's screen as a window loads it (tty_open), its changes after it told through the host (tellTty). */
+  ttyOpen(id: string): Promise<TtySnapshot & { exited?: number }>;
   stopAll(): Promise<void>;
   /** A subagent's work stopped by the agent that gave it: its run and every task of it, their ends told to nobody. */
   stopWork(): Promise<void>;
@@ -219,7 +222,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   });
   // a removed log is told with the hub's period of commands' logs (its settings, read below)
   const logRetentionDays = (): number => commandLogRetentionDays(hubSettings.read());
-  const commands = new Commands({ book, journal, logRetentionDays });
+  const commands = new Commands({ book, journal, logRetentionDays, tellTty: (taskId, change) => host.tellTty(taskId, change) });
   // the session's timers: the hub keeps what waits, to start the session's agent at its time (a
   // subagent's tells none: its agent follows it, and its timers end when that agent follows it again)
   const timers = new Timers({
@@ -690,6 +693,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       },
       async output(id, query) {
         return await commands.output(id, query);
+      },
+      async ttyOpen(id) {
+        return await commands.ttySnapshot(id);
       },
       async stopAll() {
         // the session's timers stay its own, waiting: the hub starts its agent at their time

@@ -5,7 +5,13 @@ import type { CommandTask, SubagentTask, Task, TaskState, TimerTask } from "#pro
 import { taskHeading, timerClock } from "./task-view.ts";
 import { initialHarnessState, type HarnessState, type RunMode } from "#protocol/state.ts";
 import { cycledTab, glyphOf, itemsOf, placedOf, runningLabel, sessionRowsOf, stripOrder, taskGlyph, taskOwner, type Placed } from "./screen.ts";
-import { droppedRows, type SessionRow, type Tab, type TabRecord } from "./workbench.ts";
+import { droppedRows, Workbench, type SessionRow, type Tab, type TabRecord } from "./workbench.ts";
+import { after } from "node:test";
+import { ClientModel } from "../model/client-model.ts";
+import { modeOf } from "../input/modes.ts";
+import { memoryStore } from "#testkit/store.ts";
+import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until, untilValue } from "#testkit/wait.ts";
 
 describe("the run going on, over the field", () => {
   test("named by the mode it runs in, without a hint", () => {
@@ -268,5 +274,82 @@ describe("a timer in the strip and on its screen", () => {
     const late = { ...timer(now - 600_000, "done"), endedAt: now, facts: { at: now - 600_000, message: "x", lateMs: 600_000 } };
     assert.equal(taskHeading(late, now).facts.find((fact) => fact.label === "Ended")?.value, "08:00:00 · late by 10 min");
     assert.equal(timerClock(now, now), "08:00");
+  });
+});
+
+describe("a task in a terminal shown", () => {
+  const stands: Stand[] = [];
+  const clients: ClientModel[] = [];
+  after(async () => {
+    for (const client of clients) {
+      client.dispose();
+    }
+    for (const stand of stands) {
+      await stand.down();
+    }
+  });
+
+  test("its terminal in the task's view; terminal.toggle and a click take it over (capture/terminal), toggle gives it back; keys go to its program only while taken over", async () => {
+    const stand = await createStand();
+    stands.push(stand);
+    // a program that writes, raw and in hex, every byte it reads
+    const program = "stty raw -echo; printf 'ready\\r\\n'; while :; do c=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' '); printf '%s ' \"$c\"; done";
+    stand.script([
+      { toolCalls: [{ name: "task_start", args: { command: { command: program, name: "reader", timeout_s: null, expect_s: null, tty: { cols: 40, rows: 5 } } } }] },
+      { text: "started" },
+    ]);
+    const client = new ClientModel(memoryStore());
+    clients.push(client);
+    await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
+    const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
+    const tab = (await workbench.newTab("local", stand.project)) ?? assert.fail("the session's tab");
+    await workbench.prompt("start it", "build");
+    const screen = () => workbench.screen(100, { mode: "build" });
+    const item = await untilValue(() => screen().items.find((one) => one.kind === "task"), "the task in the session's list");
+
+    // shown: its terminal, not taken over
+    workbench.select(tab, item.id);
+    const shown = await untilValue(() => {
+      const main = screen().zones.main;
+      return main.kind === "task" && main.terminal !== undefined ? main : undefined;
+    }, "the task's terminal in the main area");
+    const terminal = shown.terminal ?? assert.fail("its terminal");
+    await terminal.open(terminal.cols, terminal.rows); // as its view opens it when drawn
+    await until(() => terminal.view().lines.some((line) => line.includes("ready")), "its screen shows");
+    assert.deepEqual([terminal.cols, terminal.rows], [40, 5], "its own size");
+    assert.equal(shown.captured, false);
+    const mode = () => modeOf({ input: screen().input, panel: false, naming: false, terminal: workbench.taskCaptured, prompt: false, completing: false });
+    assert.notEqual(mode().kind, "capture");
+
+    // terminal.toggle takes it over: the keyboard is its program's
+    await workbench.act("terminal.toggle");
+    assert.equal(workbench.taskCaptured, true);
+    const taken = screen().zones.main;
+    assert.equal(taken.kind === "task" && taken.captured, true);
+    assert.deepEqual(mode(), { kind: "capture", owner: "terminal" });
+    terminal.input("a");
+    await until(() => terminal.view().lines.some((line) => line.includes("61")), "what was typed reached its program");
+
+    // toggle again gives it back, the session terminal untouched
+    await workbench.act("terminal.toggle");
+    assert.equal(workbench.taskCaptured, false);
+    assert.notEqual(mode().kind, "capture");
+    assert.equal(screen().terminal, undefined, "no session terminal was opened");
+
+    // a click takes it over (the views' click: takeTask; the TUI's view sends the program no bytes of it, terminal-view.test.ts)
+    workbench.takeTask(true);
+    assert.equal(workbench.taskCaptured, true);
+    assert.deepEqual(mode(), { kind: "capture", owner: "terminal" });
+    terminal.input("b");
+    await until(() => terminal.view().lines.some((line) => line.includes("61 62")), "the next key reached it right after the a");
+    await workbench.act("terminal.toggle");
+    assert.equal(workbench.taskCaptured, false);
+
+    // another item shown: the terminal is left and given back
+    workbench.takeTask(true);
+    workbench.select(tab, "session");
+    await until(() => screen().zones.main.kind !== "task", "the session shown");
+    assert.equal(workbench.taskCaptured, false, "leaving the task gives it back");
+    assert.equal(terminal.state, "closed", "detached: no longer followed");
   });
 });

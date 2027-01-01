@@ -110,7 +110,7 @@ function staticGraph(start: string): { modules: Set<string>; packages: Set<strin
 }
 
 /** Mermaid and its rasterizing: a diagram's thread's, never a window's. */
-const DIAGRAM_MODULES = ["packages/client/src/diagrams/mermaid.ts", "packages/tui/src/diagram-raster.ts"];
+const DIAGRAM_MODULES = ["packages/client/src/diagrams/mermaid.ts", "packages/extension/src/raster.ts"];
 const DIAGRAM_PACKAGE = /^(mermaid|@mermaid-js\/|@resvg\/resvg-wasm)/;
 
 test("mermaid and resvg are not in the window's graph of modules: they load on the diagrams' thread (and in `harness diagram`, a chunk of its own)", () => {

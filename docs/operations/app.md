@@ -252,6 +252,16 @@ While it is shown every key is the shell's but its way out, ctrl+/ (the panel's,
 and the rest go to the shell); pasting goes to it. When the shell exits, enter starts another. On a phone the status line's
 `terminal` button shows it, with a strip of keys (↑ ↓ ⏎ esc tab ctrl+c) and a field for typing.
 
+## A task in a terminal
+
+A task the agent runs in a terminal of its own (`task_start { command: { tty } }`) shows its live
+screen in the task's view, in the same frame as the session's terminal, at the task's own size (the
+window never changes it; the model does): its title names the task, its size and the key that takes
+it over. ↑ ↓ scroll its history and esc goes back to the session. ctrl+/ or a click on it takes it
+over: the frame turns to the accent colour and every key and click is the program's (the clicks
+in the encoding the program asked for) but ctrl+/, which gives it back. The model is not told the
+operator typed: it sees the screen.
+
 ## The prompt editor
 
 ctrl+g writes the message in an editor in the same frame as the terminal: the hub runs

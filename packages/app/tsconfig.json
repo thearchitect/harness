@@ -10,6 +10,7 @@
     "paths": {
       "#protocol/*": ["../protocol/src/*"],
       "#client/*": ["../client/src/*"],
+      "#terminal/*": ["../terminal/src/*"],
       "#testkit/fixtures/*": ["../testkit/src/fixtures/*"]
     }
   },

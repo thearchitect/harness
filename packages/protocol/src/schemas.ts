@@ -206,11 +206,16 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   ),
   terminal_open: Obj(
     { session: Str("The session's id"), cwd: Str("Its directory"), cols: Int(), rows: Int() },
-    "Shows a session's terminal to this client: a shell in its directory on this hub, started at the first show (and again after it exited); the stream follows as terminal_output events. → { screen, seq } (its screen with history as ANSI; seq: the last terminal_output or terminal_exit it includes)",
+    "Shows a session's terminal to this client: a shell in its directory on this hub, started at the first show (and again after it exited); the stream follows as terminal_output, terminal_resize and terminal_exit events. → { screen, seq } (its screen with history as ANSI; seq: the last event of its stream it includes)",
   ),
   terminal_input: Obj({ session: Str(), data: Str("Bytes for the shell, as a terminal sends them") }, "Input to a session's terminal. → {}"),
   terminal_resize: Obj({ session: Str(), cols: Int(), rows: Int() }, "The terminal's size (the last client's wins). → {}"),
   terminal_detach: Obj({ session: Str() }, "Hides the terminal from this client; the shell runs on. → {}"),
+  tty_open: Obj(
+    { agent: Str("The agent whose task it is"), task: Str("The task's id (t3)") },
+    "Shows a task in a terminal to this client: its screen as it is, then its changes as tty events; its input goes to its agent (harness_task_send), its size is the task's. → { screen, seq, cols, rows, exited? } (its screen with history as ANSI; seq: the last change it includes; exited: its program's code once it ended)",
+  ),
+  tty_detach: Obj({ agent: Str(), task: Str() }, "Hides a task's terminal from this client; its program runs on. → {}"),
   editor_open: Obj(
     { session: Str("The session's id"), cwd: Str("Its directory"), text: Str("The draft as it is"), cols: Int(), rows: Int() },
     "→ { screen, seq } as terminal_open. Writes a session's draft in an editor ($HARNESS_EDITOR on the hub, else the bundle's micro) in a terminal `prompt:<session>` (terminal_input, terminal_resize, terminal_detach and terminal_output as a session's terminal); open already, it shows as it is. When the editor exits the file's text comes as editor_closed. → { screen }",
@@ -525,12 +530,25 @@ export const HUB_EVENT_SCHEMAS = {
     "A session's journal gained entries, or is of another generation (to every client but agents): the entries inline when they are small, else the client reads what it lacks (journal_read).",
   ),
   terminal_output: Obj(
-    { ev: Type.Literal("terminal_output"), session: Str(), data: Str("Bytes of the shell as text"), seq: Int("Its number in the terminal's stream of output and exit") },
+    { ev: Type.Literal("terminal_output"), session: Str(), data: Str("Bytes of the shell as text"), seq: Int("Its number in the terminal's stream of output, size and exit") },
     "Output of a session's terminal this client shows.",
   ),
+  terminal_resize: Obj(
+    { ev: Type.Literal("terminal_resize"), session: Str(), cols: Int(), rows: Int(), seq: Int("Its number in the terminal's stream of output, size and exit") },
+    "A session's terminal took the size a client gave it (the last one's wins).",
+  ),
   terminal_exit: Obj(
-    { ev: Type.Literal("terminal_exit"), session: Str(), code: Type.Integer(), seq: Int("Its number in the terminal's stream of output and exit") },
+    { ev: Type.Literal("terminal_exit"), session: Str(), code: Type.Integer(), seq: Int("Its number in the terminal's stream of output, size and exit") },
     "A session's terminal shell exited; terminal_open starts another.",
+  ),
+  tty: Obj(
+    {
+      ev: Type.Literal("tty"),
+      agent: Str(),
+      task: Str(),
+      change: Any("{ seq, kind: output, data } | { seq, kind: resize, cols, rows } | { seq, kind: exit, code, signal? }: numbered in the task's terminal's stream"),
+    },
+    "A change of a task's terminal this client shows (tty_open).",
   ),
   editor_closed: Obj({ ev: Type.Literal("editor_closed"), session: Str(), text: Str("The file's text: the draft now") }, "A session's prompt editor exited (to every client of the user)."),
   client_active: Obj({ ev: Type.Literal("client_active"), active: Type.Boolean() }, "This window is, or is no longer, the one the operator works in."),

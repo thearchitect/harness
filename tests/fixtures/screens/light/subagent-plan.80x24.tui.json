@@ -1,7 +1,7 @@
 {
  "columns": 80,
  "rows": [
-  "● inprocess       │ @audit · t5 · running · the editor steers it while it run...",
+  "● inprocess       │ @audit · t6 · running · the editor steers it while it run...",
   "+ add             │ mcp                   playwright                    harness",
   "──────────────────│ mcp                   chromium-devtools             harness",
   "  project         │ mcp                   desktop                       harness",
@@ -22,9 +22,9 @@
   "  agent           │─────────────────────────────────────────────────────────────",
   "● @audit        0s│",
   "≈ ⏲ 01.01 00:00 l…│─────────────────────────────────────────────────────────────",
-  "  build          0│ ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-x...",
-  "  @review         │ local:~~~~~~~~~~~~~~~~~~~~~~~~/project scenario/scripted ...",
-  "  @builder        │ mc: 00 (00%) · idle"
+  "  echo           0│ ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-x...",
+  "  build          0│ local:~~~~~~~~~~~~~~~~~~~~~~~~/project scenario/scripted ...",
+  "  @review         │ mc: 00 (00%) · idle"
  ],
  "styles": [
   "#7459b4/#dfe7ec/////*1 -/#dfe7ec/////*17 #9aa2a7/-/////*1 #879095/-/////*58 -/-/////*3",
@@ -49,7 +49,7 @@
   "#7459b4/#dfe7ec/////*1 -/#dfe7ec/////*1 #ff8b3d/#dfe7ec/////*6 -/#dfe7ec/////*8 #879095/#dfe7ec/////*2 #9aa2a7/-/////*1 -/-/////*61",
   "#677176/-/////*1 -/-/////*17 #9aa2a7/-/////*1 #ff8b3d/-/////*61",
   "-/-/////*17 #879095/-/////*1 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*1 -/-/////*1 #879095/-/////*18 -/-/////*1 #879095/-/////*36 -/-/////*3",
-  "-/-/////*2 #ff8b3d/-/////*7 -/-/////*9 #9aa2a7/-/////*1 #879095/-/////*58 -/-/////*3",
-  "-/-/////*2 #b072ff/-/////*8 -/-/////*8 #9aa2a7/-/////*1 #879095/-/////*20 -/-/////*41"
+  "-/-/////*17 #879095/-/////*1 #9aa2a7/-/////*1 #879095/-/////*58 -/-/////*3",
+  "-/-/////*2 #ff8b3d/-/////*7 -/-/////*9 #9aa2a7/-/////*1 #879095/-/////*20 -/-/////*41"
  ]
 }

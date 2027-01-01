@@ -2,7 +2,8 @@
 // pseudo-terminal on a stand's home, its hub held by that window as on any machine, and the real
 // web app that hub serves, paired by a one-time link like any browser. Nothing of the window is put
 // together by the test: keys go in as a terminal sends them (legacy bytes, or the kitty protocol
-// when the driver answers pi-tui's query for it), the screen comes back through a headless xterm.
+// when the driver answers pi-tui's query for it), the screen comes back through the terminal core's
+// (terminal/src/screen.ts), frame by frame.
 
 import { execFile } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
@@ -10,15 +11,15 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import nodePty from "node-pty";
-import xterm from "@xterm/headless";
 import { HubConnection } from "#client/connection.ts";
 import { GLOBAL_ACTIONS, globalKeys, type GlobalActionId } from "#client/input/actions.ts";
 import { unixTransport } from "#hub/endpoints/transports.ts";
 import { socketPath } from "#hub/endpoints/unix.ts";
-import { encodeKey, keyFromId, type KeyModes } from "#client/terminal-keys.ts";
+import { encodeKey, keyFromId, type KeyModes } from "#terminal/keys.ts";
+import { encodeMouse } from "#terminal/mouse.ts";
+import { spawnPty, type PtyProcess } from "#terminal/pty.ts";
+import { Screen, type Cell, type XTerm } from "#terminal/screen.ts";
 import type { StandHome } from "../stand/stand.ts";
-import { screenCells, screenText, type Cell } from "./terminal.ts";
 import { WebDriver, type WebDriverOptions } from "./web.ts";
 import { IDLE_MARKS_ENV } from "#tui/idle.ts";
 import { MEMORY_PROBE_ENV } from "#tui/memory-probe.ts";
@@ -51,8 +52,8 @@ export type ProductOptions = {
   env?: Record<string, string>;
 };
 
-/** Where the product's agents look: the stand's scripted model, no user configuration. */
-function productEnv(options: ProductOptions): Record<string, string> {
+/** Where the product's agents look: the stand's scripted model, no user configuration (also a window a test's task runs: tty-task). */
+export function productEnv(options: ProductOptions): Record<string, string> {
   // the bundle serves its own web build: an outer harness's (these tests run inside one) would win over it in its launcher
   // and the terminal is the driver's: what names the outer one (kitty, Ghostty) is not inherited
   const outer = new Set(["HARNESS_APP_WEB", "KITTY_WINDOW_ID", "TERM_PROGRAM", "GHOSTTY_RESOURCES_DIR"]);
@@ -96,8 +97,9 @@ export type MemoryUse = { window: number; hub: number; rss: number; threads: Rec
 
 export class ProductTui {
   readonly options: ProductOptions;
-  readonly term: InstanceType<typeof xterm.Terminal>;
-  private readonly pty: nodePty.IPty;
+  readonly term: XTerm;
+  private readonly screen: Screen;
+  private readonly pty: PtyProcess;
   /** Resolves with the process's exit code. */
   readonly exited: Promise<number>;
   /** Whether the process has ended (a stop then has nothing to signal). */
@@ -126,17 +128,49 @@ export class ProductTui {
     this.options = options;
     const columns = options.columns ?? 140;
     const rows = options.rows ?? 40;
-    this.term = new xterm.Terminal({ cols: columns, rows, allowProposedApi: true, scrollback: 0 });
-    this.pty = nodePty.spawn(join(options.bundle, "bin/harness"), options.args ?? [options.home.project], {
-      name: "xterm-256color",
-      cols: columns,
-      rows,
+    this.screen = new Screen({ cols: columns, rows, scrollback: 0 });
+    this.term = this.screen.term;
+    const screen = this.screen;
+    // the screen written frame by frame (shown), a new size taken at once (the window's idle mark names it)
+    const target = { screen, output: (data: string) => this.shown(data), resize: (cols: number, rows: number) => screen.resize(cols, rows) };
+    this.pty = spawnPty(target, {
+      file: join(options.bundle, "bin/harness"),
+      args: options.args ?? [options.home.project],
       cwd: options.home.project,
       env: productEnv(options),
+      cols: columns,
+      rows,
+      // the terminal's own answers (device attributes, cursor reports) go back as a terminal's would: counted as what the window read
+      reply: (data) => this.input(data),
     });
-    // the terminal's own answers (device attributes, cursor reports) go back as a terminal's would
-    this.term.onData((data) => this.input(data));
-    this.pty.onData((data) => {
+    // its part in the watchdog while it runs: its screen for the report; its progress is its stand's logs
+    // (a frame is none: a clock redraws a window that waits for nothing); a hang ends it as a system
+    // does, so it never outlives the test's process (its agents with it)
+    const letGo = watchdog.watch({
+      name: "the product's window",
+      progress: () => 0,
+      describe: () => `it last waited on: ${this.busy || "nothing"}\n${this.text()}`,
+      onHang: () => {
+        if (!this.ended) {
+          this.pty.signal("SIGTERM");
+        } else {
+          // ended already
+        }
+      },
+    });
+    this.exited = new Promise((resolve) =>
+      this.pty.onExit((exitCode) => {
+        this.ended = true;
+        letGo();
+        resolve(exitCode);
+      }),
+    );
+  }
+
+  /** What the window wrote: on the screen in order, each frame kept once on it, the answers it asks of its terminal given. */
+  private shown(data: string): void {
+    const options = this.options;
+    {
       this.ansi += data;
       // pi-tui asks for the kitty protocol: a kitty terminal says which flags it took
       if (options.kitty === true && data.includes("\x1b[?u")) {
@@ -152,7 +186,7 @@ export class ProductTui {
       }
       // each frame kept once the terminal shows it; a mark counts once the terminal shows what came before it
       for (const part of options.frames === true ? this.framesOf(data) : [{ data, frame: false }]) {
-        this.pending = this.pending.then(() => new Promise<void>((resolve) => this.term.write(part.data, resolve))).then(() => {
+        this.pending = this.pending.then(() => new Promise<void>((resolve) => this.screen.write(part.data, resolve))).then(() => {
             if (part.frame) {
               this.drawn.push(this.text());
             } else {
@@ -161,29 +195,7 @@ export class ProductTui {
           });
       }
       this.pending = this.pending.then(() => this.readMarks(data));
-    });
-    // its part in the watchdog while it runs: its screen for the report; its progress is its stand's logs
-    // (a frame is none: a clock redraws a window that waits for nothing); a hang ends it as a system
-    // does, so it never outlives the test's process (its agents with it)
-    const letGo = watchdog.watch({
-      name: "the product's window",
-      progress: () => 0,
-      describe: () => `it last waited on: ${this.busy || "nothing"}\n${this.text()}`,
-      onHang: () => {
-        if (!this.ended) {
-          this.pty.kill("SIGTERM");
-        } else {
-          // ended already
-        }
-      },
-    });
-    this.exited = new Promise((resolve) =>
-      this.pty.onExit(({ exitCode }) => {
-        this.ended = true;
-        letGo();
-        resolve(exitCode);
-      }),
-    );
+    }
   }
 
   /** `harness` in the pseudo-terminal, once its window shows (its strip's hub block). */
@@ -274,9 +286,13 @@ export class ProductTui {
 
   /** A click of the left button on a cell (zero-based), as the terminal reports it: its press, then its release. */
   async click(column: number, row: number): Promise<void> {
-    this.input(`\x1b[<0;${column + 1};${row + 1}M`);
-    this.input(`\x1b[<0;${column + 1};${row + 1}m`);
-    await this.settle();
+    const click = encodeMouse({ kind: "click", col: column + 1, row: row + 1 }, this.screen.mouseModes);
+    if ("refused" in click) {
+      throw new Error(`a click at ${column},${row}: ${click.refused}`);
+    } else {
+      this.input(click.bytes);
+      await this.settle();
+    }
   }
 
   /** Text as typed. */
@@ -348,7 +364,7 @@ export class ProductTui {
   }
 
   text(): string {
-    return screenText(this.term).join("\n");
+    return this.screen.text().join("\n");
   }
 
   /**
@@ -373,7 +389,6 @@ export class ProductTui {
 
   /** The terminal takes another size, as a window resized does (`besides`: what the window may wait on still, settleWaitingOn). */
   async resize(columns: number, rows: number, besides?: readonly string[]): Promise<void> {
-    this.term.resize(columns, rows);
     this.pty.resize(columns, rows);
     if (besides !== undefined) {
       await this.settleWaitingOn(besides);
@@ -383,7 +398,7 @@ export class ProductTui {
   }
 
   cells(): Cell[][] {
-    return screenCells(this.term);
+    return this.screen.cells();
   }
 
   /** Resolves when the screen's text matches. */
@@ -467,7 +482,7 @@ export class ProductTui {
    */
   async stop(): Promise<void> {
     if (!this.ended) {
-      this.pty.kill("SIGTERM");
+      this.pty.signal("SIGTERM");
     } else {
       // quit already
     }

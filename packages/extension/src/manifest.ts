@@ -50,8 +50,8 @@ export type Manifest = {
   /** The operator's packages for harness (nix/package.nix `agentPackages`): on its PATH, not on the user's. */
   agentPackages?: { name: string; version: string }[];
   agentPath?: string;
-  /** Files read at run time (tui/src/diagram-raster.ts): resvg's WebAssembly, the diagrams' fonts (Liberation Sans). */
-  files?: { resvgWasm: string; diagramFonts: string[] };
+  /** Files read at run time (raster.ts): resvg's WebAssembly, the diagrams' fonts (Liberation Sans), a terminal's screen's (DejaVu Sans Mono). */
+  files?: { resvgWasm: string; diagramFonts: string[]; terminalFonts: string[] };
   /** Banners (banner/draw.ts): toilet's own fonts (its share/figlet) and boxes' designs; a bundle from before them has none. */
   banner?: { toiletFonts: string; boxesConfig: string };
 };

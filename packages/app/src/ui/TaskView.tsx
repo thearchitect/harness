@@ -2,7 +2,8 @@
 // value, the command whole however long, Stop while it runs), its output scrolls under it and
 // follows its end; nothing of the chat under it. The words are the workbench's (task-view.ts), the
 // same as the TUI's; its keys too: ↑/↓ a line, PgUp/PgDn a page, Ctrl+Home/End its ends, Esc back to
-// the session.
+// the session. A task in a terminal: its live screen in the output's place (TerminalView, the
+// session's terminal's view), taken over by a click or Ctrl/Alt+/; its keys then its program's.
 
 import * as Clipboard from "expo-clipboard";
 import { Fragment, useEffect, useRef, type ComponentRef } from "react";
@@ -12,6 +13,7 @@ import type { MainZone, Workbench } from "#client/workbench/workbench.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { Button, T } from "./primitives.tsx";
 import { Scrollable } from "./Scrollable";
+import { TerminalView } from "./TerminalView.tsx";
 
 /** The labels' column, in characters of the chat's font. */
 const LABEL_CHARS = 14;
@@ -49,12 +51,15 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
   const heading = main.heading;
   const output = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
+  // whether the operator holds its terminal now, read at each key (stable: the listener is not made anew)
+  const holdsTask = useRef(() => workbench.taskCaptured).current;
 
   // a browser's keys: the view's, before any other listener of the page
   useEffect(() => {
     const node = (output.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.();
-    if (Platform.OS !== "web" || !keys || !(node instanceof HTMLElement)) {
-      return undefined; // a phone scrolls by touch; a dialog over the view has the keys
+    const terminal = main.terminal;
+    if (Platform.OS !== "web" || !keys || main.captured || (terminal === undefined && !(node instanceof HTMLElement))) {
+      return undefined; // a phone scrolls by touch; a dialog over the view has the keys; a task taken over, its program
     } else {
       const key = (event: KeyboardEvent): void => {
         const does = keyOf(event);
@@ -70,6 +75,12 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
             } else {
               // no session to go back to
             }
+          } else if (terminal !== undefined || !(node instanceof HTMLElement)) {
+            // a task in a terminal: its history (up: back), a line or a screen at a time
+            const rows = terminal?.rows ?? 1;
+            const lines = "to" in does ? (does.to === "start" ? Number.MAX_SAFE_INTEGER : -Number.MAX_SAFE_INTEGER) : Math.abs(does.by) < 1 ? Math.sign(-does.by) * (rows - 1) : Math.sign(-does.by);
+            terminal?.scroll(lines);
+            workbench.client.changed();
           } else if ("to" in does) {
             node.scrollTop = does.to === "start" ? 0 : node.scrollHeight;
           } else {
@@ -81,7 +92,7 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
       globalThis.addEventListener("keydown", key, true);
       return () => globalThis.removeEventListener("keydown", key, true);
     }
-  }, [keys, workbench]);
+  }, [keys, workbench, main.captured, main.terminal]);
   return (
     <View style={{ flex: 1 }}>
       {heading === undefined ? (
@@ -110,6 +121,16 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
           <T color="dim">{heading.hint}</T>
         </View>
       )}
+      {main.terminal !== undefined ? (
+        <View style={{ flex: 1, borderTopWidth: 1, borderColor: theme.colors.borderMuted }}>
+          <TerminalView
+            terminal={main.terminal}
+            client={workbench.client}
+            onHide={() => workbench.takeTask(false)}
+            task={{ title: main.task?.name !== undefined ? `${main.taskId} · ${main.task.name}` : main.taskId, captured: main.captured, holds: holdsTask, onTake: () => workbench.takeTask(true) }}
+          />
+        </View>
+      ) : (
       <Scrollable
         ref={output}
         accessibilityLabel="task output"
@@ -136,6 +157,7 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
           })}
         </T>
       </Scrollable>
+      )}
     </View>
   );
 }

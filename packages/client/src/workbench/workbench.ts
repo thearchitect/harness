@@ -192,8 +192,12 @@ export type MainZone =
   | { kind: "transcript"; heading: string | undefined }
   /** Choosing where a new session starts (Ctrl/Alt+N, + new). */
   | { kind: "newSession"; choice: NewSession }
-  /** A command: its heading (undefined: the task is gone) above its output; a timer: its heading alone. */
-  | { kind: "task"; taskId: string; task: CommandTask | TimerTask | undefined; heading: TaskHeading | undefined; output: string };
+  /**
+   * A command: its heading (undefined: the task is gone) above its output; a timer: its heading alone.
+   * A task in a terminal: its terminal (once followed) in the output's place, and whether the operator
+   * took it over (`captured`: every key and click is its program's but the one that gives it back).
+   */
+  | { kind: "task"; taskId: string; task: CommandTask | TimerTask | undefined; heading: TaskHeading | undefined; output: string; terminal: TerminalModel | undefined; captured: boolean };
 
 export type EditorZone =
   | { kind: "editor"; mode: RunMode }
@@ -852,6 +856,7 @@ export class Workbench {
       link: this.link,
       relays: this.callbacks.list(),
       terminal: this.terminalShown,
+      tty: this.ttyShown !== undefined ? { ...this.ttyShown, captured: this.captured === this.ttyShown.key } : undefined,
       reveal: this.revealing,
       restored: this.restored,
     };
@@ -1608,7 +1613,7 @@ export class Workbench {
 
   /** The output of the task shown in the main area, refreshed while it is shown. */
   private followTask(target: TaskTarget | undefined): void {
-    const shown = target !== undefined ? `${target.key}/${target.agentId}` : undefined;
+    const shown = target !== undefined ? `${target.key}/${target.agentId}${target.tty !== undefined ? "/tty" : ""}` : undefined;
     if (shown === this.taskShown) {
       return;
     } else {
@@ -1619,11 +1624,38 @@ export class Workbench {
       } else {
         // no task followed
       }
-      if (target !== undefined) {
-        void this.pollTask(target);
-      } else {
+      // a task in a terminal shown before stops coming here; taken over, it is given back
+      this.ttyShown?.terminal.detach();
+      this.ttyShown = undefined;
+      this.captured = undefined;
+      if (target === undefined) {
         // the main area shows no task, or its session's agent is not up yet
+      } else if (target.tty !== undefined) {
+        // its screen and its changes come as the session terminal's do: the view opens it
+        this.ttyShown = { key: target.key, terminal: this.client.ttyTerminal(target.hub, target.agentId, target.taskId, target.tty.cwd) };
+      } else {
+        void this.pollTask(target);
       }
+    }
+  }
+
+  /** The task in a terminal shown, and the one the operator took over (its taskKey): their keys and clicks its program's. */
+  private ttyShown: { key: string; terminal: TerminalModel } | undefined;
+  private captured: string | undefined;
+
+  /** Whether the operator holds a task in a terminal now (read at each key, before the window draws it). */
+  get taskCaptured(): boolean {
+    return this.captured !== undefined;
+  }
+
+  /** The operator takes the task in a terminal shown over (a click on it, its key), or gives it back. */
+  takeTask(take: boolean): void {
+    const next = take && this.ttyShown !== undefined ? this.ttyShown.key : undefined;
+    if (next !== this.captured) {
+      this.captured = next;
+      this.client.changed();
+    } else {
+      // so already
     }
   }
 
@@ -3039,7 +3071,10 @@ export class Workbench {
           }
           break;
         case "terminal.toggle":
-          if (tab !== undefined) {
+          if (this.ttyShown !== undefined && this.ttyShown.key === shownTask(this.held())?.key) {
+            // a task in a terminal shown: its key takes it over and gives it back
+            this.takeTask(this.captured !== this.ttyShown.key);
+          } else if (tab !== undefined) {
             this.updateView(tab, { terminal: this.view(tab).terminal !== true });
             this.client.changed();
           } else {

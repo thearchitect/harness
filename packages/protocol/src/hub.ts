@@ -14,6 +14,7 @@ import type { SettingChange, SettingOutcome } from "./settings.ts";
 import type { SettingGroup } from "./settings-catalog.ts";
 import type { SecretsStatus } from "./secrets.ts";
 import type { TabChange } from "./workspace-changes.ts";
+import type { TtyChange, TtySnapshot } from "./tty.ts";
 
 /** How much of an agent a client follows: the whole stream, or its summary only. */
 export type AttachLevel = "full" | "summary";
@@ -242,6 +243,14 @@ export type HubOps = {
   terminal_resize: { args: { session: string; cols: number; rows: number }; result: Record<string, never> };
   /** Hides it from this client: the shell runs on. */
   terminal_detach: { args: { session: string }; result: Record<string, never> };
+  /**
+   * Shows a task in a terminal of an agent's session to this client (extension/src/tasks/tty.ts):
+   * its screen as it is (with its size, the last change it includes; `exited`, its code once its
+   * program ended), then its changes as `tty` events. Input goes to its agent (harness_task_send).
+   */
+  tty_open: { args: { agent: string; task: string }; result: TtySnapshot & { exited?: number } };
+  /** Hides it from this client: the program runs on. */
+  tty_detach: { args: { agent: string; task: string }; result: Record<string, never> };
   /** A client's log records (protocol/log.ts), kept with the hub's under their source (tui, app). */
   logs_put: { args: { records: LogRecord[] }; result: Record<string, never> };
   /**
@@ -522,6 +531,8 @@ export const HUB_OPS: readonly HubOp[] = [
   "terminal_input",
   "terminal_resize",
   "terminal_detach",
+  "tty_open",
+  "tty_detach",
   "editor_open",
   "logs_put",
   "hub_status",
@@ -555,10 +566,14 @@ export type HubEvent =
    */
   | { ev: "journal_appended"; file: string; sessionId: string; generation: string; count: number; entries?: JournalLine[] }
   /** Output of a session's terminal this client shows. */
-  /** `seq`: its number in the terminal's stream of output and exit (terminal_open's screen names the last it includes). */
+  /** `seq`: its number in the terminal's stream of output, size and exit (terminal_open's screen names the last it includes). */
   | { ev: "terminal_output"; session: string; data: string; seq: number }
+  /** The size a client gave it (the last one's wins): every client's copy takes it, in the stream's order. */
+  | { ev: "terminal_resize"; session: string; cols: number; rows: number; seq: number }
   /** Its shell exited; terminal_open starts another. */
   | { ev: "terminal_exit"; session: string; code: number; seq: number }
+  /** A change of a task's terminal this client shows (tty_open): numbered in its stream. */
+  | { ev: "tty"; agent: string; task: string; change: TtyChange }
   /** A session's prompt editor exited: the file's text is its draft now. */
   | { ev: "editor_closed"; session: string; text: string }
   /** The network access or the devices changed (one paired, connected, was revoked). */

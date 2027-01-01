@@ -13,11 +13,15 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { access } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { Type, type TSchema } from "typebox";
 import { isRunMode } from "#protocol/modes.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { eventForModel, eventRow, STATUS_ENTRY, taskForModel, taskRow, type HarnessEvent, type Task } from "#protocol/tasks.ts";
+import { eventForModel, eventRow, STATUS_ENTRY, taskForModel, taskRow, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
+import { bracketedPaste, encodeKey, keyFromName } from "#terminal/keys.ts";
+import { encodeMouse, type MouseAction, type MouseButton } from "#terminal/mouse.ts";
+import { SETTLED_MS } from "#terminal/stream.ts";
+import { keepScreen, replayCast, screenBlock, TTY_DEFAULT, type TtyRun } from "./tty.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { named, optional } from "../core/schema-texts.ts";
@@ -171,6 +175,57 @@ export type TaskToolsDeps = {
   /** The days the hub keeps commands' logs (`commands.logRetentionDays`): a removed log is told with them. */
   logRetentionDays: () => number;
 };
+
+/** What task_send gives a task in a terminal. */
+type TtySendParams = {
+  text?: string | undefined;
+  keys?: string[] | undefined;
+  mouse?: { action: MouseAction["kind"]; at: [number, number]; button?: MouseButton | "up" | "down" | undefined; mods?: ("shift" | "alt" | "ctrl")[] | undefined } | undefined;
+  resize?: { cols: number; rows: number } | undefined;
+};
+
+/** What task_output asks of a task in a terminal. */
+type TtyOutputParams = { id: string; styles?: boolean | undefined; image?: boolean | undefined; snapshot?: boolean | undefined; until?: string | undefined; settled?: boolean | undefined };
+
+/** The text of a message, a command's stdin: required where no keys go. */
+function needText(text: string | undefined): string {
+  if (text === undefined) {
+    throw new Error("text: what it is sent");
+  } else {
+    return text;
+  }
+}
+
+/** The bytes of one action of the pointer in the program's modes; one it did not ask for is refused, saying why. */
+function mouseBytes(mouse: NonNullable<TtySendParams["mouse"]>, run: TtyRun): string {
+  const [col, row] = mouse.at;
+  const mods = { shift: mouse.mods?.includes("shift") === true, alt: mouse.mods?.includes("alt") === true, ctrl: mouse.mods?.includes("ctrl") === true };
+  const button = mouse.button;
+  let action: MouseAction;
+  if (mouse.action === "scroll") {
+    action = { kind: "scroll", col, row, direction: button === "up" ? "up" : "down", mods };
+  } else if (button === "up" || button === "down") {
+    throw new Error(`mouse.button: ${button} is a scroll's; a ${mouse.action} takes left, middle or right`);
+  } else {
+    action = { kind: mouse.action, col, row, ...(button !== undefined ? { button } : {}), mods };
+  }
+  if (col > run.screen.cols || row > run.screen.rows) {
+    throw new Error(`mouse.at: ${col},${row} is outside the screen (${run.screen.cols}x${run.screen.rows})`);
+  } else {
+    const encoded = encodeMouse(action, run.screen.mouseModes);
+    if ("refused" in encoded) {
+      throw new Error(`mouse: ${encoded.refused}`);
+    } else {
+      return encoded.bytes;
+    }
+  }
+}
+
+/** The lines after a terminal task's block: what its wait saw, the files its screen was kept in. */
+function keptLines(kept: { image?: string; snapshot?: string }, notes: readonly string[]): string[] {
+  const lines = [...notes, ...(kept.image !== undefined ? [`image: ${kept.image}`] : []), ...(kept.snapshot !== undefined ? [`snapshot: ${kept.snapshot}`] : [])];
+  return lines.length > 0 ? ["", ...lines] : [];
+}
 
 function regex(pattern: string): RegExp {
   try {
@@ -349,6 +404,96 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   /** This session as it signs a message to another. */
   const sender = (ctx: ExtensionContext): SentFrom => ({ session: ctx.sessionManager.getSessionId(), name: deps.senderName(ctx) });
 
+  /**
+   * What a task in a terminal is sent, in one order — its new size, the text, the keys, the pointer —
+   * each as a terminal sends it in the modes its program set; all checked before anything is sent: a
+   * key no key has, a pointer the program did not ask for, refuse the call whole.
+   */
+  const ttySend = (id: string, run: TtyRun, params: TtySendParams): void => {
+    const modes = run.screen.keyModes;
+    const keys = (params.keys ?? []).map((name) => {
+      const bytes = encodeKey(keyFromName(name), modes);
+      if (bytes === undefined) {
+        throw new Error(`keys: a terminal sends nothing for ${JSON.stringify(name)}`);
+      } else {
+        return bytes;
+      }
+    });
+    const mouse = params.mouse !== undefined ? mouseBytes(params.mouse, run) : undefined;
+    if (params.text === undefined && params.keys === undefined && params.mouse === undefined && params.resize === undefined) {
+      throw new Error(`${id}: give text, keys, mouse or resize — what the terminal sends its program`);
+    } else {
+      if (params.resize !== undefined) {
+        run.resize(params.resize.cols, params.resize.rows);
+      } else {
+        // its size stays
+      }
+      // text as typed: a line break is Enter; with one, bracketed where the program asked for pasted text so
+      const typed = params.text?.replace(/\r?\n/g, "\r");
+      const text = typed !== undefined && run.screen.bracketedPaste && typed.includes("\r") ? bracketedPaste(typed) : typed;
+      for (const bytes of [...(text !== undefined ? [text] : []), ...keys, ...(mouse !== undefined ? [mouse] : [])]) {
+        commands.send(id, bytes);
+      }
+    }
+  };
+
+  /**
+   * A task in a terminal as task_output tells it: once what it waits for came (`until`: a match on its
+   * screen, or its exit; `settled`: its answer drawn), its block with the screen (`styles`: their
+   * spans), and the screen kept as asked (`image`, `snapshot`: their paths after the block). A task
+   * its process does not run (ended with a former agent, another session's): its end's block, its
+   * screen replayed from its recording.
+   */
+  const ttyOutput = async (toolCallId: string, task: CommandTask, own: boolean, params: TtyOutputParams, signal: AbortSignal | undefined): Promise<{ content: { type: "text"; text: string }[]; details: { id: string; image?: string; snapshot?: string } }> => {
+    const run = own ? commands.tty(task.id) : undefined;
+    const tty = task.facts.tty;
+    if (tty === undefined) {
+      throw new Error(`${task.id} runs without a terminal`);
+    } else if (run !== undefined) {
+      const notes: string[] = [];
+      const pattern = params.until !== undefined ? regex(params.until) : undefined;
+      if (pattern !== undefined || params.settled === true) {
+        // a wait the operator stops with "/-", as the call's own signal does
+        const interrupt = interrupts.register(toolCallId);
+        const aborted = signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal;
+        try {
+          if (pattern !== undefined) {
+            const { matched } = await run.until(pattern, aborted);
+            notes.push(matched ? `until: the screen shows ${params.until}` : `until: its program exited before the screen showed ${params.until}`);
+          } else {
+            // no pattern to wait for
+          }
+          if (params.settled === true) {
+            await run.settled(aborted);
+          } else {
+            // not asked to wait for its answer
+          }
+        } catch (error) {
+          throw interrupt.signal.aborted ? interruptedError(error instanceof Error ? error : new Error(String(error)), interrupt.reason()) : error;
+        } finally {
+          interrupts.release(toolCallId);
+        }
+      } else {
+        // nothing to wait for: the screen as it is
+      }
+      const kept = await keepScreen(run.screen, dirname(task.facts.log), { image: params.image === true, snapshot: params.snapshot === true, styles: params.styles === true, ...(run.exit !== undefined ? { exit: run.exit } : {}) });
+      return { content: [{ type: "text", text: [commands.ttyBlock(task.id, params.styles === true), ...keptLines(kept, notes)].join("\n") }], details: { id: params.id, ...kept } };
+    } else {
+      const lastEvent = own ? journal.list({ task: task.id }).at(-1) : undefined;
+      const replayed = await replayCast(tty.cast);
+      try {
+        const exit = { code: task.facts.exitCode ?? -1, signal: task.facts.signal };
+        const screen = screenBlock(replayed.screen, { styles: params.styles === true, exit, trim: true });
+        const head = lastEvent?.text.split("\n")[0] ?? `${params.id} ${taskLabel(task)}: ${task.state}`;
+        const kept = await keepScreen(replayed.screen, dirname(task.facts.log), { image: params.image === true, snapshot: params.snapshot === true, styles: params.styles === true, exit });
+        const logs = `log: ${task.facts.log} · screen: ${tty.screen} · cast: ${tty.cast}`;
+        return { content: [{ type: "text", text: [head, logs, "", screen, ...keptLines(kept, [])].join("\n") }], details: { id: params.id, ...kept } };
+      } finally {
+        replayed.dispose();
+      }
+    }
+  };
+
   registerOwnTool(pi, {
     name: "task_start",
     label: "Start task",
@@ -361,6 +506,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           watch: Type.Optional(Type.Array(Type.String())),
           timeout_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
           expect_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
+          tty: Type.Optional(Type.Object({ cols: Type.Optional(Type.Integer({ minimum: 2, maximum: 1000 })), rows: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000 })) })),
         }),
       ),
       session: Type.Optional(
@@ -400,11 +546,13 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       } else if (params.command !== undefined) {
         const workspace = await scratchWorkspaceRoot(ctx);
         const shell = shellLaunch(ctx.cwd, deps.agentDir);
+        const tty = params.command.tty;
         const task = commands.start({
           command: params.command.command,
           cwd: resolve(ctx.cwd, params.command.cwd ?? "."),
           shell,
-          prepared: await prepareRun(params.command.command, shell),
+          // in a terminal the command runs as it is: its output is a screen, nothing records its statuses
+          output: tty !== undefined ? { kind: "tty", cols: tty.cols ?? TTY_DEFAULT.cols, rows: tty.rows ?? TTY_DEFAULT.rows } : { kind: "lines", prepared: await prepareRun(params.command.command, shell) },
           ...(params.command.name !== undefined ? { name: params.command.name } : {}),
           resultMode,
           env: commandEnv(ctx, deps.agentDir),
@@ -533,7 +681,20 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   registerOwnTool(pi, {
     name: "task_send",
     label: "Write to task",
-    parameters: Type.Object({ id: Type.String(), text: Type.String() }),
+    parameters: Type.Object({
+      id: Type.String(),
+      text: Type.Optional(Type.String()),
+      keys: Type.Optional(Type.Array(Type.String())),
+      mouse: Type.Optional(
+        Type.Object({
+          action: Type.Union([Type.Literal("click"), Type.Literal("down"), Type.Literal("up"), Type.Literal("move"), Type.Literal("scroll")]),
+          at: Type.Tuple([Type.Integer({ minimum: 1 }), Type.Integer({ minimum: 1 })]),
+          button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("middle"), Type.Literal("right"), Type.Literal("up"), Type.Literal("down")])),
+          mods: Type.Optional(Type.Array(Type.Union([Type.Literal("shift"), Type.Literal("alt"), Type.Literal("ctrl")]))),
+        }),
+      ),
+      resize: Type.Optional(Type.Object({ cols: Type.Integer({ minimum: 2, maximum: 1000 }), rows: Type.Integer({ minimum: 1, maximum: 1000 }) })),
+    }),
     outputSchema: Type.Object({
       task: optional(TASK_SCHEMA),
       session: optional(SESSION_REF_SCHEMA),
@@ -541,14 +702,26 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     }) as TSchema,
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const terminal = params.keys !== undefined || params.mouse !== undefined || params.resize !== undefined;
       if (isTaskId(params.id)) {
         const task = require(params.id);
+        const run = commands.tty(task.id);
         switch (task.kind) {
           case "command":
-            commands.send(task.id, params.text);
+            if (run !== undefined) {
+              ttySend(task.id, run, params);
+            } else if (terminal) {
+              throw new Error(`${task.id} runs without a terminal: keys, mouse and resize are a terminal task's (task_start command.tty) — text goes to its stdin`);
+            } else {
+              commands.send(task.id, needText(params.text));
+            }
             break;
           case "subagent":
-            await subagents.send(task.id, params.text, "agent");
+            if (terminal) {
+              throw new Error(`${task.id} is a subagent: it takes a message (text), not keys`);
+            } else {
+              await subagents.send(task.id, needText(params.text), "agent");
+            }
             break;
           case "timer":
             throw new Error(`${task.id} is a timer: it takes no input — task_stop cancels it`);
@@ -559,7 +732,10 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       } else {
         // a session of the hub: a message as from the operator, marked with this session
         const at = await locateSession(params.id, ctx);
-        if (at.own) {
+        const text = terminal ? undefined : needText(params.text);
+        if (text === undefined) {
+          throw new Error(`${params.id} is a session: it takes a message (text), not keys`);
+        } else if (at.own) {
           throw new Error(`${params.id} is this session: a message to it is your own answer`);
         } else {
           const session = at.session;
@@ -568,7 +744,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
             throw new Error(`session ${session.id} has neither an agent nor a journal`);
           } else {
             const machine = deps.operatorMachine();
-            const answer = await deps.hub.call<{ delivered?: unknown }>(agent, { type: "harness_prompt", text: params.text, from: sender(ctx), ...(machine !== undefined ? { machine } : {}) });
+            const answer = await deps.hub.call<{ delivered?: unknown }>(agent, { type: "harness_prompt", text, from: sender(ctx), ...(machine !== undefined ? { machine } : {}) });
             return result({
               session: { id: session.id, ...(session.name !== undefined ? { name: session.name } : {}) },
               ...(answer.delivered === "steer" || answer.delivered === "start" ? { delivered: answer.delivered } : {}),
@@ -635,12 +811,22 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       offset: Type.Optional(Type.Number()),
       tail_lines: Type.Optional(Type.Number()),
       grep: Type.Optional(Type.String()),
+      styles: Type.Optional(Type.Boolean()),
+      image: Type.Optional(Type.Boolean()),
+      snapshot: Type.Optional(Type.Boolean()),
+      until: Type.Optional(Type.String()),
+      settled: Type.Optional(Type.Boolean()),
     }),
     executionMode: "parallel",
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const at = await locateItem(params.id, "task", ctx);
       const task = at.own ? require(at.id) : foreignTask(at.work, at.id, at.session);
-      if (task.kind === "subagent") {
+      const screenAsked = params.styles !== undefined || params.image !== undefined || params.snapshot !== undefined || params.until !== undefined || params.settled !== undefined;
+      if (task.kind === "command" && task.facts.tty !== undefined && params.offset === undefined && params.tail_lines === undefined && params.grep === undefined) {
+        return await ttyOutput(toolCallId, task, at.own, params, signal);
+      } else if (screenAsked && (task.kind !== "command" || task.facts.tty === undefined)) {
+        throw new Error(`${params.id} runs without a terminal: styles, image, snapshot, until and settled are a terminal task's (task_start command.tty)`);
+      } else if (task.kind === "subagent") {
         throw new Error(`${params.id} is a subagent's task: its result is its report (task_get { id: "${params.id}" })`);
       } else if (task.kind === "timer") {
         throw new Error(`${params.id} is a timer: it has no output (task_get { id: "${params.id}" } shows it)`);
@@ -673,7 +859,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         }
       }
     },
-  });
+  }, { SETTLED_MS });
 
   registerOwnTool(pi, {
     name: "event_list",

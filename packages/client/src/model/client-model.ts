@@ -622,10 +622,26 @@ export class ClientModel {
         }
         this.known.delete(agentKey(node, event.agent));
         this.dropFollowed(agentKey(node, event.agent), "agent_exited");
+        // its tasks' terminals went with it
+        for (const [key, terminal] of [...this.terminals]) {
+          if (terminal.hub === node && terminal.program.kind === "task" && terminal.program.agent === event.agent) {
+            terminal.lost();
+            terminal.dispose();
+            this.terminals.delete(key);
+          } else {
+            // another agent's, or a session's terminal
+          }
+        }
         break;
       }
       case "terminal_output":
         this.terminals.get(`${node}\u0000${event.session}`)?.output(event.data, event.seq);
+        return; // the terminal tells when its screen has it
+      case "terminal_resize":
+        this.terminals.get(`${node}\u0000${event.session}`)?.sized(event.cols, event.rows, event.seq);
+        return;
+      case "tty":
+        this.terminals.get(`${node}\u0000tty:${event.agent}/${event.task}`)?.change(event.change);
         return; // the terminal tells when its screen has it
       case "editor_closed":
         this.onEditorClosed?.(node, event.session, event.text);
@@ -662,6 +678,19 @@ export class ClientModel {
 
   /** The sessions' terminals this client showed, by node and session. */
   private readonly terminals = new Map<string, TerminalModel>();
+
+  /** A task in a terminal of an agent on its hub (made at the first show; kept while its agent runs). */
+  ttyTerminal(node: string, agent: string, task: string, cwd: string): TerminalModel {
+    const key = `${node}\u0000tty:${agent}/${task}`;
+    const known = this.terminals.get(key);
+    if (known !== undefined) {
+      return known;
+    } else {
+      const made = new TerminalModel(node, task, cwd, () => this.connection(node), () => this.changed(), (error) => this.terminalFailed(node, `${agent}/${task}`, error), { kind: "task", agent, task });
+      this.terminals.set(key, made);
+      return made;
+    }
+  }
 
   /** A session's terminal on its hub (made at the first show; kept while the client runs). */
   terminal(node: string, session: string, cwd: string): TerminalModel {

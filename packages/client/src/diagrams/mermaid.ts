@@ -2,7 +2,7 @@
 // with its role, or as SVG in the colours of harness's theme or in one of mermaid's own themes. It
 // runs where a diagram's work belongs — the TUI's and the web's diagram workers, `harness diagram`
 // — never on a window's main thread: its first render is tens of milliseconds and the module is
-// large. Nothing here reads files or the manifest (tui/src/diagram-raster.ts does), so a browser's
+// large. Nothing here reads files or the manifest (extension/src/raster.ts does), so a browser's
 // worker takes it as it is.
 //
 // "The last valid": a reply still being written holds a diagram that does not parse yet; drawn

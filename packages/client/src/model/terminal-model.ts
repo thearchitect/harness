@@ -1,48 +1,22 @@
-// A session's terminal as a client shows it (plan polish-3 F), the same for the TUI and the app: its
-// own headless xterm gets the hub's screen (terminal_open) and then the stream; the UIs draw its
-// visible rows as ANSI lines and put the cursor where it stands. Scrolling the history is this
-// client's own. Input and the size go to the hub's shell.
+// A terminal as a client shows it (plan polish-3 F), the same for the TUI and the app: a session's
+// terminal (its shell, or its prompt editor) on its hub, or a task in a terminal of an agent
+// (extension/src/tasks/tty.ts). Its own screen (the terminal core's, terminal/src/screen.ts) gets the
+// owner's screen (terminal_open, tty_open) and then its numbered changes — output, size, exit —
+// kept by sequence (protocol/replica.ts); the UIs draw its visible rows as ANSI lines and put the
+// cursor where it stands. Scrolling the history is this client's own. Input and a session
+// terminal's size go to its hub's shell; a task's size is the task's (the model sets it), input goes
+// to its agent.
 
-import * as headless from "@xterm/headless";
 import { Replica } from "#protocol/replica.ts";
 import type { HubOps } from "#protocol/hub.ts";
+import type { TtyChange } from "#protocol/tty.ts";
+import { Screen, type MouseModes } from "#terminal/screen.ts";
+import type { KeyModes } from "#terminal/keys.ts";
+import { encodeMouse, type MouseAction } from "#terminal/mouse.ts";
 import type { HubApi } from "./client-model.ts";
-import type { KeyModes } from "../terminal-keys.ts";
-
-/**
- * The package is CommonJS marked __esModule: Node's ESM puts it under `default`, Metro's interop
- * gives its exports directly.
- */
-const xterm = (headless as { default?: typeof headless }).default ?? headless;
 
 /** History lines a client keeps (the hub keeps as many). */
 const SCROLLBACK = 10_000;
-
-type Cell = NonNullable<ReturnType<NonNullable<ReturnType<InstanceType<typeof xterm.Terminal>["buffer"]["active"]["getLine"]>>["getCell"]>>;
-
-/** The SGR of a cell's colors and styles (a full reset first, so each run stands alone). */
-function sgr(cell: Cell): string {
-  const codes = ["0"];
-  if (cell.isBold() !== 0) codes.push("1");
-  if (cell.isDim() !== 0) codes.push("2");
-  if (cell.isItalic() !== 0) codes.push("3");
-  if (cell.isUnderline() !== 0) codes.push("4");
-  if (cell.isInverse() !== 0) codes.push("7");
-  if (cell.isInvisible() !== 0) codes.push("8");
-  if (cell.isStrikethrough() !== 0) codes.push("9");
-  const color = (rgb: boolean, palette: boolean, value: number, base: 38 | 48): void => {
-    if (rgb) {
-      codes.push(`${base};2;${(value >> 16) & 255};${(value >> 8) & 255};${value & 255}`);
-    } else if (palette) {
-      codes.push(`${base};5;${value}`);
-    } else {
-      // the default color
-    }
-  };
-  color(cell.isFgRGB(), cell.isFgPalette(), cell.getFgColor(), 38);
-  color(cell.isBgRGB(), cell.isBgPalette(), cell.getBgColor(), 48);
-  return `\x1b[${codes.join(";")}m`;
-}
 
 /**
  * `closed`: not followed (never shown yet, hidden, its hub gone): whoever shows it opens it. `exited`:
@@ -51,22 +25,19 @@ function sgr(cell: Cell): string {
 export type TerminalState = "closed" | "opening" | "open" | "exited";
 
 /**
- * What runs in it: the session's shell, or its prompt editor on the draft (`prompt:<session>` on the
- * hub; editor_open with the draft as it is when it shows).
+ * What runs in it: the session's shell, its prompt editor on the draft (`prompt:<session>` on the
+ * hub; editor_open with the draft as it is when it shows), or a task in a terminal of an agent.
  */
-export type TerminalProgram = { kind: "shell" } | { kind: "prompt"; draft: () => string };
-
-/** What the hub's terminal tells after its screen, numbered in one stream: its output and its exit. */
-type TerminalEvent = { seq: number; kind: "output"; data: string } | { seq: number; kind: "exit"; code: number };
+export type TerminalSource = { kind: "shell" } | { kind: "prompt"; draft: () => string } | { kind: "task"; agent: string; task: string };
 
 export class TerminalModel {
   readonly hub: string;
-  /** The terminal's id on its hub: the session's id, or `prompt:<session id>`. */
+  /** The terminal's id on its hub: the session's id, `prompt:<session id>`, or `tty:<agent>/<task>`. */
   readonly session: string;
   readonly cwd: string;
-  readonly program: TerminalProgram;
+  readonly program: TerminalSource;
   private readonly api: () => HubApi;
-  private readonly term: InstanceType<typeof xterm.Terminal>;
+  private readonly screen: Screen;
   private readonly changed: () => void;
   /** Hears why it could not be opened. */
   private readonly failed: (error: unknown) => void;
@@ -76,101 +47,109 @@ export class TerminalModel {
   private scrolled = 0;
   /** Input typed before the shell runs (shown, not opened yet, or starting): sent, in order, once it runs. */
   private held: string[] = [];
-  /** The hub's terminal as this client keeps it: its screen, then exactly the output and exit after it (protocol/replica.ts). */
-  private readonly replica: Replica<TerminalEvent, string>;
+  /** The size this client last gave a session's terminal: given again only when its view's size changes (another client's size comes as a change). */
+  private asked: { cols: number; rows: number } | undefined;
+  /** The owner's terminal as this client keeps it: its screen, then exactly the changes after it (protocol/replica.ts). */
+  private readonly replica: Replica<TtyChange, string>;
 
-  constructor(node: string, session: string, cwd: string, api: () => HubApi, changed: () => void, failed: (error: unknown) => void, program: TerminalProgram = { kind: "shell" }) {
+  constructor(node: string, session: string, cwd: string, api: () => HubApi, changed: () => void, failed: (error: unknown) => void, program: TerminalSource = { kind: "shell" }) {
     this.hub = node;
-    this.session = program.kind === "prompt" ? `prompt:${session}` : session;
+    this.session = program.kind === "prompt" ? `prompt:${session}` : program.kind === "task" ? `tty:${program.agent}/${program.task}` : session;
     this.cwd = cwd;
     this.program = program;
     this.api = api;
     this.changed = changed;
     this.failed = failed;
-    this.term = new xterm.Terminal({ cols: 80, rows: 24, scrollback: SCROLLBACK, allowProposedApi: true });
-    this.replica = new Replica<TerminalEvent, string>(
+    this.screen = new Screen({ cols: 80, rows: 24, scrollback: SCROLLBACK });
+    this.replica = new Replica<TtyChange, string>(
       {
         load: (screen) => {
-          this.term.reset();
-          this.kittyFlags = [0];
+          this.screen.reset();
           this.scrolled = 0;
-          this.term.write(screen, () => this.changed());
+          this.screen.write(screen, () => this.changed());
         },
-        apply: (event) => {
-          switch (event.kind) {
+        apply: (change) => {
+          switch (change.kind) {
             case "output":
-              this.term.write(event.data, () => this.changed());
+              this.screen.write(change.data, () => this.changed());
+              break;
+            case "resize":
+              // in the stream's order: after what came before it is drawn
+              this.screen.write("", () => {
+                this.screen.resize(change.cols, change.rows);
+                this.changed();
+              });
               break;
             case "exit":
               this.state = "exited";
-              this.exitCode = event.code;
+              this.exitCode = change.code;
               this.changed();
               break;
             default:
-              throw new Error(`unknown terminal event: ${JSON.stringify(event satisfies never)}`);
+              throw new Error(`unknown terminal change: ${JSON.stringify(change satisfies never)}`);
           }
         },
       },
       // something it was sent was lost: its screen is asked for again
       () => {
         this.state = "closed";
-        void this.open(this.term.cols, this.term.rows);
+        void this.open(this.screen.cols, this.screen.rows);
       },
     );
-    // the kitty keyboard protocol the program pushes (CSI > flags u), sets (CSI = flags u) and pops
-    // (CSI < n u); its keys then come whole (terminal-keys.ts)
-    const first = (params: (number | number[])[]): number => {
-      const value = params[0];
-      return typeof value === "number" ? value : (value?.[0] ?? 0);
-    };
-    this.term.parser.registerCsiHandler({ prefix: ">", final: "u" }, (params) => {
-      this.kittyFlags.push(first(params));
-      return true;
-    });
-    this.term.parser.registerCsiHandler({ prefix: "=", final: "u" }, (params) => {
-      this.kittyFlags[this.kittyFlags.length - 1] = first(params);
-      return true;
-    });
-    this.term.parser.registerCsiHandler({ prefix: "<", final: "u" }, (params) => {
-      this.kittyFlags.splice(-Math.max(1, first(params)));
-      return true;
-    });
   }
 
-  /** The kitty protocol's flags the program pushed, the current last (the base entry: none). */
-  private kittyFlags: number[] = [0];
+  /** Whether its size is its owner's, never a window's (a task's: the model sets it). */
+  get fixed(): boolean {
+    return this.program.kind === "task";
+  }
 
   /** What the program asked of the keyboard: the cursor keys' mode, the kitty protocol. */
   get keyModes(): KeyModes {
-    return { applicationCursor: this.term.modes.applicationCursorKeysMode, kitty: (this.kittyFlags.at(-1) ?? 0) > 0 };
+    return this.screen.keyModes;
+  }
+
+  /** What the program asked of the mouse: which events, in which encoding (terminal/src/mouse.ts). */
+  get mouseModes(): MouseModes {
+    return this.screen.mouseModes;
   }
 
   get cols(): number {
-    return this.term.cols;
+    return this.screen.cols;
   }
 
   get rows(): number {
-    return this.term.rows;
+    return this.screen.rows;
   }
 
-  /** Shows it at a size: the hub starts the shell (again after it exited) and sends its screen. A failure is told, once. */
+  /** Shows it at a size (a task's: its own): its owner starts the shell (again after it exited) and sends its screen. A failure is told, once. */
   async open(cols: number, rows: number): Promise<void> {
     if (this.state === "opening" || this.state === "open") {
       return;
     } else {
       this.state = "opening";
       this.exitCode = undefined;
-      // what the hub sends from now on waits for the screen, which names the last it includes
+      // what the owner sends from now on waits for the screen, which names the last it includes
       this.replica.reload();
-      this.term.resize(Math.max(2, cols), Math.max(1, rows));
-      const size = { cwd: this.cwd, cols: this.term.cols, rows: this.term.rows };
       const program = this.program;
-      let answer: { screen: string; seq: number };
+      let answer: { screen: string; seq: number; cols?: number; rows?: number; exited?: number };
       try {
-        answer =
-          program.kind === "prompt"
-            ? await this.api().request("editor_open", { session: this.session.slice("prompt:".length), text: program.draft(), ...size })
-            : await this.api().request("terminal_open", { session: this.session, ...size });
+        switch (program.kind) {
+          case "prompt": {
+            const size = this.given(cols, rows);
+            answer = await this.api().request("editor_open", { session: this.session.slice("prompt:".length), text: program.draft(), cwd: this.cwd, ...size });
+            break;
+          }
+          case "shell": {
+            const size = this.given(cols, rows);
+            answer = await this.api().request("terminal_open", { session: this.session, cwd: this.cwd, ...size });
+            break;
+          }
+          case "task":
+            answer = await this.api().request("tty_open", { agent: program.agent, task: program.task });
+            break;
+          default:
+            throw new Error(`unknown terminal source: ${JSON.stringify(program satisfies never)}`);
+        }
       } catch (error) {
         if (this.state === "opening") {
           this.state = "exited"; // not opened by being shown again: the failure would repeat with each drawing
@@ -182,8 +161,14 @@ export class TerminalModel {
         return;
       }
       const { screen, seq } = answer;
-      // open from here on: what was typed meanwhile goes first, in order, then typing goes straight
-      this.state = this.state === "opening" ? "open" : this.state;
+      if (answer.cols !== undefined && answer.rows !== undefined) {
+        this.screen.resize(answer.cols, answer.rows); // the task's size, before its screen is drawn
+      } else {
+        // a session's terminal: the size it was given
+      }
+      // open from here on (a task whose program ended: exited): what was typed meanwhile goes first, in order, then typing goes straight
+      this.state = this.state !== "opening" ? this.state : answer.exited !== undefined ? "exited" : "open";
+      this.exitCode = answer.exited ?? this.exitCode;
       const held = this.held;
       this.held = [];
       for (const data of held) {
@@ -197,12 +182,25 @@ export class TerminalModel {
     }
   }
 
-  /** Hidden: the hub stops sending it here; the shell runs on. */
+  /** A session's terminal shown at a size: its screen takes it, and it is what the hub is given. */
+  private given(cols: number, rows: number): { cols: number; rows: number } {
+    this.screen.resize(cols, rows);
+    this.asked = { cols: this.screen.cols, rows: this.screen.rows };
+    return this.asked;
+  }
+
+  /** Hidden: its owner stops sending it here; the program runs on. */
   detach(): void {
     if (this.state === "open" || this.state === "opening") {
       this.state = "closed";
       this.held = [];
-      this.tell("terminal_detach", { session: this.session });
+      const program = this.program;
+      if (program.kind === "task") {
+        const told = async (): Promise<unknown> => this.api().request("tty_detach", { agent: program.agent, task: program.task });
+        void told().catch(() => undefined);
+      } else {
+        this.tell("terminal_detach", { session: this.session });
+      }
     } else {
       // not shown
     }
@@ -223,19 +221,29 @@ export class TerminalModel {
     void told().catch(() => undefined);
   }
 
+  /** A change of the owner's terminal, as it came (drawn in its order, after the screen). */
+  change(change: TtyChange): void {
+    this.replica.receive(change);
+  }
+
   /** Output of the hub's terminal, as it came (drawn in its order, after the screen). */
   output(data: string, seq: number): void {
     this.replica.receive({ seq, kind: "output", data });
   }
 
-  /** Resolves once everything written to it so far is drawn (the terminal parses writes in order, later). */
-  written(): Promise<void> {
-    return new Promise((resolve) => this.term.write("", resolve));
+  /** The size another client gave the hub's terminal, in its stream's order. */
+  sized(cols: number, rows: number, seq: number): void {
+    this.replica.receive({ seq, kind: "resize", cols, rows });
   }
 
   /** Its program exited (told in its stream's order). */
   exited(code: number, seq: number): void {
     this.replica.receive({ seq, kind: "exit", code });
+  }
+
+  /** Resolves once everything written to it so far is drawn (the terminal parses writes in order, later). */
+  written(): Promise<void> {
+    return this.screen.written();
   }
 
   input(data: string): void {
@@ -248,70 +256,82 @@ export class TerminalModel {
   }
 
   private send(data: string): void {
-    this.tell("terminal_input", { session: this.session, data });
+    const program = this.program;
+    if (program.kind === "task") {
+      // a task's input is its agent's: the operator's text for the task, as given
+      const told = async (): Promise<unknown> => this.api().call(program.agent, { type: "harness_task_send", taskId: program.task, text: data });
+      void told().catch((error: unknown) => this.failed(error));
+    } else {
+      this.tell("terminal_input", { session: this.session, data });
+    }
   }
 
+  /** The size a window gives a session's terminal (a task's is its own: nothing). */
   resize(cols: number, rows: number): void {
     const width = Math.max(2, Math.floor(cols));
     const height = Math.max(1, Math.floor(rows));
-    if (width !== this.term.cols || height !== this.term.rows) {
-      this.term.resize(width, height);
+    if (this.fixed) {
+      // the task's size: the model sets it
+    } else if (this.asked === undefined || width !== this.asked.cols || height !== this.asked.rows) {
+      this.asked = { cols: width, rows: height };
+      this.screen.resize(width, height);
       this.tell("terminal_resize", { session: this.session, cols: width, rows: height });
     } else {
-      // that size already
+      // that size given already
     }
   }
 
   /** Scrolls this client's view of the history (positive: up); returns whether it moved. */
   scroll(lines: number): boolean {
-    const history = this.term.buffer.active.baseY;
+    const history = this.screen.history;
     const next = Math.max(0, Math.min(history, this.scrolled + lines));
     const moved = next !== this.scrolled;
     this.scrolled = next;
     return moved;
   }
 
+  /**
+   * The pointer to the program, in the encoding it asked for (terminal/src/mouse.ts), as the TUI and
+   * the web both send it; an event its mode does not report is nothing. Whether it was sent.
+   */
+  pointer(action: MouseAction): boolean {
+    const encoded = encodeMouse(action, this.screen.mouseModes);
+    if ("bytes" in encoded) {
+      this.input(encoded.bytes);
+      return true;
+    } else {
+      return false; // its mode reports no such event
+    }
+  }
+
   /** Whether the program in it asked for mouse events (then the wheel is its, not the history's). */
   get mouse(): boolean {
-    return this.term.modes.mouseTrackingMode !== "none";
+    return this.screen.mouseModes.tracking !== "none";
   }
 
   /** Whether the program in it takes pasted text bracketed. */
   get bracketedPaste(): boolean {
-    return this.term.modes.bracketedPasteMode;
+    return this.screen.bracketedPaste;
   }
 
   /**
    * The visible rows as ANSI lines, and the cursor on them (undefined while the history is scrolled);
    * `marker` goes before the cursor's cell (the TUI's CURSOR_MARKER puts the terminal's cursor there).
+   * `room`: the rows a view has for it, fewer than the screen's (a task's size is its own): the rows
+   * around the cursor, the bottom ones when it stands below them.
    */
-  view(marker?: string): { lines: string[]; cursor: { x: number; y: number } | undefined } {
-    const buffer = this.term.buffer.active;
-    const top = Math.max(0, buffer.baseY - this.scrolled);
-    const cursor = this.scrolled === 0 ? { x: buffer.cursorX, y: buffer.cursorY } : undefined;
-    const lines: string[] = [];
-    for (let row = 0; row < this.term.rows; row += 1) {
-      const line = buffer.getLine(top + row);
-      let text = "";
-      let style = "";
-      for (let column = 0; line !== undefined && column < this.term.cols; column += 1) {
-        const cell = line.getCell(column);
-        if (cell === undefined || cell.getWidth() === 0) {
-          continue; // the second half of a wide character
-        } else {
-          const next = sgr(cell);
-          text += next !== style ? next : "";
-          style = next;
-          text += marker !== undefined && cursor !== undefined && cursor.y === row && cursor.x === column ? marker : "";
-          text += cell.getChars() === "" ? " " : cell.getChars();
-        }
-      }
-      lines.push(`${text}\x1b[0m`);
+  view(marker?: string, room?: number): { lines: string[]; cursor: { x: number; y: number } | undefined; top: number } {
+    const drawn = this.screen.view(this.scrolled, marker);
+    if (room === undefined || room >= drawn.lines.length) {
+      return { ...drawn, top: 0 };
+    } else {
+      const height = Math.max(1, room);
+      const top = drawn.cursor !== undefined && drawn.cursor.y >= height ? Math.min(drawn.lines.length - height, drawn.cursor.y - height + 1) : 0;
+      return { lines: drawn.lines.slice(top, top + height), cursor: drawn.cursor !== undefined ? { x: drawn.cursor.x, y: drawn.cursor.y - top } : undefined, top };
     }
-    return { lines, cursor };
   }
 
   dispose(): void {
-    this.term.dispose();
+    this.screen.dispose();
   }
 }

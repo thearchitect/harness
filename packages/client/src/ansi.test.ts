@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { color256, parseAnsiLine } from "./ansi.ts";
-import { bracketedPaste, terminalKey } from "./terminal-keys.ts";
+import { bracketedPaste, terminalKey } from "#terminal/keys.ts";
 
 test("SGR: the 16, 256 and truecolor colors, the styles, resets", () => {
   assert.deepEqual(parseAnsiLine("plain").spans, [{ text: "plain", style: {} }]);

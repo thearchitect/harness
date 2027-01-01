@@ -1,5 +1,6 @@
 // The package graph (plan, section 5): which package may import which, no cycles between packages,
-// and the isomorphic packages (protocol, client) use no Node API, so the app bundles them as is.
+// and the isomorphic packages (protocol, client, the terminal core but its pty) use no Node API, so
+// the app bundles them as is.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -7,23 +8,25 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 
 const root = join(import.meta.dirname, "..");
-const PACKAGES = ["protocol", "store", "client", "proxy", "hub", "agent", "extension", "tui", "cli", "browser-extension", "testkit"] as const;
+const PACKAGES = ["protocol", "terminal", "store", "client", "proxy", "hub", "agent", "extension", "tui", "cli", "browser-extension", "testkit"] as const;
 type Package = (typeof PACKAGES)[number];
 
 /** What each package may import (besides itself); testkit and tests may import anything. */
 const ALLOWED: Record<Package, readonly Package[]> = {
   protocol: [],
+  // the one terminal core: a screen, its keys and mouse, its stream, its picture, a pty
+  terminal: ["protocol"],
   // the files harness keeps: below everything that writes them, above the formats
   store: ["protocol"],
-  client: ["protocol"],
+  client: ["protocol", "terminal"],
   // the gateway and its dials: the hub's and the machine's browser's own proxy's
   proxy: ["protocol"],
-  extension: ["protocol", "store"],
+  extension: ["protocol", "store", "terminal"],
   agent: ["protocol", "client", "extension", "store"],
-  hub: ["protocol", "store", "proxy"],
-  tui: ["protocol", "client", "extension", "store"],
+  hub: ["protocol", "store", "proxy", "terminal"],
+  tui: ["protocol", "client", "extension", "store", "terminal"],
   // the machine's browser without a hub (`harness browser run`): its holder's socket, as the host reaches it
-  cli: ["protocol", "client", "hub", "tui", "store", "proxy", "extension"],
+  cli: ["protocol", "client", "hub", "tui", "store", "proxy", "extension", "terminal"],
   // the browser's own: the protocol of its messages alone, no Node
   "browser-extension": ["protocol"],
   testkit: PACKAGES,
@@ -33,7 +36,10 @@ const ALLOWED: Record<Package, readonly Package[]> = {
  * npm packages the isomorphic packages may use (pure JS: the app bundles them too). mermaid: the
  * diagrams' one engine (client/diagrams/mermaid.ts), no DOM; the web's diagram worker bundles it.
  */
-const ISOMORPHIC_NPM = ["typebox", "@xterm/headless", "partial-json", "mermaid"];
+const ISOMORPHIC_NPM = ["typebox", "@xterm/headless", "@xterm/addon-serialize", "partial-json", "mermaid"];
+
+/** The terminal core's one file of Node: the pseudo-terminal (node-pty). */
+const NODE_FILES = ["packages/terminal/src/pty.ts"];
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
@@ -47,7 +53,7 @@ function specifiers(path: string): string[] {
   return [...text.matchAll(/(?:^|\n)\s*(?:import|export)[^"'`;]*?from\s+["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g)].map((match) => match[1] ?? match[2] ?? "");
 }
 
-test("packages import only what the graph allows; protocol and client use no Node API", () => {
+test("packages import only what the graph allows; protocol, client and the terminal core use no Node API", () => {
   const problems: string[] = [];
   for (const pkg of PACKAGES) {
     for (const file of sources(join(root, "packages", pkg, "src"))) {
@@ -60,7 +66,7 @@ test("packages import only what the graph allows; protocol and client use no Nod
           } else {
             // an allowed package
           }
-        } else if (pkg === "protocol" || pkg === "client" || pkg === "browser-extension") {
+        } else if (pkg === "protocol" || pkg === "client" || pkg === "browser-extension" || (pkg === "terminal" && !NODE_FILES.includes(where))) {
           const npm = spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0];
           if (spec.startsWith("node:") || (!spec.startsWith(".") && !ISOMORPHIC_NPM.includes(npm ?? ""))) {
             problems.push(`${where}: isomorphic ${pkg} imports ${spec}`);

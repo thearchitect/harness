@@ -1,14 +1,14 @@
 {
  "aria": [
   "- button \"Sessions\"",
-  "- text: ● ⏲ look at CI · t4 ends at Jan 1 00:00:00",
+  "- text: ● ⏲ look at CI · t5 ends at Jan 1 00:00:00",
   "- button \"Stop\"",
   "- text: Message look at CI then tell the operator Ends at Jan 1 00:00:00 Started 00:00:00 Result running Result in PLAN esc back"
  ],
  "styles": [
   "Sessions │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "● │ rgb(116, 89, 180) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "⏲ look at CI · t4 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 700 │ normal │ none │ 1",
+  "⏲ look at CI · t5 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 700 │ normal │ none │ 1",
   "ends at Jan 1 00:00:00 │ rgb(116, 89, 180) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Stop │ rgb(200, 37, 61) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Message │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",

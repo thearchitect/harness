@@ -30,7 +30,7 @@ import type { AgentModel } from "#client/model/agent-model.ts";
 import type { ActionId } from "#client/input/actions.ts";
 import { libraryKeybindings } from "#client/input/library-keys.ts";
 import { installKeybindings } from "#extension/presentation/tui/keybindings.ts";
-import { componentBytes } from "#client/terminal-keys.ts";
+import { componentBytes } from "#client/component-keys.ts";
 import { modeOf, type Mode } from "#client/input/modes.ts";
 import { readKey } from "./key-read.ts";
 import { DEFAULT_KEYMAP, type Keymap } from "#client/input/policy.ts";
@@ -59,6 +59,7 @@ import { KeysDialogView } from "./keys-dialog.ts";
 import { MainScroll, MainSlot } from "./main-area.ts";
 import { TaskHeadingView, TaskViewKeys } from "./task-heading.ts";
 import { TerminalView } from "./terminal-view.ts";
+import type { TerminalModel } from "#client/model/terminal-model.ts";
 import { CallbackListener } from "./callback-listener.ts";
 import { HubAutocompleteProvider } from "./hub-complete.ts";
 import { ChatEditor } from "./chat-editor.ts";
@@ -401,7 +402,12 @@ export class App {
     this.workbench.files?.onChange(() => this.transcript.filesChanged());
     this.taskKeys = new TaskViewKeys({
       scroll: (lines) => {
-        this.transcriptScroll.scrollBy(lines);
+        // a task in a terminal scrolls its history (up: back); a command's output scrolls the main area
+        if (this.taskTerminal !== undefined) {
+          this.taskTerminal.view.terminal.scroll(-lines);
+        } else {
+          this.transcriptScroll.scrollBy(lines);
+        }
         this.tui.requestRender();
       },
       page: (direction) => void this.act(direction < 0 ? "transcript.pageUp" : "transcript.pageDown"),
@@ -768,6 +774,7 @@ export class App {
     const main = screen.zones.main;
     this.mainHeading.show(this.sessionHeading);
     this.sessionHeading.lines = []; // a session opened from the tasks block sets its own, a task's view its heading
+    this.taskTerminal = undefined; // a task in a terminal's view sets it
     switch (main.kind) {
       case "transcript": {
         // a subagent's session: its line above its transcript, and the way back to its tab's own
@@ -805,6 +812,22 @@ export class App {
         // its heading stays, its output scrolls under it
         this.taskHeading.heading = main.heading;
         this.mainHeading.show(this.taskHeading);
+        if (main.terminal !== undefined) {
+          // a task in a terminal: its live screen in the same frame as a session's terminal; taken over, it has the keyboard
+          const view = this.taskTerminalView(main.terminal, main.taskId, main.task?.name);
+          this.swapMain(view);
+          this.taskTerminal = { view, captured: main.captured };
+          if (main.captured) {
+            this.tui.setFocus(view);
+          } else if (view.focused) {
+            this.tui.setFocus(this.taskKeys);
+          } else {
+            // the task view's keys have it (the editor zone's `none`)
+          }
+          break;
+        } else {
+          // a command's lines
+        }
         this.swapMain(this.taskOutput);
         // a line's time stamp (the full log's) recedes; the line stands out
         this.taskOutput.lines = main.output.split("\n").map((line) => {
@@ -826,6 +849,30 @@ export class App {
       }
       default:
         throw new Error(`unknown main zone: ${JSON.stringify(main satisfies never)}`);
+    }
+  }
+
+  /** The view of the task in a terminal shown, and whether the operator took it over. */
+  private taskTerminal: { view: TerminalView; captured: boolean } | undefined;
+  private taskTerminalViews = new WeakMap<TerminalModel, TerminalView>();
+
+  /** The view of a task's terminal: one per terminal, drawn as tall as the task's screen and its frame, or the room the main area has. */
+  private taskTerminalView(model: TerminalModel, taskId: string, name: string | undefined): TerminalView {
+    const known = this.taskTerminalViews.get(model);
+    if (known !== undefined) {
+      return known;
+    } else {
+      const room = (): number => {
+        const viewport = this.transcriptScroll.viewportHeight;
+        return viewport > 0 ? Math.min(model.rows + 2, viewport) : model.rows + 2;
+      };
+      const view = new TerminalView(model, getTheme, room, () => this.workbench.keymap().hint("terminal.toggle"), {
+        title: name !== undefined && name !== "" ? `${taskId} · ${name}` : taskId,
+        captured: () => this.taskTerminal?.view === view && this.taskTerminal.captured,
+        take: () => this.workbench.takeTask(true),
+      });
+      this.taskTerminalViews.set(model, view);
+      return view;
     }
   }
 
@@ -1298,7 +1345,8 @@ export class App {
       input: this.screen?.input ?? "editor",
       panel: this.overlayHandles.has("panel"),
       naming: this.screen?.naming !== undefined,
-      terminal: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "shell",
+      // the session's terminal shown, or a task's taken over: every key is its program's but its exit
+      terminal: (this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "shell") || this.workbench.taskCaptured,
       prompt: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "prompt",
       completing: this.editor.isShowingAutocomplete(),
     });

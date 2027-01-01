@@ -11,7 +11,7 @@ import xterm from "@xterm/headless";
 import { Terminals } from "./terminals.ts";
 import { until as untilFact } from "#testkit/wait.ts";
 
-type Event = { ev: string; session: string; data?: string; code?: number };
+type Event = { ev: string; session: string; data?: string; code?: number; cols?: number; rows?: number; seq: number };
 
 function until(condition: () => boolean): Promise<void> {
   return untilFact(condition, "the terminals' output");
@@ -45,6 +45,11 @@ test("a session's terminal: its directory, input, size, two viewers, exit and an
     terminals.resize("s1", 50, 8);
     terminals.input("s1", "stty size\r");
     await until(() => output(first).includes("8 50"));
+    // the size is a change of the stream, numbered with its output: every viewer's copy takes it in order
+    const sized = (events.get(first) ?? []).filter((event) => event.ev === "terminal_resize");
+    assert.deepEqual(sized.map((event) => [event.cols, event.rows]), [[50, 8]]);
+    const seqs = (events.get(first) ?? []).map((event) => event.seq);
+    assert.deepEqual(seqs, seqs.map((_, index) => (seqs[0] ?? 0) + index), "one sequence, none left out");
 
     // a second viewer: the screen as it is, then the same stream
     const again = await terminals.open(second, "s1", dir, 50, 8);

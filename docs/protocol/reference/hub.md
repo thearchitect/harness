@@ -406,7 +406,7 @@ A client's log records, kept with the hub's under their source (the hub adds the
 
 ### `terminal_open`
 
-Shows a session's terminal to this client: a shell in its directory on this hub, started at the first show (and again after it exited); the stream follows as terminal_output events. → { screen, seq } (its screen with history as ANSI; seq: the last terminal_output or terminal_exit it includes)
+Shows a session's terminal to this client: a shell in its directory on this hub, started at the first show (and again after it exited); the stream follows as terminal_output, terminal_resize and terminal_exit events. → { screen, seq } (its screen with history as ANSI; seq: the last event of its stream it includes)
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -441,6 +441,24 @@ Hides the terminal from this client; the shell runs on. → {}
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `session` | string | yes |  |
+
+### `tty_open`
+
+Shows a task in a terminal to this client: its screen as it is, then its changes as tty events; its input goes to its agent (harness_task_send), its size is the task's. → { screen, seq, cols, rows, exited? } (its screen with history as ANSI; seq: the last change it includes; exited: its program's code once it ended)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `agent` | string | yes | The agent whose task it is |
+| `task` | string | yes | The task's id (t3) |
+
+### `tty_detach`
+
+Hides a task's terminal from this client; its program runs on. → {}
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `agent` | string | yes |  |
+| `task` | string | yes |  |
 
 ### `editor_open`
 
@@ -731,7 +749,19 @@ Output of a session's terminal this client shows.
 | `ev` | `"terminal_output"` | yes |  |
 | `session` | string | yes |  |
 | `data` | string | yes | Bytes of the shell as text |
-| `seq` | integer | yes | Its number in the terminal's stream of output and exit |
+| `seq` | integer | yes | Its number in the terminal's stream of output, size and exit |
+
+### `terminal_resize`
+
+A session's terminal took the size a client gave it (the last one's wins).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ev` | `"terminal_resize"` | yes |  |
+| `session` | string | yes |  |
+| `cols` | integer | yes |  |
+| `rows` | integer | yes |  |
+| `seq` | integer | yes | Its number in the terminal's stream of output, size and exit |
 
 ### `terminal_exit`
 
@@ -742,7 +772,18 @@ A session's terminal shell exited; terminal_open starts another.
 | `ev` | `"terminal_exit"` | yes |  |
 | `session` | string | yes |  |
 | `code` | integer | yes |  |
-| `seq` | integer | yes | Its number in the terminal's stream of output and exit |
+| `seq` | integer | yes | Its number in the terminal's stream of output, size and exit |
+
+### `tty`
+
+A change of a task's terminal this client shows (tty_open).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ev` | `"tty"` | yes |  |
+| `agent` | string | yes |  |
+| `task` | string | yes |  |
+| `change` | any | yes | { seq, kind: output, data } \| { seq, kind: resize, cols, rows } \| { seq, kind: exit, code, signal? }: numbered in the task's terminal's stream |
 
 ### `editor_closed`
 

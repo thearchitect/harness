@@ -17,6 +17,7 @@
   "imports": {
     "#protocol/*": "./packages/protocol/src/*",
     "#client/*": "./packages/client/src/*",
+    "#terminal/*": "./packages/terminal/src/*",
     "#hub/*": "./packages/hub/src/*",
     "#store/*": "./packages/store/src/*",
     "#proxy/*": "./packages/proxy/src/*",

@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { DIAGRAM_THEMES, prepare, svg, text, type DiagramCharset, type DiagramFailure, type DiagramTheme } from "#client/diagrams/mermaid.ts";
-import { initRaster, png } from "#tui/diagram-raster.ts";
+import { initRaster, png } from "#extension/raster.ts";
 
 /** Where the command reads and writes: the process's own streams, or a test's. */
 export type DiagramIo = {

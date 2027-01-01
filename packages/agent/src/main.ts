@@ -123,6 +123,8 @@ async function main(): Promise<void> {
     tellLimits: (provider, limits, at) => write({ type: "harness_limits_told", provider, limits, at }),
     // for the hub alone: it starts the session's agent at a timer's time (hub/schedules.json)
     tellTimers,
+    // for the hub alone: it gives a task's terminal to the clients that show it (tty_open)
+    tellTty: (taskId, change) => write({ type: "harness_tty", taskId, change }),
     // pi tells how the prompt went once it is queued or its run has begun (never after the run)
     steer: (text) =>
       new Promise<void>((resolve) => {

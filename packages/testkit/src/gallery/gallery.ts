@@ -19,7 +19,7 @@ import { SideStrip, type StripActions } from "#tui/columns.ts";
 import { getTheme } from "#tui/pi-internals.ts";
 import { appWebDir } from "#hub/endpoints/static.ts";
 import { startAppWindow } from "#hub/app-window.ts";
-import { browserEnv, bundledBrowser, gridHtml, NoBrowserError, screenshot } from "../capture/rasterize.ts";
+import { browserEnv, bundledBrowser, NoRasterError, screenPng } from "../capture/rasterize.ts";
 import { VirtualTerminal } from "../drivers/terminal.ts";
 import { INTERACTIONS, ITEMS, HUBS, SESSION_ROWS, TABS } from "../fixtures/fixtures.ts";
 import { reportsRoot } from "../report/report.ts";
@@ -155,8 +155,8 @@ export async function runGallery(options: { filter?: string; compare?: string; d
     writeFileSync(join(dir, `${exhibit.name}.txt`), text);
     writeFileSync(join(dir, `${exhibit.name}.ansi`), terminal.ansi);
     // no browser here: text and ANSI only; any other failure of the capture is the gallery's
-    const png = await screenshot(gridHtml(terminal.cells())).catch((error: unknown) => {
-      if (error instanceof NoBrowserError) {
+    const png = await screenPng(terminal.cells()).catch((error: unknown) => {
+      if (error instanceof NoRasterError) {
         return undefined;
       } else {
         throw error;

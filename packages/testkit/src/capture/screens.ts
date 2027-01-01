@@ -21,8 +21,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
-import type { Cell } from "../drivers/terminal.ts";
-import { gridHtml, screenshot, type TerminalColors } from "./rasterize.ts";
+import type { Cell } from "#terminal/screen.ts";
+import type { TerminalColors } from "#terminal/svg.ts";
+import { screenPng } from "./rasterize.ts";
 
 /** Values that change from run to run, each written as a placeholder of the same width. */
 /**
@@ -497,7 +498,7 @@ export class ScreenBook {
     const snapshot = gridSnapshot(cells);
     const file = `${name}.tui`;
     const png = join(this.options.report, `${file}.png`);
-    writeFileSync(png, await screenshot(gridHtml(normalizeCells(cells), { ...(this.options.terminal !== undefined ? { colors: this.options.terminal } : {}) })));
+    writeFileSync(png, await screenPng(normalizeCells(cells), this.options.terminal));
     const compared = this.compare(file, snapshot, (before: GridSnapshot) => {
       const rows = snapshot.rows.flatMap((row, index) => (row !== before.rows[index] || snapshot.styles[index] !== before.styles[index] ? [index] : []));
       const first = rows[0];

@@ -485,6 +485,15 @@ export class HapServer {
       } catch (error) {
         this.output({ type: "harness_hub_answer", id, ok: false, error: error instanceof Error ? error.message : String(error) });
       }
+    } else if (record.type === "harness_tty_open") {
+      // a client shows a task in a terminal: its screen as it is, its changes after it come as harness_tty
+      const id = String(record.id);
+      try {
+        const data = await this.controller.tasks.ttyOpen(String(record.taskId));
+        this.output({ type: "harness_hub_answer", id, ok: true, data });
+      } catch (error) {
+        this.output({ type: "harness_hub_answer", id, ok: false, error: error instanceof Error ? error.message : String(error) });
+      }
     } else {
       const command = record as unknown as PiCommand;
       this.log.info("command", { req: command.id, type: command.type, ...(command.type === "prompt" || command.type === "steer" ? { text: (command as { message?: unknown }).message } : {}) });

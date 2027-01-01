@@ -5,7 +5,7 @@ import type { ActionId } from "#client/input/actions.ts";
 import type { KeyRead } from "#client/input/keys.ts";
 import type { Capture, ModeInputs } from "#client/input/modes.ts";
 import type { Keymap } from "#client/input/policy.ts";
-import type { KeyModes } from "#client/terminal-keys.ts";
+import type { KeyModes } from "#terminal/keys.ts";
 
 export function listenKeys(_act: (action: ActionId) => void, _inputs: () => ModeInputs, _keymap: () => Keymap, _run: (command: string) => void): () => void {
   return () => undefined;
@@ -23,6 +23,6 @@ export function listenDialogKeys(_onKey: (key: { own: DialogKey } | { read: KeyR
 }
 
 /** Bridged components take keys on the web only (a phone types through their key strip). */
-export function listenComponentKeys(_send: (bytes: string) => void, _owner: Capture, _keymap: () => Keymap, _bracketed?: () => boolean, _modes?: () => KeyModes): () => void {
+export function listenComponentKeys(_send: (bytes: string) => void, _owner: Capture, _keymap: () => Keymap, _bracketed?: () => boolean, _modes?: () => KeyModes, _captured?: () => boolean): () => void {
   return () => undefined;
 }

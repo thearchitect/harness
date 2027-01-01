@@ -6,12 +6,13 @@
 import assert from "node:assert/strict";
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Clock } from "#protocol/clock.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { taskResult, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
 import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
+import type { TtyChange } from "#protocol/tty.ts";
 import type { Prepared } from "../tools/record.ts";
 import { prepareRun, RECENT_MS } from "../tools/run.ts";
 import { shellLaunch, type ShellLaunch } from "../tools/shell.ts";
@@ -19,6 +20,7 @@ import { Commands, type OpenLog } from "./command.ts";
 import type { Journal } from "./journal.ts";
 import { TaskBook } from "./tasks.ts";
 import { gone, until } from "#testkit/wait.ts";
+import { watched } from "#testkit/watchdog.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "commands-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -68,16 +70,18 @@ function setup(clock?: Clock, openLog?: OpenLog) {
   } as unknown as Journal;
   /** Resolves when the next event is told. */
   const nextTold = (): Promise<void> => new Promise((resolve) => listeners.push(resolve));
-  const commands = new Commands({ book, journal, ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
+  // the changes of tasks' terminals, as the windows that show them would get them
+  const ttyChanges: { taskId: string; change: TtyChange }[] = [];
+  const commands = new Commands({ book, journal, tellTty: (taskId, change) => ttyChanges.push({ taskId, change }), ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
   let n = 0;
   const runs = mkdtempSync(join(dir, "runs-"));
   const start = (
     command: string,
-    options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string; timeoutMs?: number; expectMs?: number; prepared?: Prepared; mask?: (text: string) => string } = {},
+    options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string; timeoutMs?: number; expectMs?: number; prepared?: Prepared; mask?: (text: string) => string; tty?: { cols: number; rows: number } } = {},
   ): CommandTask =>
     commands.start({
       command,
-      prepared: options.prepared ?? { command, plain: "a test's: as it is" },
+      output: options.tty !== undefined ? { kind: "tty", ...options.tty } : { kind: "lines", prepared: options.prepared ?? { command, plain: "a test's: as it is" } },
       cwd: dir,
       shell: options.shell ?? shellLaunch(dir, dir),
       resultMode: options.resultMode ?? "build",
@@ -109,7 +113,7 @@ function setup(clock?: Clock, openLog?: OpenLog) {
     }, `a line ${pattern.source} of ${id}`);
     return line ?? "";
   };
-  return { commands, book, published, told, nextTold, start, end, viewOf, lineOf, runs };
+  return { commands, book, published, told, nextTold, start, end, viewOf, lineOf, runs, ttyChanges };
 }
 
 describe("command tasks", () => {
@@ -411,5 +415,63 @@ describe("command tasks", () => {
     assert.equal(book.get("t4")?.state, "stopped");
     assert.equal(book.get("t4")?.stoppedBy, "session");
     assert.deepEqual(told.map(({ event, delivery }) => ({ task: event.task?.id, delivery })), [{ task: "t4", delivery: "told in plan" }]);
+  });
+
+  describe("a command in a terminal of its own", () => {
+    test("its end tells its screen, the rows numbered, the size and the exit; its records are written; its changes numbered in one stream", async () => {
+      const { start, end, ttyChanges } = setup();
+      const task = start("printf 'one\\r\\n\\033[31mtwo\\033[0m\\r\\n'; [ -t 0 ] && echo a-terminal", { tty: { cols: 30, rows: 6 } });
+      assert.deepEqual(task.facts.tty, { cols: 30, rows: 6, screen: join(dirname(task.facts.log), "screen.txt"), cast: join(dirname(task.facts.log), "screen.cast") });
+      const { task: ended, event } = await end(task.id);
+      assert.equal(ended.state, "done");
+      assert.equal(ended.facts.exitCode, 0);
+      assert.match(event.text, /^t1 .*: done \(exit 0\) · [\d.]+ s\nlog: .*combined\.log · screen: .*screen\.txt · cast: .*screen\.cast\n\nscreen: 30x6 · cursor 1,4 · exited 0\n\n1│one\n2│two\n3│a-terminal$/);
+      assert.match(readFileSync(ended.facts.log, "utf8"), /^\+[\d:.]+ \[tty\] started 30x6: printf[^\n]*\n\+[\d:.]+ \[tty\] exited 0\n$/);
+      assert.match(readFileSync(ended.facts.tty?.cast ?? "", "utf8"), /^\{"version":2,"width":30,"height":6,.*\n\[[\d.]+,"o","one/);
+      assert.match(readFileSync(ended.facts.tty?.screen ?? "", "utf8"), /· exited 0\n\n1│one\n2│two\n3│a-terminal\n/);
+      const seqs = ttyChanges.filter((told) => told.taskId === task.id).map((told) => told.change.seq);
+      assert.deepEqual(seqs, seqs.map((_, index) => index + 1), "numbered from 1, none left out");
+      assert.equal(ttyChanges.at(-1)?.change.kind, "exit");
+    });
+
+    test("input goes to its program as a terminal sends it; a watched row is an event once; a stop ends its group", async () => {
+      const { start, end, commands, told, nextTold } = setup();
+      const task = start("printf 'name? '; read name; echo \"hello $name\"; sleep 600", { tty: { cols: 40, rows: 5 }, watch: [/^hello /] });
+      const run = commands.tty(task.id);
+      assert.ok(run !== undefined);
+      await watched(run.until(/name\?/), "the program asks its question");
+      const rowTold = nextTold();
+      commands.send(task.id, "ada\r");
+      await watched(rowTold, "the watched row told");
+      assert.match(told.at(-1)?.event.text ?? "", /^t1 .* shows a watched row: 2│hello ada$/);
+      assert.match(commands.block(task.id), /^t1 .*: running · [\d.]+ s\nlog: .*\n\nscreen: 40x5 · cursor 1,3\n\n1│name\? ada\n2│hello ada\n3│\n4│\n5│$/);
+      commands.stop(task.id, "model");
+      const { task: ended, event } = await end(task.id);
+      assert.equal(ended.state, "stopped");
+      assert.match(event.text, /killed by SIGHUP|killed by SIGTERM|exited \d+/);
+      assert.equal(told.filter((one) => /watched row/.test(one.event.text)).length, 1, "once");
+    });
+
+    test("a resize reaches the program and its records; settled answers once it has drawn; an ended task's screen is its recording replayed", async () => {
+      const { start, end, commands } = setup();
+      const task = start("trap 'stty size' WINCH; stty size; while :; do sleep 0.05; done", { tty: { cols: 50, rows: 8 } });
+      const run = commands.tty(task.id);
+      assert.ok(run !== undefined);
+      await watched(run.until(/^8 50$/m), "the program tells its size");
+      run.resize(60, 10);
+      await watched(run.until(/^10 60$/m), "the program tells its new size");
+      await watched(run.settled(), "the program drew its answer");
+      assert.equal(run.screen.cols, 60);
+      commands.stop(task.id, "model");
+      const { task: ended } = await end(task.id);
+      assert.deepEqual([ended.facts.tty?.cols, ended.facts.tty?.rows], [60, 10]);
+      assert.match(readFileSync(ended.facts.log, "utf8"), /\[tty\] resized to 60x10\n/);
+      // a task of a former agent process: its screen replayed from its recording, its end with it
+      const fresh = setup();
+      fresh.commands.restore([{ task: ended }]);
+      const snapshot = await fresh.commands.ttySnapshot(ended.id);
+      assert.deepEqual([snapshot.cols, snapshot.rows, snapshot.exited], [60, 10, ended.facts.exitCode ?? -1]);
+      assert.match(snapshot.screen, /10 60/);
+    });
   });
 });

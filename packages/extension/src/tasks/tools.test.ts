@@ -6,7 +6,7 @@
 // operator's /task-list is a grey entry the model never reads.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -26,6 +26,7 @@ import { writeFileSync } from "node:fs";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { ManualClock } from "#protocol/clock.ts";
 import { Timers, type WaitingTimer } from "./timer.ts";
+import { watched } from "#testkit/watchdog.ts";
 
 /** The timers' wall clock in these tests: 2027-01-02T08:00 in this machine's time zone. */
 const NOW = new Date(2027, 0, 2, 8, 0).getTime();
@@ -106,7 +107,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
     await told;
     return started;
   };
-  return { sent, entries, commands, tools, ctx, call, nextSent, run, book, told };
+  return { sent, entries, commands, tools, ctx, call, nextSent, run, book, told, commandTasks };
 }
 
 test("a task's end is handled in the mode of the run that started it: idle, it starts a run of that mode", async () => {
@@ -514,5 +515,54 @@ test("the operator's /task-list records every task with its events as a grey ent
   assert.match(status?.text ?? "", /id: t1/);
   assert.match(status?.text ?? "", /events:/);
   assert.equal(sent.length, before, "nothing more to the model");
+});
+
+test("a task in a terminal: task_output waits for its screen and tells it numbered, with styles, an image and a snapshot; task_send types, presses keys, clicks as the program asked, resizes", async () => {
+  const { call, nextSent, commandTasks: commandsOf } = setup();
+  // a program that asks for the mouse (SGR) and echoes what it reads, raw, as hex
+  const program = "stty raw -echo; printf '\\033[?1000h\\033[?1006h\\033[1;32mready\\033[0m\\r\\n'; while :; do c=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' '); printf '%s ' \"$c\"; done";
+  await call("task_start", { command: { command: program, timeout_s: null, expect_s: null, tty: { cols: 80, rows: 6 } } });
+  // a failure leaves no program behind: the file's process ends with its tests
+  after(() => commandsOf.stop("t1", "model"));
+  const ready = await watched(call("task_output", { id: "t1", until: "ready", styles: true }), "the screen shows ready");
+  const text = ready.content[0]?.text ?? "";
+  assert.match(text, /^t1 .*: running · [\d.]+ s\nlog: .*combined\.log · screen: .*screen\.txt · cast: .*screen\.cast\n\nscreen: 80x6 · cursor 1,2\n\n1│ready\n/);
+  assert.match(text, /\nstyles:\n1│ 1-5 bold fg #0dbc79\n/);
+  assert.match(text, /\nuntil: the screen shows ready$/);
+
+  await call("task_send", { id: "t1", text: "a", keys: ["enter", "ctrl+c"], mouse: { action: "click", at: [3, 2] } });
+  const typed = await watched(call("task_output", { id: "t1", until: "3b 32 6d", image: true, snapshot: true }), "the screen shows the click's release");
+  // a, Enter, Ctrl+C, then the click's press and release in SGR: ESC [ < 0 ; 3 ; 2 M … m
+  assert.match(typed.content[0]?.text ?? "", /2│61 0d 03 1b 5b 3c 30 3b 33 3b 32 4d 1b 5b 3c 30 3b 33 3b 32 6d\n/);
+  const kept = typed.content[0]?.text ?? "";
+  const image = /\nimage: (\S+\.png)/.exec(kept)?.[1] ?? "";
+  const snapshot = /\nsnapshot: (\S+\.txt)/.exec(kept)?.[1] ?? "";
+  assert.equal(readFileSync(image).subarray(1, 4).toString(), "PNG");
+  assert.match(readFileSync(snapshot, "utf8"), /^screen: 80x6 .*\n\n1│ready\n2│61 0d 03/);
+
+  await call("task_send", { id: "t1", resize: { cols: 70, rows: 8 } });
+  const resized = await watched(call("task_output", { id: "t1", settled: true }), "the program drew its answer to the resize");
+  assert.match(resized.content[0]?.text ?? "", /\nscreen: 70x8 /);
+
+  await assert.rejects(call("task_send", { id: "t1", keys: ["hyper"] }), /no key is called "hyper"/);
+  await assert.rejects(call("task_send", { id: "t1", mouse: { action: "click", at: [90, 1] } }), /outside the screen \(70x8\)/);
+  const told = nextSent();
+  await call("task_stop", { id: "t1" });
+  await told;
+  const ended = await call("task_output", { id: "t1", styles: true });
+  assert.match(ended.content[0]?.text ?? "", /\nscreen: 70x8 · cursor \d+,\d+ · (killed by SIG\w+|exited \d+)\n\n1│ready\n/);
+});
+
+test("a command without a terminal: keys, mouse and resize refused, the screen's options refused; a task in a terminal whose program asked for no mouse refuses a click", async () => {
+  const { call } = setup();
+  await call("task_start", { command: { command: "read line", timeout_s: null, expect_s: null } });
+  await assert.rejects(call("task_send", { id: "t1", keys: ["enter"] }), /runs without a terminal: keys, mouse and resize are a terminal task's/);
+  await assert.rejects(call("task_output", { id: "t1", settled: true }), /runs without a terminal: styles, image, snapshot, until and settled/);
+  await call("task_start", { command: { command: "sleep 600", timeout_s: null, expect_s: null, tty: {} } });
+  await assert.rejects(call("task_send", { id: "t2", mouse: { action: "click", at: [1, 1] } }), /mouse: the program asked for no mouse reports: it reads keys only/);
+  const output = await call("task_output", { id: "t2" });
+  assert.match(output.content[0]?.text ?? "", /\nscreen: 120x40 /, "120×40 when absent");
+  await call("task_stop", { id: "t1" });
+  await call("task_stop", { id: "t2" });
 });
 

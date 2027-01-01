@@ -85,6 +85,7 @@ let
         ../packages/app
         ../packages/client/src
         ../packages/protocol/src
+        ../packages/terminal/src
         ../packages/testkit/src/fixtures
       ];
     };
@@ -105,8 +106,8 @@ let
       node node_modules/expo/bin/cli export --platform web --output-dir $out
       # the client's store runs in a Worker (src/sql-worker.ts) with sqlite-wasm's wasm beside it:
       # built by esbuild, not Metro (Metro makes a worker only of a literal URL of import.meta.url,
-      # and sqlite-wasm finds its wasm by import.meta.url); the app's tsconfig names #protocol and
-      # #client, the app's modules serve the shared packages' npm imports
+      # and sqlite-wasm finds its wasm by import.meta.url); the app's tsconfig names #protocol,
+      # #client and #terminal, the app's modules serve the shared packages' npm imports
       NODE_PATH=$PWD/node_modules ${lib.getExe esbuild} src/sql-worker.ts --bundle --format=esm --platform=browser \
         --target=es2022 --tsconfig=tsconfig.json --outfile=$out/sql-worker.js
       cp node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm $out/sqlite3.wasm

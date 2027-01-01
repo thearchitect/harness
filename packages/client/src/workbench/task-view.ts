@@ -38,10 +38,11 @@ export function timerClock(at: number, now: number): string {
   return moment.toDateString() === new Date(now).toDateString() ? time : `${two(moment.getDate())}.${two(moment.getMonth() + 1)} ${time}`;
 }
 
-export function taskHeading(task: CommandTask | TimerTask, now: number): TaskHeading {
+/** `takeKey`: the key that takes a task in a terminal over (terminal.toggle), named in its hint. */
+export function taskHeading(task: CommandTask | TimerTask, now: number, takeKey = "ctrl+/"): TaskHeading {
   switch (task.kind) {
     case "command":
-      return commandHeading(task, now);
+      return commandHeading(task, now, takeKey);
     case "timer":
       return timerHeading(task, now);
     default:
@@ -70,10 +71,11 @@ function timerHeading(task: TimerTask, now: number): TaskHeading {
   };
 }
 
-function commandHeading(task: CommandTask, now: number): TaskHeading {
+function commandHeading(task: CommandTask, now: number, takeKey: string): TaskHeading {
   const running = task.endedAt === undefined;
   const took = taskDuration((task.endedAt ?? now) - task.startedAt);
   const lines = `${task.facts.outputLines} ${task.facts.outputLines === 1 ? "line" : "lines"}`;
+  const tty = task.facts.tty;
   return {
     title: `${taskLabel(task)} · ${task.id}`,
     state: running ? `running ${took}` : `${taskResult(task)} after ${took}`,
@@ -88,10 +90,11 @@ function commandHeading(task: CommandTask, now: number): TaskHeading {
       { label: "Result", value: taskResult(task) },
       ...(task.facts.failedCommand !== undefined ? [{ label: "Failed", value: task.facts.failedCommand }] : []),
       { label: "Result in", value: task.resultMode.toUpperCase() },
-      { label: "Output", value: `${taskSize(task.facts.outputBytes)} · ${lines}` },
+      // a task in a terminal: its screen's size, the bytes its program wrote (no lines: it draws a screen)
+      ...(tty !== undefined ? [{ label: "Screen", value: `${tty.cols}×${tty.rows}` }, { label: "Output", value: taskSize(task.facts.outputBytes) }] : [{ label: "Output", value: `${taskSize(task.facts.outputBytes)} · ${lines}` }]),
       // a task's logs: their directory (stdout.log, stderr.log, combined.log); one of an earlier format kept one file
       task.facts.stdoutLog !== undefined ? { label: "Logs", value: task.facts.log.slice(0, task.facts.log.lastIndexOf("/") + 1), copy: true } : { label: "Log", value: task.facts.log, copy: true },
     ],
-    hint: "↑↓ pgup pgdn scroll · esc back",
+    hint: tty !== undefined ? `${takeKey} takes it over · ↑↓ scroll · esc back` : "↑↓ pgup pgdn scroll · esc back",
   };
 }

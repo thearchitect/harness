@@ -68,6 +68,13 @@ export type CommandFacts = {
   signal?: string;
   /** Its timeout, in seconds: stopped when it is over (a task with a result); none for a background process. */
   timeoutS?: number;
+  /**
+   * It runs in a terminal (extension/src/tasks/tty.ts): its screen's size now, the last screen as
+   * text (`screen.txt`) and the recording of everything its program wrote (`screen.cast`, asciicast
+   * v2). Its `log` holds the task's own lines (its start, sizes, exit); `outputBytes` counts what the
+   * program wrote, `outputLines` the log's lines.
+   */
+  tty?: { cols: number; rows: number; screen: string; cast: string };
 };
 
 export type SubagentFacts = {

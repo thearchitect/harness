@@ -258,6 +258,7 @@ tools:
       command.watch: "Regular expressions: a matching output line is an event, once each"
       command.timeout_s: "A number for a task with a result (a build, tests, a deploy, an install): it runs no longer than this, then it is stopped and its end comes as an event. null for a background process (a server, a watcher) that runs until it is stopped."
       command.expect_s: "How long its work should take, in seconds: past it, and each time the time doubles, an event says it runs longer than expected. null for a background process."
+      command.tty: "Run it in a terminal of its own (a TUI, a REPL, anything that draws a screen): its output is that screen — read with task_output, driven with task_send. `cols` and `rows`: its size, 120×40 when absent; task_send `resize` changes it"
       session.subagent: "true: a subagent, your task, its end an event; false: a session of the workspace, as if the operator had opened it: no task, no event. No default"
       session.name: "A subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; its next work under the same name continues its task and session. A session of the workspace: its name in the tabs"
       session.prompt: "The whole task: the session sees nothing of this conversation"
@@ -286,6 +287,9 @@ tools:
     snippet: Write to a running task or to another session
     parameters:
       id: "A task of yours (t3), or a session of this hub: its id, or its first 8 characters or more"
+      keys: "A terminal task's: keys pressed in order, by harness's names (`enter`, `esc`, `tab`, `up`, `pgdn`, `f5`, `ctrl+c`, `alt+x`, `shift+tab`, a character)"
+      mouse: "A terminal task's: one action of the pointer at a cell `[col, row]`, from 1 as task_output numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `mods` shift, alt, ctrl. Only when the program asked for the mouse"
+      resize: "A terminal task's new size `{ cols, rows }`: the program is told, as by a terminal's window resized"
     output:
       delivered: "steer: into its run going on; start: it started a run"
   task_stop:
@@ -301,6 +305,11 @@ tools:
       id: "A command task: yours (t3), your subagent's (t3/t1), or any session's (<session>/t1)"
       offset: "A byte offset: the `next` of the previous read continues"
       grep: "A regular expression: only the lines that match"
+      styles: "A terminal task's: each row also as spans of its colours and attributes"
+      image: "A terminal task's: the screen drawn into a PNG file, its path in the answer (read it with read)"
+      snapshot: "A terminal task's: the screen as text (with styles when asked) written to a file, its path in the answer"
+      until: "A terminal task's: a regular expression — the answer comes when the screen shows a match, or when the program exits"
+      settled: "A terminal task's: the answer comes when the program has drawn its answer to your last input (nothing written for {{SETTLED_MS}} ms)"
   event_list:
     description: "The session's journal in order: tasks' events and extensions', a row each (its id, time, source and task). `since`: from an event on (its id, e12, or an ISO time); `source`: task or an extension's name; `task`: a task's id. event_get shows one whole."
     snippet: List the session's journal of events
@@ -501,7 +510,7 @@ schemas:
     result: "The state in words: done (exit 0), failed (exit 1), stopped by you, …"
     started: ISO 8601
     seconds: How long it runs or ran
-    facts: "command: command (when it is longer than the title), cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?; subagent: session, model?, mode, costUsd, files, report? (its last answer), expectS, timeoutS?"
+    facts: "command: command (when it is longer than the title), cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?, tty (cols, rows, screen, cast); subagent: session, model?, mode, costUsd, files, report? (its last answer), expectS, timeoutS?"
   event:
     "": An event of the session's journal
     id: e1, e2, …

@@ -1,5 +1,6 @@
-// Metro for every target: the app's own sources, plus the isomorphic `protocol` and `client`
-// packages of the repository, imported as the rest of harness does (`#protocol/…`, `#client/…`).
+// Metro for every target: the app's own sources, plus the isomorphic `protocol`, `client` and
+// `terminal` packages of the repository, imported as the rest of harness does (`#protocol/…`,
+// `#client/…`, `#terminal/…`: the terminal core's screen and keys; its pty is Node's, never imported here).
 
 const path = require("node:path");
 const { getDefaultConfig } = require("expo/metro-config");
@@ -8,6 +9,7 @@ const root = path.resolve(__dirname, "../..");
 const shared = {
   "#protocol/": path.join(root, "packages/protocol/src/"),
   "#client/": path.join(root, "packages/client/src/"),
+  "#terminal/": path.join(root, "packages/terminal/src/"),
   // the gallery route draws the shared fixtures
   "#testkit/fixtures/": path.join(root, "packages/testkit/src/fixtures/"),
 };

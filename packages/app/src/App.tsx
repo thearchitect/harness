@@ -599,7 +599,8 @@ function WorkbenchApp() {
         input: screenRef.current?.input ?? "editor",
         panel: screenRef.current?.zones.overlays.includes("panel") === true,
         naming: screenRef.current?.naming !== undefined,
-        terminal: screenRef.current?.terminal?.program.kind === "shell",
+        // the session's terminal shown, or a task's taken over: every key is its program's but its exit
+        terminal: screenRef.current?.terminal?.program.kind === "shell" || connected?.workbench.taskCaptured === true,
         prompt: screenRef.current?.terminal?.program.kind === "prompt",
         completing: completing.current,
       }), () => keymapOf(connected?.client.ui.values ?? {}), (command) => void connected?.workbench.runCommand(command, () => undefined)),

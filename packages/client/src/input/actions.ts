@@ -8,6 +8,8 @@
 // as Ctrl. The chat's own actions belong to the chat mode alone. Key names follow pi-tui (`ctrl+n`,
 // `alt+pageDown`, `shift+tab`).
 
+import { KEY_LABELS } from "#terminal/keys.ts";
+
 export type GlobalSpec = { key: string; description: string };
 
 export const GLOBAL_ACTIONS = {
@@ -82,21 +84,11 @@ export function globalKeys(key: string): [string, string] {
   return [`ctrl+${key}`, `alt+${key}`];
 }
 
-const KEY_NAMES: Record<string, string> = {
-  pageDown: "pgdn",
-  pageUp: "pgup",
-  down: "↓",
-  up: "↑",
-  left: "←",
-  right: "→",
-  escape: "esc",
-};
-
 /** How a key reads, in lowercase everywhere: `ctrl+n`, `shift+tab`, `pgup`, `ctrl+shift+↓`. */
 export function keyLabel(key: string): string {
   return key
     .split("+")
-    .map((part) => KEY_NAMES[part] ?? part.toLowerCase())
+    .map((part) => KEY_LABELS[part] ?? part.toLowerCase())
     .join("+");
 }
 

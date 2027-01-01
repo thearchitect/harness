@@ -1,10 +1,9 @@
-// Keys as a terminal sends them to the program inside it, for both clients: the TUI's keys (any form
-// its own terminal reports — legacy bytes, the kitty protocol, with repeats) and the browser's
-// become one key, and the key becomes the bytes the program asked for: arrows and Home/End in the
-// application cursor mode (DECCKM) or not, the kitty protocol where the program pushed it, standard
-// modifiers otherwise (`ESC [1;5A`). Pasted text is wrapped as bracketed paste.
-
-import type { Keymap } from "./input/policy.ts";
+// Keys as a terminal sends them to the program inside it, for the clients and the model alike: the
+// TUI's keys (any form its own terminal reports — legacy bytes, the kitty protocol, with repeats),
+// the browser's and a task's keys named by the model (`keyFromName`: harness's names) become one
+// key, and the key becomes the bytes the program asked for: arrows and Home/End in the application
+// cursor mode (DECCKM) or not, the kitty protocol where the program pushed it, standard modifiers
+// otherwise (`ESC [1;5A`). Pasted text is wrapped as bracketed paste.
 
 /** A key: pi-tui's name of it (`up`, `pageDown`, `f5`, `enter`, a character) and its modifiers. */
 export type Key = { name: string; ctrl: boolean; alt: boolean; shift: boolean };
@@ -30,6 +29,48 @@ const KITTY_CODE: Record<string, number> = { escape: 27, enter: 13, tab: 9, back
 /** The modifier parameter: 1 + Shift 1, Alt 2, Ctrl 4. */
 function modifier(key: Key): number {
   return 1 + (key.shift ? 1 : 0) + (key.alt ? 2 : 0) + (key.ctrl ? 4 : 0);
+}
+
+/** How harness names the keys whose pi-tui name it does not show (hints, the help, a task's keys): lowercase everywhere. */
+export const KEY_LABELS: Record<string, string> = {
+  pageDown: "pgdn",
+  pageUp: "pgup",
+  down: "↓",
+  up: "↑",
+  left: "←",
+  right: "→",
+  escape: "esc",
+};
+
+/** The names a key is also called by, as pi-tui names it. */
+const ALIASES: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(KEY_LABELS).map(([name, label]) => [label, name])),
+  pgup: "pageUp",
+  pgdn: "pageDown",
+  pageup: "pageUp",
+  pagedown: "pageDown",
+  esc: "escape",
+  del: "delete",
+  ins: "insert",
+  return: "enter",
+};
+
+/** The keys a terminal sends that are no character. */
+const NAMED = new Set(["tab", "enter", "escape", "backspace", "space"]);
+
+/**
+ * A key by harness's name or pi-tui's (`ctrl+c`, `esc`, `pgdn`, `↑`, `shift+tab`, `f5`, a character);
+ * a name no key has is refused, naming it.
+ */
+export function keyFromName(name: string): Key {
+  const key = keyFromId(name);
+  const named = ALIASES[key.name] ?? ALIASES[key.name.toLowerCase()] ?? ([...key.name].length === 1 ? key.name : key.name.toLowerCase());
+  const known = [...named].length === 1 || NAMED.has(named) || CURSOR[named] !== undefined || TILDE[named] !== undefined || PF[named] !== undefined;
+  if (!known) {
+    throw new Error(`no key is called ${JSON.stringify(name)}: keys are enter, esc, tab, backspace, space, up, down, left, right, home, end, pgup, pgdn, insert, delete, f1…f12 or a character, with ctrl+, alt+, shift+`);
+  } else {
+    return { ...key, name: named };
+  }
 }
 
 /** A key from pi-tui's name (`ctrl+shift+up`, `alt+x`, `f5`). */
@@ -116,25 +157,6 @@ export function terminalKey(press: KeyPress, modes: KeyModes = LEGACY): string |
     // a character's Shift is in the character itself (A, !): only named keys carry it
     const shift = press.shift === true && [...name].length > 1;
     return encodeKey({ name, ctrl: press.ctrl === true, alt: press.alt === true, shift }, modes);
-  }
-}
-
-/**
- * A key for an extension's component (`name`: the window's name of it, `bytes`: as it came): a key
- * the operator added to an action, as the bytes of that action's default (Keymap.componentKey);
- * any other input as it came.
- */
-export function componentBytes(keymap: Keymap, name: string | undefined, bytes: string): string {
-  const meant = name !== undefined ? keymap.componentKey(name) : undefined;
-  if (name === undefined || meant === undefined || meant === name) {
-    return bytes;
-  } else {
-    const encoded = encodeKey(keyFromId(meant), LEGACY);
-    if (encoded === undefined) {
-      throw new Error(`a default key a terminal sends nothing for: ${meant}`);
-    } else {
-      return encoded;
-    }
   }
 }
 

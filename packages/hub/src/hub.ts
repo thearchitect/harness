@@ -48,6 +48,7 @@ import { themeColors } from "./themes.ts";
 import { ClientStates, LOCAL_CLIENT } from "./client-states.ts";
 import { transcribe } from "./transcribe.ts";
 import type { SubagentLaunch } from "#protocol/state.ts";
+import type { TtyChange } from "#protocol/tty.ts";
 import { compatibleProtocol, PROTOCOL_VERSION } from "#protocol/version.ts";
 import { AgentLink, type AgentRecord } from "./agent-link.ts";
 import { forkSession, isDirectory, listSessions, readJournal, SessionLocks, sessionsDir } from "./sessions.ts";
@@ -157,12 +158,14 @@ type AgentEntry = {
   link: AgentLink;
   summary: SummaryTracker;
   attachments: Map<Connection, Attachment>;
-  /** Rewritten request id -> the connection and its own id. */
-  requests: Map<string, { connection: Connection; id: unknown }>;
+  /** Rewritten request id -> the connection and its own id (a task's screen it opens: that task). */
+  requests: Map<string, { connection: Connection; id: unknown; task?: string }>;
   /** The number of the last record of its stream the hub read (0 before any). */
   lastSeq: number;
   /** Clients following in full that draw bridged components, as last told to the agent. */
   componentClients: string[];
+  /** The clients that show a task of it in a terminal (tty_open), by task: they get its harness_tty. */
+  ttyViewers: Map<string, Set<Connection>>;
   /** When the agent became idle (checked at `now`). */
   idleSince(now: number): number;
 };
@@ -1060,6 +1063,9 @@ export class Hub {
     this.telemetry.log({ event: "disconnect", connection: connection.id });
     for (const entry of this.agents.values()) {
       entry.attachments.delete(connection);
+      for (const viewers of entry.ttyViewers.values()) {
+        viewers.delete(connection);
+      }
       this.reportClients(entry);
       for (const [key, request] of entry.requests) {
         if (request.connection === connection) {
@@ -1474,6 +1480,15 @@ export class Hub {
         this.terminals.detach(connection, session);
         return {} as HubOps[K]["result"];
       }
+      case "tty_open": {
+        const { agent, task } = args as HubOps["tty_open"]["args"];
+        return this.ttyOpen(connection, id, agent, task) as HubOps[K]["result"] | undefined;
+      }
+      case "tty_detach": {
+        const { agent, task } = args as HubOps["tty_detach"]["args"];
+        this.agents.get(agent)?.ttyViewers.get(task)?.delete(connection);
+        return {} as HubOps[K]["result"];
+      }
       case "hub_status":
         return this.status() as HubOps[K]["result"];
       case "hub_network_set": {
@@ -1866,6 +1881,7 @@ export class Hub {
         summary,
         attachments: new Map(),
         componentClients: [],
+        ttyViewers: new Map(),
         idleSince: (() => {
           // when the agent last became idle (by the clock): busy agents are "idle since now"
           let since = this.clock.now();
@@ -1938,6 +1954,8 @@ export class Hub {
       const original = String(routed.id);
       if (original.startsWith("attach:")) {
         routed.connection.send({ k: "res", id: original.slice("attach:".length), ok: false, error });
+      } else if (original.startsWith("tty:")) {
+        routed.connection.send({ k: "res", id: original.slice("tty:".length), ok: false, error });
       } else {
         routed.connection.send({ k: "hap", agent: entry.info.id, rec: { type: "harness_response", id: routed.id, ok: false, error } as never });
       }
@@ -2081,6 +2099,26 @@ export class Hub {
         this.telemetry.log({ event: "limits_told_invalid", agent: entry.info.id });
       }
       return;
+    } else if (record.type === "harness_tty") {
+      // a change of a task's terminal: to the clients that show it (never the agent's stream)
+      for (const connection of entry.ttyViewers.get(String(record.taskId)) ?? []) {
+        connection.send({ k: "evt", event: { ev: "tty", agent: entry.info.id, task: String(record.taskId), change: record.change as TtyChange } });
+      }
+      return;
+    } else if (record.type === "harness_hub_answer" && entry.requests.get(String(record.id))?.task !== undefined) {
+      // a task's screen a client opened (ttyOpen, the one request that names a task): to it; refused, it shows the task no longer
+      const key = String(record.id);
+      const routed = entry.requests.get(key);
+      entry.requests.delete(key);
+      if (routed === undefined || routed.task === undefined) {
+        // the condition read it
+      } else if (record.ok === true) {
+        routed.connection.send({ k: "res", id: String(routed.id).slice("tty:".length), ok: true, data: record.data as never });
+      } else {
+        entry.ttyViewers.get(routed.task)?.delete(routed.connection);
+        routed.connection.send({ k: "res", id: String(routed.id).slice("tty:".length), ok: false, error: { code: "agent_failed", message: String(record.error) } });
+      }
+      return;
     } else if (record.type === "harness_hub_answer") {
       // the answer to the hub's own question (askAgent): never sent on
       const asked = this.agentAsks.get(String(record.id));
@@ -2178,6 +2216,23 @@ export class Hub {
   }
 
   /** Asks an agent of this hub a question of the hub's own (its secrets, for a browser's script); its exit ends the wait. */
+  /**
+   * A client shows a task in a terminal of an agent: it gets the task's changes from now on (added
+   * before the question, so none that comes meanwhile is lost: its copy keeps them by number), and
+   * the screen its agent answers with (harness_hub_answer). Held as an attach is: the agent's exit
+   * answers it agent_gone before the exit is told (answerGone); a failure leaves it out again.
+   */
+  private ttyOpen(connection: Connection, id: string, agentId: string, taskId: string): undefined {
+    const entry = this.requireAgent(agentId);
+    const viewers = entry.ttyViewers.get(taskId) ?? new Set<Connection>();
+    entry.ttyViewers.set(taskId, viewers);
+    viewers.add(connection);
+    const key = `tty.${connection.id}.${id}`;
+    entry.requests.set(key, { connection, id: `tty:${id}`, task: taskId });
+    entry.link.send({ type: "harness_tty_open", id: key, taskId });
+    return undefined;
+  }
+
   private askAgent(agentId: string, question: { type: "harness_secrets_get"; names: string[] } | { type: "harness_secret_take"; name: string; value: string }): Promise<unknown> {
     const entry = this.agents.get(agentId);
     if (entry === undefined) {

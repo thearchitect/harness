@@ -10,7 +10,7 @@ import { setKittyProtocolActive } from "@earendil-works/pi-tui";
 import { GLOBAL_ACTIONS, globalKeys } from "#client/input/actions.ts";
 import type { Mode } from "#client/input/modes.ts";
 import { DEFAULT_KEYMAP, Keymap } from "#client/input/policy.ts";
-import { encodeKey, keyFromId, LEGACY } from "#client/terminal-keys.ts";
+import { encodeKey, keyFromId, LEGACY } from "#terminal/keys.ts";
 import { componentBytesOf, keyNameOf } from "./app.ts";
 
 after(() => setKittyProtocolActive(false));

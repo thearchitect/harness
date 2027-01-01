@@ -17,9 +17,9 @@ import type { PermissionState } from "#protocol/hub.ts";
 import { join } from "node:path";
 import { GLOBAL_ACTIONS, type GlobalActionId } from "#client/input/actions.ts";
 import { ScreenBook } from "#testkit/capture/screens.ts";
-import { DARK_TERMINAL, LIGHT_TERMINAL } from "#testkit/capture/rasterize.ts";
+import { DARK_TERMINAL, LIGHT_TERMINAL } from "#terminal/svg.ts";
 import { pairedMachine, ProductTui, sshMachine } from "#testkit/drivers/product.ts";
-import type { Cell } from "#testkit/drivers/terminal.ts";
+import type { Cell } from "#terminal/screen.ts";
 import type { Page } from "playwright-core";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { reportsRoot } from "#testkit/report/report.ts";
@@ -78,7 +78,8 @@ type State = {
   then?: { type: string; shows: string; web: string | undefined };
   /** What the web does first, before it reaches the state (the page opened again: its client's settings read anew). */
   web?: (web: WebDriver) => Promise<void>;
-  leave: "escape" | GlobalActionId | undefined;
+  /** Several actions: in their order (a task taken over is given back, then the session shown). */
+  leave: "escape" | GlobalActionId | readonly GlobalActionId[] | undefined;
   /** What undoes the state for the states after it, once both clients' screens are taken (typed in the TUI). */
   after?: (tui: ProductTui, home: StandHome) => Promise<void>;
   /** A run goes on while it is shown (its spinner, `●` on its hub's row): its screens are not waited to be settled. */
@@ -228,6 +229,37 @@ const STATES: State[] = [
     shows: "Result in",
     ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("a second line of the command")), web: (page) => page.getByText("a second line of the command").first().waitFor() },
     leave: "items.prev",
+  },
+  // a task in a terminal: its live screen in the task's view, at its own size (72×10), in the frame
+  // of the session's terminal in the border's colour; it stays shown for the state after it
+  {
+    name: "tty-task",
+    async setup(tui, home) {
+      home.script([
+        { toolCalls: [{ name: "task_start", args: { command: { name: "echo", command: "printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\"", timeout_s: null, expect_s: null, tty: { cols: 72, rows: 10 } } } }], on: "operator" },
+        { text: "started the echo", on: "operator" },
+        // its end, once the operator typed into it (the state after this one)
+        { text: "the echo ended", on: "event" },
+      ]);
+      await tui.type("start the echo");
+      await tui.submit();
+      await tui.waitForText((text) => text.includes("started the echo"));
+    },
+    action: "items.next",
+    shows: "takes it over",
+    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("ready to type")), web: (page) => page.getByText("ready").first().waitFor() },
+    leave: undefined,
+    running: true,
+  },
+  // the same task taken over: the frame in the accent colour, the keys the program's but the way out
+  // (typed once there: its answer, then its end)
+  {
+    name: "tty-task-captured",
+    action: "terminal.toggle",
+    shows: "gives it back",
+    then: { type: "screens\r", shows: "got screens", web: undefined },
+    leave: ["terminal.toggle", "items.prev"],
+    running: true,
   },
   // an answer's Markdown: a heading, a nested list with a task box, struck text, a table aligned by its columns
   {
@@ -631,8 +663,12 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         await tui.resize(120, 40);
         if (state.leave === "escape") {
           await tui.key("escape");
+        } else if (Array.isArray(state.leave)) {
+          for (const action of state.leave as readonly GlobalActionId[]) {
+            await tui.act(action);
+          }
         } else if (state.leave !== undefined) {
-          await tui.act(state.leave);
+          await tui.act(state.leave as GlobalActionId);
         } else {
           // nothing to leave
         }
@@ -676,8 +712,12 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         await web.page.setViewportSize({ width: 1280, height: 800 });
         if (state.leave === "escape") {
           await web.key("escape");
+        } else if (Array.isArray(state.leave)) {
+          for (const action of state.leave as readonly GlobalActionId[]) {
+            await web.key(`alt+${GLOBAL_ACTIONS[action].key}`);
+          }
         } else if (state.leave !== undefined) {
-          await web.key(`alt+${GLOBAL_ACTIONS[state.leave].key}`);
+          await web.key(`alt+${GLOBAL_ACTIONS[state.leave as GlobalActionId].key}`);
         } else {
           // nothing to leave
         }

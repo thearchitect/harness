@@ -1,10 +1,11 @@
 // The rasterizer's contract (gate G7): what pi-tui writes becomes the right cell grid — colors,
-// box drawing and braille one cell wide, wide glyphs two — and, with the bundle's browser, a PNG.
+// box drawing and braille one cell wide, wide glyphs two — and, with the bundle's manifest, a PNG.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { VirtualTerminal } from "../drivers/terminal.ts";
-import { bundledBrowser, gridHtml, screenshot } from "./rasterize.ts";
+import { PNG } from "pngjs";
+import { screenPng } from "./rasterize.ts";
 
 test("ANSI becomes cells: colors, widths of box drawing, braille and wide glyphs", async () => {
   const terminal = new VirtualTerminal(20, 3);
@@ -34,12 +35,13 @@ test("ANSI becomes cells: colors, widths of box drawing, braille and wide glyphs
   assert.equal(terminal.text()[0], "RBb─│┌⠿✓◆漢x");
 });
 
-test("the HTML keeps one row per screen row; the bundle's browser draws it", { skip: bundledBrowser() === undefined ? "no bundle browser (HARNESS_MANIFEST)" : false }, async () => {
-  const terminal = new VirtualTerminal(10, 2);
-  terminal.write("ab\r\ncd");
-  await terminal.flushed();
-  const html = gridHtml(terminal.cells());
-  assert.equal(html.match(/class="r"/g)?.length, 2);
-  const png = await screenshot(html);
-  assert.equal(png.subarray(1, 4).toString(), "PNG");
+test("the cells drawn into a PNG: a row of cells per screen row", { skip: process.env.HARNESS_MANIFEST === undefined || process.env.HARNESS_MANIFEST === "" ? "no bundle manifest (HARNESS_MANIFEST)" : false }, async () => {
+  const one = new VirtualTerminal(10, 2);
+  const two = new VirtualTerminal(10, 4);
+  one.write("ab\r\ncd");
+  two.write("ab\r\ncd");
+  await Promise.all([one.flushed(), two.flushed()]);
+  const [short, tall] = [PNG.sync.read(await screenPng(one.cells())), PNG.sync.read(await screenPng(two.cells()))];
+  assert.equal(short.width, tall.width, "as wide as its columns");
+  assert.equal(tall.height - short.height, (short.height - 8), "two rows more: twice the height of two");
 });

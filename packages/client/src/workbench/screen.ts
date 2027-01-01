@@ -118,6 +118,8 @@ export type WindowData = {
   readonly link: Screen["openUrl"];
   readonly relays: readonly CallbackRelay[];
   readonly terminal: TerminalModel | undefined;
+  /** The terminal of the task in a terminal shown (its taskKey), and whether the operator took it over. */
+  readonly tty: { readonly key: string; readonly terminal: TerminalModel; readonly captured: boolean } | undefined;
   readonly reveal: Screen["reveal"];
   readonly restored: number;
 };
@@ -501,7 +503,17 @@ function mainZoneOf(w: WindowData, session: ShownSession | undefined): MainZone 
     const task = taskOf(selected, tasks);
     // a subagent's is its session (above); a task gone keeps its view, without its heading
     const command = task?.kind === "subagent" ? undefined : task;
-    return { kind: "task", taskId: selected, task: command, heading: command !== undefined ? taskHeading(command, w.now) : undefined, output: w.taskOutputs.get(taskKey(tab, selected))?.shown ?? "" };
+    // a task in a terminal: its terminal, once the window follows it
+    const tty = w.tty !== undefined && w.tty.key === taskKey(tab, selected) ? w.tty : undefined;
+    return {
+      kind: "task",
+      taskId: selected,
+      task: command,
+      heading: command !== undefined ? taskHeading(command, w.now, w.keymap.hint("terminal.toggle")) : undefined,
+      output: w.taskOutputs.get(taskKey(tab, selected))?.shown ?? "",
+      terminal: tty?.terminal,
+      captured: tty?.captured === true,
+    };
   }
 }
 
@@ -689,8 +701,8 @@ export function wantedAgents(w: WindowData): WantedAgent[] {
   }
 }
 
-/** The task whose output the main area shows: where it is kept and the agent it is read from. */
-export type TaskTarget = { key: string; hub: string; agentId: string; taskId: string };
+/** The task whose output the main area shows: where it is kept, the agent it is read from, whether it runs in a terminal (its directory). */
+export type TaskTarget = { key: string; hub: string; agentId: string; taskId: string; tty: { cwd: string } | undefined };
 
 export function shownTask(w: WindowData): TaskTarget | undefined {
   const session = shownSessionOf(w, tabsOf(w.client, w.own));
@@ -699,7 +711,8 @@ export function shownTask(w: WindowData): TaskTarget | undefined {
   const main = mainZoneOf(w, session);
   // a timer has no output to read
   const owner = main.kind === "task" && main.task?.kind !== "timer" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
-  return main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId } : undefined;
+  const tty = main.kind === "task" && main.task?.kind === "command" && main.task.facts.tty !== undefined ? { cwd: main.task.facts.cwd } : undefined;
+  return main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId, tty } : undefined;
 }
 
 /** Whether something of the session shown goes by time (a run, a tool, a task): its screen moves on by itself. */

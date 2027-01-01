@@ -1,7 +1,7 @@
 {
  "aria": [
   "- button \"Sessions\"",
-  "- text: building finished scenario/scripted • off / 0.0s / $0.000 show the results Results - unit tests - 212 passed - one flaky fixed - [x] lint",
+  "- text: planning finished scenario/scripted • off / 0.0s / $0.000 show the results Results - unit tests - 212 passed - one flaky fixed - [x] lint",
   "- table \"table\":",
   "  - row \"check files result\"",
   "  - row \"unit 212 ok\"",
@@ -22,7 +22,7 @@
  ],
  "styles": [
   "Sessions │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "building finished scenario/scripted • off / 0.0s / $0.000 │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "planning finished scenario/scripted • off / 0.0s / $0.000 │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "show the results │ rgb(222, 224, 225) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
   "Results │ rgb(205, 154, 34) │ rgb(33, 37, 44) │ 700 │ normal │ none │ 1",
   "- │ rgb(167, 152, 215) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
