@@ -38,8 +38,8 @@ export class Relay {
   private readonly wss: WebSocketServer;
   private client: WebSocket | undefined;
   private link: { write: (message: string) => void; end: () => void } | undefined;
-  /** Patchright's commands not answered yet (its ids). */
-  private readonly pending = new Set<number>();
+  /** Patchright's commands not answered yet, by its ids: what each asked, and on which session. */
+  private readonly pending = new Map<number, { method: string; sessionId?: string }>();
   /** Patchright's sessions, by the target each is of (a frame's session: its own target). */
   private readonly sessions = new Map<string, string>();
   /** Targets whose next attachment is Patchright's (shown by the host, or asked by Patchright itself). */
@@ -88,6 +88,16 @@ export class Relay {
     const sessions = [...this.sessions].filter(([, target]) => target === targetId).map(([sessionId]) => sessionId);
     // a tab closed meanwhile has no session to detach: its refusal says nothing
     await Promise.all(sessions.map((sessionId) => this.chrome.send("Target.detachFromTarget", { sessionId }).catch(() => undefined)));
+  }
+
+  /**
+   * What Patchright still waits for on a tab shown to it: its sessions of the tab, whether the tab's
+   * attachment is still to come, and its commands on those sessions not answered yet (their methods).
+   */
+  waiting(targetId: string): { sessions: number; expected: boolean; unanswered: string[] } {
+    const sessions = new Set([...this.sessions].filter(([, target]) => target === targetId).map(([sessionId]) => sessionId));
+    const unanswered = [...this.pending.values()].filter((command) => command.sessionId !== undefined && sessions.has(command.sessionId)).map((command) => command.method);
+    return { sessions: sessions.size, expected: this.expected.has(targetId), unanswered };
   }
 
   /** Stops listening; what Patchright attached is detached. The number of sessions detached. */
@@ -161,7 +171,7 @@ export class Relay {
         // another command
       }
       if (message.id !== undefined) {
-        this.pending.add(message.id);
+        this.pending.set(message.id, { method: message.method ?? "", ...(message.sessionId !== undefined ? { sessionId: message.sessionId } : {}) });
       } else {
         // no answer expected
       }

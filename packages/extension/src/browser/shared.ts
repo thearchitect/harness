@@ -360,7 +360,7 @@ export class SharedBrowser {
       return page;
     } catch (error) {
       if (error instanceof UnresponsiveTab) {
-        this.runtime.log("warn", "tab_unresponsive", { browser: this.dir, tab: this.idOf(targetId) });
+        this.runtime.log("warn", "tab_unresponsive", { browser: this.dir, tab: this.idOf(targetId), ...error.detail });
         throw new Error(`tab ${this.idOf(targetId)} does not answer: a dialog is open in it (the operator's to answer), or its page is busy. show({ tab: "${this.idOf(targetId)}" }) brings it to the operator's front.`);
       } else {
         throw error;
@@ -491,6 +491,9 @@ export class SharedBrowser {
   private tabsTold(active: string | undefined, discarded: readonly string[]): void {
     this.inFront = active;
     this.frontTold.resolve();
+    // ids alone (the operator's browsing stays out of the log), never one made for it: a tab not found yet is `?`
+    const idNow = (targetId: string): string => this.ids.get(targetId) ?? "?";
+    this.runtime.log("info", "tab_in_front", { browser: this.dir, ...(active !== undefined ? { tab: idNow(active) } : {}), discarded: discarded.map(idNow) });
     for (const targetId of discarded) {
       if (this.tabsFound.has(targetId)) {
         this.discarded.add(targetId);

@@ -99,3 +99,45 @@ test("the relay (chosen): the user's socket alone; Patchright sees the tabs show
   assert.ok(sent.some((message) => message.method === "Target.setAutoAttach" && (message.params as { autoAttach: boolean }).autoAttach === false));
   assert.ok(sent.some((message) => message.method === "Target.detachFromTarget" && (message.params as { sessionId: string }).sessionId === "S-own"));
 });
+
+test("the relay tells what Patchright still waits for on a tab shown to it: its attachment, its commands on it not answered", async () => {
+  const { chrome, say } = fakeChrome();
+  const relay = await Relay.open(chrome, join(root, "waiting.sock"), "chosen", async () => "T-made");
+  const client = new WebSocket(relay.endpoint);
+  await new Promise((resolve) => client.once("open", resolve));
+  /** The answer of Patchright's command `id` (the events passed to it meanwhile aside). */
+  const answerOf = (id: number): Promise<Message> =>
+    new Promise((resolve) => {
+      const read = (data: Buffer): void => {
+        const message = JSON.parse(data.toString()) as Message;
+        if (message.id === id) {
+          client.off("message", read);
+          resolve(message);
+        } else {
+          // an event, or another answer
+        }
+      };
+      client.on("message", read);
+    });
+
+  // shown, its attachment not come yet
+  await relay.show("T-own");
+  assert.deepEqual(relay.waiting("T-own"), { sessions: 0, expected: true, unanswered: [] });
+
+  // attached: Patchright's commands on it, one answered
+  say({ method: "Target.attachedToTarget", params: { sessionId: "S-own", targetInfo: { targetId: "T-own" } } });
+  client.send(JSON.stringify({ id: 1, method: "Page.enable", sessionId: "S-own" }));
+  client.send(JSON.stringify({ id: 2, method: "Page.getFrameTree", sessionId: "S-own" }));
+  // answered here, after the two taken in: they are pending by then
+  const made = answerOf(3);
+  client.send(JSON.stringify({ id: 3, method: "Target.createTarget", params: { url: "about:blank" } }));
+  await made;
+  const enabled = answerOf(1);
+  say({ id: 1, sessionId: "S-own", result: {} });
+  await enabled;
+  assert.deepEqual(relay.waiting("T-own"), { sessions: 1, expected: false, unanswered: ["Page.getFrameTree"] });
+  assert.deepEqual(relay.waiting("T-other"), { sessions: 0, expected: false, unanswered: [] });
+
+  client.close();
+  await relay.close();
+});

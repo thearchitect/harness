@@ -16,8 +16,27 @@ import { Relay, type AttachmentMode, type CreateTarget } from "./relay.ts";
 
 let counter = 0;
 
+/** What Patchright still waited for on a tab when it was taken back: its log's detail. */
+export type UnresponsiveDetail = {
+  /** Patchright's sessions of the tab. */
+  sessions: number;
+  /** The tab's attachment had not come yet. */
+  expected: boolean;
+  /** Patchright's commands on its sessions without an answer (their methods). */
+  unanswered: string[];
+  /** Patchright's pages whose target is not learned (yet). */
+  learning: number;
+};
+
 /** A tab that did not become a page in time: discarded, or a dialog open in it. */
-export class UnresponsiveTab extends Error {}
+export class UnresponsiveTab extends Error {
+  readonly detail: UnresponsiveDetail;
+
+  constructor(targetId: string, detail: UnresponsiveDetail) {
+    super(targetId);
+    this.detail = detail;
+  }
+}
 
 export type LinkHooks = {
   /** A tab Patchright makes (`chosen`): the host makes it and shows it. */
@@ -134,8 +153,11 @@ export class PatchrightLink {
       if (page !== undefined) {
         return page;
       } else {
+        // what Patchright waited for, before the tab is taken back
+        const learning = [...this.targets.keys()].filter((shown) => !this.known.has(shown)).length;
+        const detail = { ...this.relay.waiting(targetId), learning };
         await this.relay.hide(targetId);
-        throw new UnresponsiveTab(targetId);
+        throw new UnresponsiveTab(targetId, detail);
       }
     }
   }

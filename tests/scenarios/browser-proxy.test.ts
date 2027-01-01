@@ -10,11 +10,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, afterEach, test } from "node:test";
 import type { HubConnection } from "#client/connection.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { startSocks5Proxy } from "#testkit/fakes/proxies.ts";
-import { createStand } from "#testkit/stand/stand.ts";
+import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
 
 const closing: (() => Promise<void> | void)[] = [];
@@ -25,6 +25,25 @@ after(async () => {
 });
 
 const SITE = "http://site.test/";
+
+/** The stand of the test going on: its browser's records told when the test fails. */
+let current: Stand | undefined;
+afterEach((context) => {
+  if (context.passed || current === undefined) {
+    // nothing to tell
+  } else {
+    const log = current.layout.log;
+    const last = (source: "browser" | "browser-holder" | "browser-proxy", count: number): string =>
+      readLogs(log, { sources: [source] })
+        .slice(-count)
+        .map((record) => JSON.stringify(record))
+        .join("\n");
+    context.diagnostic(`the browser host's last records:\n${last("browser", 120)}`);
+    context.diagnostic(`the browser's holder's last records:\n${last("browser-holder", 60)}`);
+    context.diagnostic(`the browser's proxy's last records:\n${last("browser-proxy", 60)}`);
+  }
+  current = undefined;
+});
 
 test("the browser goes through the proxy at once, its restored tabs too; never past it, whatever fails", async () => {
   // never from Chrome's cache: a restored tab would come from there
@@ -38,6 +57,7 @@ test("the browser goes through the proxy at once, its restored tabs too; never p
   closing.push(() => proxy.close());
   // the operator's proxy, which they change below
   const stand = await createStand({});
+  current = stand;
   closing.push(() => stand.down());
   const hub: HubConnection = await stand.connect();
   closing.push(() => hub.close());
@@ -67,8 +87,12 @@ test("the browser goes through the proxy at once, its restored tabs too; never p
   await until(() => proxies().length > before, "its proxy starts again");
   await until(async () => loads(`${SITE}?back`), "the page comes through the proxy again");
 
-  // the providers' proxy gone: the page fails, never straight
-  const proxyFailures = () => readLogs(stand.layout.log, { sources: ["browser-proxy"] }).filter((record) => record.event === "browser_proxy_failed").map((record) => record.code);
+  // the providers' proxy gone: the page fails, never straight. The page's own failures: Chrome's own
+  // requests (its updates, Safe Browsing) are refused by the test's proxy as the world (connect_failed)
+  const proxyFailures = () =>
+    readLogs(stand.layout.log, { sources: ["browser-proxy"] })
+      .filter((record) => record.event === "browser_proxy_failed" && record.target === "site.test:80")
+      .map((record) => record.code);
   const earlier = proxyFailures().length;
   await proxy.close();
   assert.match(await goto(`${SITE}?down`), /ERR_/);
@@ -125,6 +149,7 @@ test("a session's own browser goes the agents' way, whatever the operator's brow
   const proxy = await startSocks5Proxy({ resolve: { "site.test": (site.address() as AddressInfo).port } });
   closing.push(() => proxy.close());
   const stand = await createStand({ providerProxy: { url: proxy.url, enabled: true } });
+  current = stand;
   closing.push(() => stand.down());
   const hub: HubConnection = await stand.connect();
   closing.push(() => hub.close());
