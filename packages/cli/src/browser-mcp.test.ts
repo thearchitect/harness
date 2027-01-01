@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import type { HubConnection } from "#client/connection.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
+import YAML from "yaml";
 import { bundledBin } from "#testkit/capture/rasterize.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { instructions, type McpToolTexts } from "#extension/core/instruction-sets.ts";
@@ -119,6 +120,20 @@ async function browserServer(stand: Stand, caller: string, texts: McpToolTexts =
 }
 
 const text = (result: CallToolResult): string => result.content.map((block) => (block.type === "text" ? block.text : `[${block.type}]`)).join("\n");
+
+/** A tab as the `tabs` answer lists it (its YAML). */
+type TabRow = { id: string; owner: string; you_are_attached: boolean; title: string; url: string };
+
+/** The tabs a caller's `tabs` lists: none when it answers "No tabs.". */
+async function tabsOf(caller: McpClient): Promise<TabRow[]> {
+  const parsed = YAML.parse(text(await caller.callTool("tabs", {}))) as { tabs?: TabRow[] } | string | null;
+  return typeof parsed === "object" && parsed !== null ? (parsed.tabs ?? []) : [];
+}
+
+/** The operator's tab of that title, if `tabs` lists it. */
+async function operatorTab(caller: McpClient, title: string): Promise<TabRow | undefined> {
+  return (await tabsOf(caller)).find((tab) => tab.owner === "operator" && tab.title === title);
+}
 
 describe("the server and the browser host", () => {
   let stand: Stand;
@@ -226,13 +241,14 @@ describe("the server and the browser host", () => {
       // the operator's tab on a page of theirs, loaded: not Chrome's new tab page still loading, from
       // which a navigation rarely leaves Patchright's title() in the page's old context (Linux)
       await hub.request("browser_open", { url: "data:text/html,<title>theirs</title>" });
-      await until(async () => / operator {2}theirs — /.test(text(await client.callTool("tabs", {}))), "the operator's tab loaded");
+      await until(async () => (await operatorTab(client, "theirs")) !== undefined, "the operator's tab loaded");
       // and in front, as the browser's extension tells it: until it has told so, `active` is the tab in
       // front before (Chrome's start page), told a moment earlier
       await until(async () => text(await client.callTool("run", { tab: "active", script: "return await page.title();" })) === "theirs", "the operator's tab told in front");
-      const tabs = text(await client.callTool("tabs", {}));
-      assert.match(tabs, /yours/);
-      assert.match(tabs, /operator/);
+      const listed = await tabsOf(client);
+      const tabs = JSON.stringify(listed);
+      assert.ok(listed.some((tab) => tab.owner === "you"), tabs);
+      assert.ok(listed.some((tab) => tab.owner === "operator"), tabs);
       const active = await client.callTool("run", { tab: "active", script: 'await page.goto("data:text/html,<title>operator</title>"); return await page.title();' });
       // the browser's own account of the tabs it asked, when they did not answer as expected
       const told = (): string =>
@@ -258,23 +274,26 @@ describe("the server and the browser host", () => {
   });
 
   describe("the model attached to the tabs it works in, and no other", () => {
-    /** A line of tabs() whose title is `title`. */
-    const tabLine = async (caller: McpClient, title: string): Promise<string | undefined> => text(await caller.callTool("tabs", {})).split("\n").find((line) => line.includes(` ${title} — `));
-    const idOf = (line: string | undefined): string => /^(t\d+)/.exec(line ?? "")?.[1] ?? "";
+    /** The tab of tabs() whose title is `title`. */
+    const tabTitled = async (caller: McpClient, title: string): Promise<TabRow | undefined> => (await tabsOf(caller)).find((tab) => tab.title === title);
+    const idOf = (tab: TabRow | undefined): string => tab?.id ?? "";
 
     test("its own tab stays attached; an operator's tab it named is attached for that call alone; a tab it makes is its own", async () => {
-      assert.match((await tabLine(client, "operator")) ?? "", /^t\d+ {2}operator {2}operator/, "the operator's tab, attached for the call that named it, is not any more");
+      const operator = await tabTitled(client, "operator");
+      assert.deepEqual([operator?.owner, operator?.you_are_attached], ["operator", false], "the operator's tab, attached for the call that named it, is not any more");
       const made = await client.callTool("run", { script: 'const made = await context.newPage(); await made.goto("data:text/html,<title>made</title>"); return "made";' });
       assert.equal(text(made), "made");
-      assert.match((await tabLine(client, "made")) ?? "", /yours, attached/);
-      assert.ok((await tabLine(other, "made"))?.includes("test/a1, attached"), "another caller's");
+      const own = await tabTitled(client, "made");
+      assert.deepEqual([own?.owner, own?.you_are_attached], ["you", true]);
+      const theirs = await tabTitled(other, "made");
+      assert.deepEqual([theirs?.owner, theirs?.you_are_attached], ["test/a1", true], "another caller's");
     });
 
     test("Memory Saver discards an operator's tab while a model works in its own: the tab keeps its id, a call on it loads it again behind the tab in sight", async () => {
       // the operator's tab behind another one (a tab in sight is not discarded): the model's own, brought to the front
       const shownOwn = await client.callTool("show", {});
       assert.equal(shownOwn.isError, undefined, text(shownOwn));
-      const before = idOf(await tabLine(client, "operator"));
+      const before = idOf(await tabTitled(client, "operator"));
 
       // another model's own tab: chrome://discards (the profile's start lets it open); the operator's tabs are not attached
       const discarded = await other.callTool("run", {
@@ -293,7 +312,7 @@ describe("the server and the browser host", () => {
       // the discarded tab, a new target, keeps its id; a call on it loads it again in the background
       const browserEvents = (): string[] => readLogs(stand.layout.log, { sources: ["browser"] }).map((record) => String(record.event));
       await until(() => browserEvents().includes("tab_discarded"), "the host saw the discard");
-      assert.equal(idOf(await tabLine(client, "operator")), before, "the same id");
+      assert.equal(idOf(await tabTitled(client, "operator")), before, "the same id");
       const loaded = await client.callTool("run", { tab: before, script: 'await page.waitForLoadState(); return JSON.stringify([await page.title(), await page.evaluate(() => document.wasDiscarded)]);' });
       assert.equal(text(loaded), JSON.stringify(["operator", true]), text(loaded));
       assert.ok(browserEvents().includes("tab_woken"), "woken");
@@ -302,7 +321,7 @@ describe("the server and the browser host", () => {
     });
 
     test("a dialog of an operator's tab, open while no model is attached, stands in no model's way; one of its own tab is dismissed and told", async () => {
-      const behind = idOf(await tabLine(client, "operator"));
+      const behind = idOf(await tabTitled(client, "operator"));
       // the alert comes in the page's next task (a message to itself): after the evaluate answered,
       // before the call ends (its dialog event waited for: open when the call is over)
       const later = (message: string): string =>
@@ -404,14 +423,11 @@ describe("a new browser of the machine", () => {
       const hub = await again.connect("unix");
       await hub.request("browser_open", {});
       const client = (againClient = await browserServer(again, "test/a1"));
-      const operatorTabs = async (): Promise<string[]> =>
-        text(await client.callTool("tabs", {}))
-          .split("\n")
-          .filter((line) => / operator /.test(line));
-      await until(async () => (await operatorTabs()).some((line) => line.includes(" kept — ")), "the tab restored");
+      const operatorTabs = async (): Promise<TabRow[]> => (await tabsOf(client)).filter((tab) => tab.owner === "operator");
+      await until(async () => (await operatorTabs()).some((tab) => tab.title === "kept"), "the tab restored");
       assert.deepEqual(
-        (await operatorTabs()).map((line) => line.replace(/^t\d+ +/, "")),
-        ["operator  kept — data:text/html,<title>kept</title>"],
+        (await operatorTabs()).map((tab) => [tab.title, tab.url]),
+        [["kept", "data:text/html,<title>kept</title>"]],
         "the restored tab alone",
       );
       // opened while running: brought to the front, still nothing made
@@ -432,10 +448,10 @@ describe("a new browser of the machine", () => {
       const hub = await stand.connect("unix");
       await hub.request("browser_open", { url: "data:text/html,<title>at launch</title>" });
       const caller = (client = await browserServer(stand, "test/a1"));
-      await until(async () => / operator {2}at launch — /.test(text(await caller.callTool("tabs", {}))), "the link's tab, the operator's");
+      await until(async () => (await operatorTab(caller, "at launch")) !== undefined, "the link's tab, the operator's");
       await hub.request("browser_open", { url: "data:text/html,<title>followed</title>" });
       // its page loads after the tab is made: the title comes with it
-      await until(async () => / operator {2}followed — /.test(text(await caller.callTool("tabs", {}))), "the followed link's tab, the operator's");
+      await until(async () => (await operatorTab(caller, "followed")) !== undefined, "the followed link's tab, the operator's");
       assert.equal(text(await caller.callTool("run", { tab: "active", script: "return await page.title();" })), "followed", "the tab in sight");
     } finally {
       await client?.close();

@@ -12,6 +12,7 @@ import type { HubConnection } from "#client/connection.ts";
 import { EXTENSION_ID, groupColor } from "#protocol/browser-extension.ts";
 import { createStand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
+import YAML from "yaml";
 
 const closing: (() => Promise<void> | void)[] = [];
 after(async () => {
@@ -78,7 +79,8 @@ test("the tab in front, the models' groups, a discarded tab loaded in its place,
 
   // the operator's tab discarded: loaded in its place, its history kept
   const tabs = text(JSON.stringify(await hub.request("browser_call", { caller: "test/a1", op: "tabs" })));
-  const one = /(t\d+) {2}operator {2}one /.exec(tabs)?.[1];
+  const listed = (YAML.parse(tabs) as { tabs: { id: string; owner: string; title: string }[] }).tabs;
+  const one = listed.find((tab) => tab.owner === "operator" && tab.title === "one")?.id;
   assert.ok(one !== undefined, tabs);
   await call({ tab: one, script: `await page.goto("${at("one-later")}"); return "";` });
   await extension(`const [tab] = await chrome.tabs.query({ url: "${at("one-later")}" }); await chrome.tabs.discard(tab.id); return "";`);

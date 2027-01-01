@@ -96,7 +96,7 @@ describe("sessions, one kind of thing", () => {
     ]);
     await say("ask about the docs");
     await until(answered("asked for the docs"), "the main session's answer");
-    assert.match(items(), /delivered: start/);
+    assert.match(items(), /delivered: as-a-new-run/);
     await until(() => reviewerDone("the docs are fine"), "the reviewer's answer about the docs");
     assert.match(selectorOf(requestWith(requestsOf(stand, REVIEW), "Also check the docs.")), /from="start the reviewer"/);
 
@@ -113,7 +113,7 @@ describe("sessions, one kind of thing", () => {
     await until(answered("sent the tests"), "the tests sent");
     await say("send the lint");
     await until(answered("sent the lint"), "the lint sent");
-    assert.match(items(), /delivered: steer/, "into the run going on");
+    assert.match(items(), /delivered: into-its-run/, "into the run going on");
     stand.open("tests");
     await until(() => reviewerDone("tests and lint are fine"), "the reviewer's answer to both");
     const steered = requestWith(requestsOf(stand, REVIEW), "And the lint.");

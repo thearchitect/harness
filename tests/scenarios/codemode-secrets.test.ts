@@ -72,11 +72,11 @@ test("a secret from one cage into another through the session: its hash told, it
   await workbench.newTab("local", stand.project);
 
   const code = [
-    "await tools.secret_get({ name: 'DEPLOY_TOKEN', from: { cage: 'a', ref: 'app.env', var: 'APP_TOKEN' } });",
+    "await tools.secret_get({ name: 'DEPLOY_TOKEN', from: { cage: 'a', reference: 'app.env', variable: 'APP_TOKEN' } });",
     "const info = await tools.secret_info({ name: 'DEPLOY_TOKEN', sha256: true });",
     "text(`sha256 ${info.sha256}`);",
-    "const saved = await tools.secret_set({ name: 'DEPLOY_TOKEN', to: { cage: 'b', ref: 'deploy.env', var: 'DEPLOY_TOKEN' } });",
-    "text(`saved to ${saved.to.cage}`);",
+    "const saved = await tools.secret_set({ name: 'DEPLOY_TOKEN', to: { cage: 'b', reference: 'deploy.env', variable: 'DEPLOY_TOKEN' } });",
+    "text(`saved to ${saved.kept_in.cage}`);",
   ].join("\n");
   stand.script([{ toolCalls: [{ name: "codemode", args: { code } }] }, { text: "moved it" }]);
   await workbench.prompt("move the deploy token from a to b", "build");
