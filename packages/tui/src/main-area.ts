@@ -94,17 +94,21 @@ export class MainScroll extends ScrollView {
    * takes its place for that height in this frame, and draws it again after (the blocks it brings) —
    * a frame that renders the components again: the layout's own request (a view's frame) reuses the
    * transcript's lines as they were drawn for the old height, the blocks the new one brings not drawn.
+   * Any other component shown is drawn again for a new height too: one that draws by the height it
+   * has (a task's terminal, cut to the room the main area gives it) was drawn for the old one.
    */
   override updateLayout(contentHeight: number, viewportHeight: number, requestRender: () => void): void {
     const before = this.viewportHeight;
     super.updateLayout(contentHeight, viewportHeight, requestRender);
     const driver = this.driver;
-    if (driver !== undefined && this.viewportHeight !== before) {
+    if (this.viewportHeight === before) {
+      // the same height: drawn for it
+    } else if (driver !== undefined) {
       const state = this as unknown as ScrollState;
       state.currentScrollTop = Math.max(0, Math.min(driver.topFor(this.viewportHeight), Math.max(0, contentHeight - this.viewportHeight)));
       setImmediate(this.redraw); // after this frame: a request made while it is drawn is part of it
     } else {
-      // the same height, or the scroll view keeps its own place
+      setImmediate(this.redraw); // the scroll view keeps its own place; the component drawn again for the height
     }
   }
 

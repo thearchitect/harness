@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { VirtualTerminal } from "../drivers/terminal.ts";
-import { gridSnapshot, styleLine, type GridSnapshot } from "./screens.ts";
+import { gridSnapshot, normalizeText, styleLine, type GridSnapshot } from "./screens.ts";
 
 async function snapshotOf(line: string): Promise<GridSnapshot> {
   const terminal = new VirtualTerminal(60, 1);
@@ -17,6 +17,12 @@ test("a session id cut short compares the same whatever its end: `-29d` is no sp
   const plain = await snapshotOf("session 01a29cdb-1f7…");
   assert.equal(plain.rows[0], "session xxxxxxxx-xxx…");
   assert.deepEqual(await snapshotOf("session 01a29cdb-29d…"), plain);
+});
+
+test("a known issue naming a spinner's frame reads the same whatever the frame: a finding and the known list compared alike", () => {
+  const finding = (frame: string): string => `subagent-plan.phone.web: contrast: 2.01 < 4.5 for "${frame}" (rgb(255, 139, 61) on rgb(239, 238, 238))`;
+  assert.equal(normalizeText(finding("⠙")), normalizeText(finding("⠦")));
+  assert.notEqual(normalizeText(finding("⠙")), normalizeText(finding("reviewer")), "its text is still its own");
 });
 
 test("a port the system gave reads the same whatever it is", async () => {

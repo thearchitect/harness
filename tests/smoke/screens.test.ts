@@ -24,6 +24,7 @@ import type { Page } from "playwright-core";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { reportsRoot } from "#testkit/report/report.ts";
 import { createStandHome, type StandHome } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : (WebDriver.available() ?? false);
@@ -63,7 +64,9 @@ function separatorRow(text: string): number {
 /** A screen state of both clients: how each reaches it, how it shows it is there, how each leaves it. */
 /**
  * `then`: what is typed once there and what shows after it (`web`: the field the web types it
- * into; none for the terminal, whose screen is one for both clients, typed in the TUI alone).
+ * into; none for the terminal, whose screen is one for both clients, typed in the TUI alone);
+ * `turns`: the model's turns what was typed leads to (a task's end answered by a run of its own),
+ * each asked of the stand's model before the screens wait for the runs to end.
  */
 type State = {
   name: string;
@@ -75,7 +78,7 @@ type State = {
   shows: string;
   /** What fills in after `shows` appears, waited for in each client before its screens are taken. */
   ready?: { tui: (cells: Cell[][]) => boolean; web: (page: Page) => Promise<unknown> };
-  then?: { type: string; shows: string; web: string | undefined };
+  then?: { type: string; shows: string; web: string | undefined; turns?: number };
   /** What the web does first, before it reaches the state (the page opened again: its client's settings read anew). */
   web?: (web: WebDriver) => Promise<void>;
   /** Several actions: in their order (a task taken over is given back, then the session shown). */
@@ -257,9 +260,10 @@ const STATES: State[] = [
     name: "tty-task-captured",
     action: "terminal.toggle",
     shows: "gives it back",
-    then: { type: "screens\r", shows: "got screens", web: undefined },
+    // what was typed ends the program: its exit drawn in its terminal (after its answer, in the
+    // terminal's order), its end answered by a run of its own, which ends before the screens
+    then: { type: "screens\r", shows: "[exited 0]", web: undefined, turns: 1 },
     leave: ["terminal.toggle", "items.prev"],
-    running: true,
   },
   // an answer's Markdown: a heading, a nested list with a task box, struck text, a table aligned by its columns
   {
@@ -636,8 +640,10 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         if (state.then !== undefined) {
           const then = state.then;
           await tui.waitForText((text) => text.includes(state.shows));
+          const asked = home.requests().length;
           await tui.type(then.type);
           await tui.waitForText((text) => text.includes(then.shows));
+          await until(() => home.requests().length >= asked + (then.turns ?? 0), `the model asked the ${then.turns ?? 0} turns ${state.name} leads to`);
         } else {
           await tui.waitForText((text) => text.includes(state.shows));
         }

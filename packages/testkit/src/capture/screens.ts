@@ -486,7 +486,7 @@ export class ScreenBook {
     mkdirSync(options.report, { recursive: true });
     mkdirSync(options.baselines, { recursive: true });
     const knownFile = join(options.baselines, "known-issues.json");
-    this.known = new Set(existsSync(knownFile) ? (JSON.parse(readFileSync(knownFile, "utf8")) as string[]) : []);
+    this.known = new Set(existsSync(knownFile) ? (JSON.parse(readFileSync(knownFile, "utf8")) as string[]).map((known) => normalizeText(known)) : []);
   }
 
   private get updating(): boolean {
@@ -556,7 +556,8 @@ export class ScreenBook {
   private readonly broken: string[] = [];
 
   private unknown(file: string, found: string[]): string[] {
-    const named = found.map((problem) => `${file}: ${problem}`);
+    // named with their volatile values as placeholders (a spinner's frame is the moment's), as the known ones are read
+    const named = found.map((problem) => normalizeText(`${file}: ${problem}`));
     this.broken.push(...named);
     return this.updating ? [] : named.filter((problem) => !this.known.has(problem));
   }
