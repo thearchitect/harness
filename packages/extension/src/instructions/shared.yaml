@@ -33,7 +33,7 @@ prompt:
       - A run: your work from a message of the operator, or from an event, until you stop and wait. A run has one mode for all of its work.
       - A turn: one reply of yours inside a run: text, tool calls, or both. A run is one or more turns.
       - End the run: reply without tool calls. The run stops and waits for the next message of the operator or the next event.
-      - A task: a command or a subagent started with task_start. Its end comes to you as an event.
+      - A task: a command, a subagent or a timer started with task_start. Its end comes to you as an event.
       - An event: a message that tells you that a task ended, or that brings news from an extension.
       - The session workspace: `{{WORKSPACE_TMP}}`. It is this session's own directory: plans the operator asked to write down, notes, downloaded documents, disposable copies. It is not part of any project.
       - The hub: the process that runs the operator's sessions on one machine, yours among them.
@@ -209,12 +209,12 @@ tools:
       "|0.failed": The command in it that failed, as written, and its status (the verdict)
       "|1.task": "Moved by the operator (/background) while it ran: the task it runs on as, without a timeout; its end comes as an event"
   task_start:
-    description: "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its whole output in a directory of its own; its end event gives the same block as bash's answer: the verdict, the last lines of what it showed, the path of its whole log) or `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task). Exactly one of the two. Returns the task at once (a subagent in the `foreground`: after its end), or the session of the workspace; a task's end comes as an event."
-    snippet: "Start a task: a command (builds, test suites, installs, deploys, servers, watchers) or a subagent; or a session of the workspace"
+    description: "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its whole output in a directory of its own; its end event gives the same block as bash's answer: the verdict, the last lines of what it showed, the path of its whole log; with `tty`, in a terminal of its own: its output a screen, its end its last screen), `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task) or `timer` (a task that ends at a time you set and wakes you with its message). Exactly one of the three. Returns the task at once (a subagent in the `foreground`: after its end), or the session of the workspace; a task's end comes as an event."
+    snippet: "Start a task: a command (builds, test suites, installs, deploys, servers, watchers, a program in a terminal), a subagent or a timer; or a session of the workspace"
     guidelines:
       - |-
         Tasks:
-          - A task is a command or a subagent, started with task_start. Each task ends with an event. You get each event once.
+          - A task is a command, a subagent or a timer, started with task_start. Each task ends with an event. You get each event once.
           - A command with a result (a build, tests, an install, a deploy) gets `timeout_s`: the longest it may take. It is stopped after that. Choose it from what the work needs, with room for a slow machine.
           - It also gets `expect_s`: how long its work should take. When it runs longer, an event says so, with its latest lines and how long it has been quiet; decide then whether to wait or stop it. Another follows each time the time doubles.
           - A background process (a server, a watcher) gets `timeout_s: null` and `expect_s: null`. It runs until it is stopped.
@@ -222,6 +222,7 @@ tools:
           - Start a task your next step does not need, and go on with your work. Start several tasks at once when they do not depend on each other.
           - When your next step needs a task's result, end the run. The task's end starts a new run.
           - To come back to something later — a check, a reply, a step that waits for time — start a timer (`task_start { timer }`) with the message of what to do then, never a command that sleeps.
+          - A program that draws a screen (a TUI, a REPL) runs as a command in a terminal of its own (`command.tty`): `task_output` shows its screen, `task_send` types, presses keys and clicks into it. Wait for its answer with `task_output`'s `until` or `settled`, never with a pause.
           - While a task runs, `task_output` gives the block its end will give, as it is now. Do not check it in a loop: its end comes to you by itself.
           - `task_list` lists the tasks, one row each. `task_get` shows one task whole, with its events.
           - `event_list` lists the journal's events, extensions' events too, one row each. `event_get` shows one event whole.
@@ -270,6 +271,9 @@ tools:
       session.expect_s: "A subagent's, required: how long its work should take, in seconds. Past it, and each time the time doubles, an event says it runs longer than expected: how long, its cost, its last line, its own tasks with their logs"
       session.timeout_s: "A subagent's: its work is stopped past this many seconds, and its end comes as an event"
       timer: "A timer: a task that ends at a time you set — `at` (a date and time, ISO 8601; without an offset, the hub machine's time zone) or `in_s` (seconds from now) — and its end wakes you as any task's end does, in the mode you started it in, with `message`: what you are to do then. It outlives your process and the hub's restarts; a machine that sleeps wakes you late, and the end says by how much. Cancel it with `task_stop`."
+      timer.at: "A date and time, ISO 8601 (`2027-01-02T09:00`, or with its offset `…+01:00`); without an offset, the hub machine's time zone. It must be in the future"
+      timer.in_s: "Seconds from now, instead of `at` (1 or more)"
+      timer.message: "What you are to do when it ends: it comes back to you with its end"
     output:
       ended: "A subagent in the foreground: how its run there ended (its end, or moved to the background by the operator)"
   task_list:
@@ -283,23 +287,24 @@ tools:
     parameters:
       id: "A task: yours (t3), your subagent's (t3/t1: task t1 of the subagent of t3), or any session's (<session>/t1)"
   task_send:
-    description: "Text for a running task: a command's stdin as given (add \\n for a line), a subagent's next message. Or for any other session of this hub, by its id: a message as from the operator, marked with your session — it steers a run going on, or starts one."
+    description: "Input for a running task: a command's stdin as given (`text`; add \\n for a line) — a terminal task's also `resize`, `keys` and `mouse`, applied in the order resize, text, keys, mouse —, a subagent's next message. Or for any other session of this hub, by its id: a message as from the operator, marked with your session — it steers a run going on, or starts one."
     snippet: Write to a running task or to another session
     parameters:
       id: "A task of yours (t3), or a session of this hub: its id, or its first 8 characters or more"
+      text: "A command's stdin, a terminal task's typing (pasted as one when the program asked for it), a subagent's or a session's message; `$NAME` stays as written"
       keys: "A terminal task's: keys pressed in order, by harness's names (`enter`, `esc`, `tab`, `up`, `pgdn`, `f5`, `ctrl+c`, `alt+x`, `shift+tab`, a character)"
-      mouse: "A terminal task's: one action of the pointer at a cell `[col, row]`, from 1 as task_output numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `mods` shift, alt, ctrl. Only when the program asked for the mouse"
+      mouse: "A terminal task's: one `action` of the pointer `at` a cell `[col, row]`, from 1 as task_output numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `mods` shift, alt, ctrl. Only when the program asked for the mouse"
       resize: "A terminal task's new size `{ cols, rows }`: the program is told, as by a terminal's window resized"
     output:
       delivered: "steer: into its run going on; start: it started a run"
   task_stop:
-    description: "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's work (its run and all its tasks). Its end comes as its event."
+    description: "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's work (its run and all its tasks), a timer. Its end comes as its event; a timer you stop wakes nobody."
     snippet: Stop a running task
   task_handle_result_in_plan:
     description: "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in."
     snippet: Handle a running task's result in PLAN
   task_output:
-    description: "A command task's block, running or ended: the same as its events give (the verdict or its state, the last lines of what it showed, its whole log). Asked for lines, they come from its whole log, stamped: from a byte offset (`next` continues; a page of whole lines), the last lines, or the lines matching a pattern (matched after the stamp). Its lines come as a terminal shows them (a progress line as it ended, no escape sequences). A subagent's result is its report (task_get)."
+    description: "A command task's block, running or ended: the same as its events give (the verdict or its state, the last lines of what it showed, its whole log). Asked for lines, they come from its whole log, stamped: from a byte offset (`next` continues; a page of whole lines), the last lines, or the lines matching a pattern (matched after the stamp). Its lines come as a terminal shows them (a progress line as it ended, no escape sequences). A terminal task's answer is its screen: its size, the cursor, the alternate screen when it is up, how its program ended, then its rows, numbered (`12│`). A subagent's result is its report (task_get)."
     snippet: Read a command task's output
     parameters:
       id: "A command task: yours (t3), your subagent's (t3/t1), or any session's (<session>/t1)"
@@ -405,7 +410,7 @@ tools:
       path: "Directory to list, relative to the cwd or absolute (default: the cwd, the whole project)"
       files: "List every file of the tree (default: directories with file counts, plus the files of the listed directory itself)"
   ask_secret:
-    description: "Ask the operator for a secret (a token, a password, an API key) in a masked dialog. The dialog shows what you write in `what`, `purpose`, `source` and `kept`: write each fully, so the operator can decide without asking you back. The value never reaches you: it is kept in memory for this session only (lost when the agent exits), every bash command of the session gets it as the environment variable `name`, and any tool's argument as `$name`, and tool results show it as {{SECRET_MASK}}. Works in PLAN and BUILD: nothing is written to disk. The operator answers in one of three ways: saves the value (maybe with a comment), declines with a comment (go on with the work as the comment says), or stops the run."
+    description: "Ask the operator for a secret (a token, a password, an API key) in a masked dialog. The dialog shows what you write in `what`, `purpose`, `source` and `kept`: write each fully, so the operator can decide without asking you back. The value never reaches you: it is kept in memory for this session only (lost when the agent exits), every bash command of the session gets it as the environment variable `name` and any tool's argument as `$name`, and tool results show it as {{SECRET_MASK}}. Works in PLAN and BUILD: nothing is written to disk. The operator answers in one of three ways: saves the value (maybe with a comment), declines with a comment (go on with the work as the comment says), or stops the run."
     snippet: Get a secret from the operator into a bash environment variable without seeing it
     guidelines:
       - |-
@@ -414,13 +419,13 @@ tools:
           - When the work needs it, call ask_secret at once: the agreed plan is the operator's consent, and no second "yes" is needed.
           - If the work needs a secret the agreed plan did not list, first say in chat which secret and why, then call ask_secret.
           - Never ask for a secret for work the operator did not ask for. Never ask for a secret's value in chat.
-          - Use a secret only by its name: `$NAME` in a bash command or in any tool's argument, where harness puts the value in; never print it. Its value is masked in what tools return and in what the session keeps.
+          - Use a secret only by its name: `$NAME` in a bash command or in any tool's argument, where harness puts the value in; a message to a task or a session (`task_send`'s `text`, a subagent's `prompt`) keeps `$NAME` as written. Never print it. Its value is masked in what tools return and in what the session keeps.
           - When it must outlive the session, store it without reading it: give it to the program that keeps it (`printf '%s' "$NAME" | harness hub proxy on --stdin`); the operator's own secret, for work beyond one project, to harness's store as `user:<name>.env`, and a secret of an MCP server of `~/.harness/agent/mcp.json` as `mcp:<server>.env`, with `tools.secret_set` in codemode; a project's secret to the project's own cage, the same way, never to harness's store.
           - To use a secret of harness's store or of a cage, load it into the session with `tools.secret_get` in codemode, then use it as `$NAME`; to run a program with a store's secrets in its environment, `harness secret run <ref>... - <command>`. Never `harness secret get` in a command of yours: it prints the value. A stdio server of `~/.harness/agent/mcp.json` gets its secret the same way: its `command` is `harness`, its `args` `["secret", "run", "--no-mask", "mcp:<server>.env", "-", "<its command>"]`; never a `!harness secret get` value.
           - Load or save a secret (`secret_get`, `secret_set`) only when the operator asked for it or agreed to it beforehand, in so many words; `secret_info` tells about a loaded one without its value.
           - When cage finds no usable key, offer to create one and create it only with the operator's consent: `~/.ssh/id_ed25519` when the operator has no key at all, `~/.ssh/id_ed25519_cage` when every key has a passphrase; then `harness doctor --fix`.
     parameters:
-      name: "The environment variable for bash commands: A-Z, 0-9 and _, e.g. GITHUB_TOKEN"
+      name: "The secret's name: the environment variable of bash commands, `$NAME` in any tool's argument; A-Z, 0-9 and _, e.g. GITHUB_TOKEN"
       what: What the secret is, e.g. "A GitHub token with the repo scope"
       purpose: 'What you need it for and where it will go, e.g. "To push this branch: git gets it through GH_TOKEN for one command"'
       source: Where the operator gets it, e.g. "github.com → Settings → Developer settings → Tokens"
@@ -489,11 +494,36 @@ tools:
       outcomes[].value: "applied: the value now; conflict: the value changed meanwhile"
       outcomes[].reason: "refused: why"
   secret_get:
-    description: "Load a secret into this session's secrets under `name`, without its value reaching you: from harness's store (`secret` and `var`), a cage (`cage`, its folder, with `ref` and `var`), a file (`file`, whole or its `.env` variable `var`) or a command's output (`command`). Every bash command then gets it as `$NAME`. Returns the name."
+    description: "Load a secret into this session's secrets under `name`, without its value reaching you: from harness's store (`secret` and `var`), a cage (`cage`, its folder, with `ref` and `var`), a file (`file`, whole or its `.env` variable `var`) or a command's output (`command`). Every bash command and any tool's argument then get it as `$NAME`. Returns the name."
+    parameters:
+      name: "The name it is held under: A-Z, 0-9 and _, then `$NAME`"
+      from: Exactly one source
+      from|0.secret: "A reference of harness's store: `user:<name>.env`, `mcp:<server>.env`, `harness:<name>.env`"
+      from|0.var: Its variable
+      from|1.cage: "The cage's folder, where its `cage.yaml` is: relative to the cwd or absolute"
+      from|1.ref: "A file's reference (`ops:fly.env`) or an env (`@root`)"
+      from|1.var: Its variable
+      from|2.file: "A file, relative to the cwd or absolute: its content whole, a trailing line break dropped"
+      from|2.var: "One variable of the file, read as a `.env`"
+      from|3.command: "A shell command: its stdout is the value (a trailing line break dropped), never recorded; its stderr and status are"
   secret_set:
     description: "Save a secret of this session, without its value reaching you: to harness's store (`secret` and `var`; a user's or an MCP server's secret only, never a project's) or to a project's cage (`cage`, its folder, with `ref` and `var`). Returns where it went."
+    parameters:
+      name: A secret of this session
+      to|0.secret: "A reference of harness's store: `user:<name>.env`, or `mcp:<server>.env` of a server of `~/.harness/agent/mcp.json`; `harness:` is refused"
+      to|0.var: Its variable
+      to|1.cage: "The project's folder, where its `cage.yaml` is: relative to the cwd or absolute"
+      to|1.ref: "The cage's file reference or env that keeps it"
+      to|1.var: Its variable
   secret_info:
     description: "Learn about a secret of this session without its value: its SHA-256, its length, whether it matches a regular expression, whether it equals another secret of the session; or a file holding it (mode 0600, removed when this codemode call ends) for a tool that takes only a path."
+    parameters:
+      name: A secret of this session
+      sha256: Its SHA-256, in hex
+      length: Its length, in characters
+      matches: "A regular expression: whether the value matches it"
+      equals: "Another secret's name: whether the two are equal"
+      file: "A file holding it, mode 0600, in the session workspace, removed when this codemode call ends: its path"
   ask_user:
     guidelines:
       - |-
@@ -510,7 +540,7 @@ schemas:
     result: "The state in words: done (exit 0), failed (exit 1), stopped by you, …"
     started: ISO 8601
     seconds: How long it runs or ran
-    facts: "command: command (when it is longer than the title), cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?, tty (cols, rows, screen, cast); subagent: session, model?, mode, costUsd, files, report? (its last answer), expectS, timeoutS?"
+    facts: "command: command (when it is longer than the title), cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?, tty (cols, rows, screen, cast); subagent: session, model?, mode, costUsd, files, report? (its last answer), expectS, timeoutS?; timer: at (ISO 8601), message, lateMin? (how late it ended, in minutes)"
   event:
     "": An event of the session's journal
     id: e1, e2, …
@@ -555,7 +585,10 @@ schemas:
 namespaces:
   harness_secrets:
     description: "Secrets of the session for codemode: load one from harness's store, a cage, a file or a command into this session, save one to harness's store or a cage, learn about one — never its value. Only when the operator asked for it or agreed to it beforehand, as the Secrets rule says."
-    instructions: ""
+    instructions: |-
+      A secret is held by its name (A-Z, 0-9 and _, not a variable of the agent's environment): every bash command gets it as `$NAME`, any tool's argument as `$NAME`, and what tools return shows it masked.
+      secret_get and secret_set are refused in PLAN: a secret is loaded and saved in BUILD; secret_info works in both modes.
+      No answer holds a value: secret_get answers the name, secret_set where it went, secret_info one fact or the path of a file removed when the codemode call ends.
   harness_settings:
     description: "harness's settings — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's, this session's name: read and changed by their owners. Only on the operator's explicit request (the harness-settings skill)"
     instructions: |-
@@ -791,10 +824,13 @@ skills:
         asked for, the secret named in the plan you agreed (its rules: the tool's).
         The dialog shows what it is, what for, where to get it and where it is kept.
       - To keep a credential across sessions: harness's store of secrets, as the
-        Secrets rule says: `harness secret set user:<name>.env NAME --stdin` from a pipe
-        or a file. Never print a value, never pass one in argv, never `harness secret
-        get`. This process does not see what is stored after it started: run the tool
-        through the store (`harness secret run user:<name>.env - gh …`).
+        Secrets rule says — `tools.secret_set` in codemode
+        (`{ name: "NAME", to: { secret: "user:<name>.env", var: "NAME" } }`). Never print a
+        value, never pass one in argv, never `harness secret get`.
+      - To use a stored one: `tools.secret_get` in codemode loads it into the session
+        (`from: { secret: "user:<name>.env", var: "NAME" }`), then `$NAME` in a command or a
+        tool's argument. This process does not see what is stored after it started: a tool
+        that reads its environment runs through the store (`harness secret run user:<name>.env - gh …`).
       - git over SSH: make a key in `~/.ssh` (`ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519`)
         and give the operator its public part to add where it is needed.
 
@@ -818,7 +854,7 @@ skills:
       ## Groups
 
       - `hub`: the hub's own (its log, retention, keep awake, thinking titles, its network access).
-      - `defaults`: what new sessions start with (their model, the levels of the model lists, the instruction set).
+      - `defaults`: what new sessions start with (their model, the levels of the model lists).
       - `agents`: the agents' library settings (retries, timeouts, favorites, packages, skills).
       - `magic-context`: its historian's model.
       - `client`: the interface of the client the operator's last message came from (theme, fonts, keys); that client applies it.

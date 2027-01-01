@@ -411,6 +411,12 @@ rollout are its part, never the operator's.
   from the tool at build time as it is, its name checked by the build, since
   it describes the tool exactly as its version works; harness's own texts
   stay in the instruction sets.
+- A tool of the agent's own work in harness — files and commands, tasks,
+  sessions, transcripts and events, the operator's dialogs, the context — is
+  declared to the model; an outside system or capability (an MCP server, a
+  browser, the desktop, Telegram), a tool a skill opens, and a tool whose
+  values pass between the calls of a script without reaching the context live
+  in codemode. The declared list never changes during a run.
 - There are several current instruction sets: `current-fable` (the default),
   `current-points` and `current-prose`. They are one set of meanings, and a
   session takes the one its configuration names, `current-fable` unless set.

@@ -139,7 +139,7 @@ what the model does not need instead.
 | run | the agent's work from a message of the operator or an event until it stops and waits; one mode for the whole run |
 | turn | one reply of the model inside a run: text, tool calls, or both |
 | end the run | reply without tool calls: the run stops and waits for the next message or event |
-| task | a command or a subagent started with `task_start` |
+| task | a command, a subagent or a timer started with `task_start` |
 | event | the message that tells a task's end, or an extension's news |
 | mode | PLAN or BUILD: what a run may do; the operator chooses it |
 | session workspace | the session's own directory (`{{WORKSPACE_TMP}}`): plans written down, notes, downloads, disposable copies |
