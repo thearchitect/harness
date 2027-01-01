@@ -10,7 +10,9 @@ import { dirname, join, resolve } from "node:path";
 import { byCodePoint } from "#protocol/order.ts";
 import type { ForwardedRequest, HapEvent, HapRequest, HapRequestType, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { AgentSettingGroup } from "#protocol/hub.ts";
-import { isHapRequest } from "#protocol/hap.ts";
+import { clientRequestId, isHapRequest } from "#protocol/hap.ts";
+import { contentText } from "@earendil-works/pi-ai";
+import { TakenPrompts, type PromptDisposition } from "./taken.ts";
 import { checkHapRequest } from "#protocol/schemas.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
@@ -97,6 +99,8 @@ export class HapServer {
   private readonly settingsChanged: (group: AgentSettingGroup, keys: string[]) => void;
   /** harness_prompt requests in their order of arrival (each one taken before the next sets its mode). */
   private prompts: Promise<unknown> = Promise.resolve();
+  /** The operator's prompts until their messages enter the context: each told taken then (harness_taken). */
+  private readonly taken = new TakenPrompts((request) => this.emit({ type: "harness_taken", request }));
 
   private readonly log: Logger;
   /** The tools' schema findings of the first bind, logged once hello is told: the hub takes no record before it. */
@@ -372,7 +376,7 @@ export class HapServer {
         break;
       case "message_end":
         this.partialMessage = undefined;
-        break;
+        break; // a user message is looked at below, after it is told
       case "tool_execution_start":
         this.tools.set(event.toolCallId, { toolCallId: event.toolCallId, toolName: event.toolName, args: event.args });
         break;
@@ -398,6 +402,18 @@ export class HapServer {
       // not a run's start
     }
     this.output(toJsonEvent(event));
+    if (event.type === "agent_start") {
+      // the run a prompt started, if one did: its prompt is taken in it
+      this.taken.runStarted();
+    } else if (event.type === "message_end" && event.message.role === "user") {
+      // an operator's prompt it is, told taken after its message
+      this.taken.message(contentText(event.message.content, ""));
+    } else if (event.type === "agent_settled") {
+      // a prompt whose run ended without its message: taken with that run, after its end
+      this.taken.runSettled();
+    } else {
+      // not a prompt's business
+    }
     switch (event.type) {
       case "agent_start":
       case "agent_settled":
@@ -556,6 +572,7 @@ export class HapServer {
           }
           // an extension's command runs at once, as in pi, and may stay open (a dialog): the session takes messages meanwhile
           this.runCommand(request.text);
+          this.taken.accepted(clientRequestId(request), "handled", undefined);
           return { disposition: "handled" };
         } else {
           // a message: in turn
@@ -578,10 +595,14 @@ export class HapServer {
               void session
                 .prompt(request.text, {
                   images: request.images,
-                  streamingBehavior: session.isStreaming ? "steer" : undefined,
+                  // steering whenever a run goes on as pi takes it (pi looks at it only then): a run that
+                  // began while the message was prepared takes it, never refuses it
+                  streamingBehavior: "steer",
                   source: "rpc",
                   preflightResult: (disposition) => {
                     preflight = true;
+                    // queued: its text the last of pi's steering queue, as pi will take it
+                    this.taken.accepted(clientRequestId(request), disposition as PromptDisposition, disposition === "queued" ? session.getSteeringMessages().at(-1) : undefined);
                     resolveResponse({ disposition });
                   },
                 })

@@ -195,12 +195,18 @@ export class HubConnection {
 
   /** Sends a HAP request or pi command to an agent and waits for its answer. */
   call<T = unknown>(agent: string, record: { type: string; [key: string]: unknown }): Promise<T> {
+    return this.sent<T>(agent, record).answer;
+  }
+
+  /** Sends a HAP request or pi command to an agent: its id (what the agent's records about it name), its answer. */
+  sent<T = unknown>(agent: string, record: { type: string; [key: string]: unknown }): { id: string; answer: Promise<T> } {
     this.counter += 1;
     const id = `${this.tag}-h${this.counter}`;
-    return this.traced(id, record.type, agent, (resolve, reject) => {
+    const answer = this.traced(id, record.type, agent, (resolve, reject) => {
       this.hapWaiters.set(`${agent}.${id}`, { agent, resolve, reject });
       this.transport.send({ k: "hap", agent, rec: { ...record, id } as HapRecord });
     }) as Promise<T>;
+    return { id, answer };
   }
 
   /** Fails every wait on an agent that exited without answering it: its calls and the requests it answers (agent_gone). */

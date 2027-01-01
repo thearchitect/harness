@@ -429,6 +429,15 @@ The entries the session holds while it has written no file (before its conversat
 | `entries` | any[] | yes |  |
 | `rev` | integer | yes | Its revision: the greater is newer |
 
+### `harness_taken`
+
+An operator's harness_prompt is taken: its message entered the session's context (after its user message_end), or it was handled without one (a command); how the agent that gave a subagent its work knows the work reached it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_taken"` | yes |  |
+| `request` | string | yes | The id the prompt's client gave its harness_prompt |
+
 ### `harness_lane`
 
 A record of the foreground subagent's run: its transcript drawn in this session's.

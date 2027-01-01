@@ -238,7 +238,10 @@ moved, where it works now.
 The task lasts as long as the subagent's work, not its run: a subagent starts its long commands as
 tasks and ends its turn, and their ends wake it in the same work. The work is over when the
 subagent's state says it is settled (`HarnessState.settled`: no run, no event waiting for one, no
-task with a result running or ended and not yet told) and its last run has settled; its end event
+task with a result running or ended and not yet told), its last run has settled, and the subagent
+has taken every message its agent gave it (the task's prompt, its `task_send`s: HAP
+`harness_taken`) — a run it began by itself before them (the ends of its tasks, when a new agent
+of its session starts) ends nothing, the message going into that run or starting the next; its end event
 brings the answer the work ended with (`facts.report`), with its model, mode, cost, the files it
 changed and its own tasks (`facts.tasks`, drawn under it in the strip as `t7/t1`, their output
 opened there). A background process of its own does not hold the work; when its end wakes the

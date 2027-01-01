@@ -129,8 +129,26 @@ export type LoginProvider = { id: string; name: string; authType: "oauth" | "api
 
 export type HapRequestType = HapRequest["type"];
 
-/** A request as the agent gets it: the hub names the client's connection it came from (`client`). */
+/**
+ * A request as the agent gets it: the hub names the client's connection it came from (`client`) and
+ * gives it the id `<client>.<the client's id>` (forwardedId), under which the agent answers it.
+ */
 export type ForwardedRequest = HapRequest & { client?: string };
+
+/** The id the hub forwards a client's request under: unique among every client's requests to the agent. */
+export function forwardedId(client: string, id: string): string {
+  return `${client}.${id}`;
+}
+
+/** The id the request's client gave it (a record of the agent's stream about the request names it so): a request not forwarded keeps its own. */
+export function clientRequestId(request: ForwardedRequest): string {
+  if (request.client !== undefined && request.id.startsWith(`${request.client}.`)) {
+    return request.id.slice(request.client.length + 1);
+  } else {
+    // not forwarded by a hub (a test's stdio, a direct client): its own id
+    return request.id;
+  }
+}
 
 export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_snapshot",
@@ -297,7 +315,13 @@ export type HapEvent =
   | { type: "harness_component_render"; componentId: string; lines: string[] }
   | { type: "harness_component_close"; componentId: string }
   /** The entries pi holds while it has written no file, whole, at each change (empty once the file is written: the journal has them). */
-  | { type: "harness_unwritten"; entries: unknown[] };
+  | { type: "harness_unwritten"; entries: unknown[] }
+  /**
+   * An operator's harness_prompt is taken: its message entered the session's context (after its
+   * user message_end), or it was handled without one (a command). `request`: the id its client gave
+   * it (clientRequestId) — how the agent that gave a subagent its work knows the work reached it.
+   */
+  | { type: "harness_taken"; request: string };
 
 /**
  * Hub → agent: the clients attached in full; and the hub's frames for the agent's own connection

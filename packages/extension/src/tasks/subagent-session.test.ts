@@ -18,9 +18,11 @@ import { SubagentSession, type SubagentEvent } from "./subagent-session.ts";
  * `early`: records after the snapshot that come before the start returns. The test says its later
  * records and its exit; the requests the session made are kept.
  */
-async function followed(running: boolean, early: ChildRecord[] = [], messages = 0) {
+async function followed(running: boolean, early: ChildRecord[] = [], messages = 0, given = false) {
   const exits = new Set<(code: number | null, error: string | undefined) => void>();
   const calls: { type: string }[] = [];
+  /** The ids of the prompts sent, in order. */
+  const requests: string[] = [];
   let follower: ChildFollower | undefined;
   const agent: ChildAgent = {
     agentId: "a1",
@@ -33,6 +35,11 @@ async function followed(running: boolean, early: ChildRecord[] = [], messages = 
     call: (record) => {
       calls.push(record);
       return Promise.resolve(undefined as never);
+    },
+    prompt: (record) => {
+      calls.push({ type: "harness_prompt", ...record });
+      requests.push(`r${requests.length + 1}`);
+      return { request: requests.at(-1) ?? "", answer: Promise.resolve(undefined) };
     },
     detach: () => Promise.resolve(),
     background: () => Promise.resolve(),
@@ -48,10 +55,12 @@ async function followed(running: boolean, early: ChildRecord[] = [], messages = 
       return Promise.resolve(agent);
     },
   };
-  const session = await SubagentSession.start(children, { name: "x", cwd: "/p", madness: false, background: false });
+  const start = { name: "x", cwd: "/p", madness: false, background: false, given };
+  const session = await SubagentSession.start(children, start);
   return {
     session,
     calls,
+    requests,
     say: (...records: ChildRecord[]) => {
       for (const record of records) {
         follower?.record(record);
@@ -69,6 +78,8 @@ const answer = (text: string, stopReason = "stop") => ({ type: "message_end", me
 const end = (stopReason = "stop", errorMessage?: string) =>
   ({ type: "agent_end", messages: [{ role: "assistant", content: [], stopReason, ...(errorMessage !== undefined ? { errorMessage } : {}) }] }) as ChildRecord;
 const start = { type: "agent_start" } as ChildRecord;
+const user = (text: string) => ({ type: "message_end", message: { role: "user", content: [{ type: "text", text }] } }) as ChildRecord;
+const taken = (request: string) => ({ type: "harness_taken", request }) as ChildRecord;
 const settled = { type: "agent_settled", aborted: false } as ChildRecord;
 /** Its state: whether its work is settled, its tasks. */
 const state = (isSettled: boolean, tasks: Task[] = []) => ({ type: "harness_state", state: { ...initialHarnessState(), settled: isSettled, tasks } }) as ChildRecord;
@@ -140,8 +151,40 @@ test("the agent's new work: the state from before the child took it says nothing
   assert.deepEqual(calls.at(-1), { type: "harness_prompt", text: "do it", mode: "build" });
   say(state(true));
   assert.deepEqual(events, [], "settled as before the child took the work");
-  say(start, state(false), answer("did it"), end(), settled, state(true));
+  say(start, state(false), user("do it"), taken("r1"), answer("did it"), end(), settled, state(true));
   assert.deepEqual(events, [{ kind: "result", outcome: "done", text: "did it" }], "no `working`: the work is the agent's");
+});
+
+test("work given at the start: a run of the child's own that settles before the child took the agent's message tells nothing; the work ends with the run that took it", async () => {
+  // the run of its own in flight at the attach, settled before the start returns
+  const { session, say } = await followed(true, [answer("the reader ended"), end(), settled, state(true)], 0, true);
+  const events = told(session);
+  assert.deepEqual(events, [], "its own run ended nothing");
+  assert.equal(session.info.working, true, "the agent's work is on");
+  await session.send("go on", "agent", "build");
+  say(state(true));
+  assert.deepEqual(events, [], "sent, not taken");
+  say(start, state(false), user("go on"), taken("r1"), answer("going on"), end(), settled, state(true));
+  assert.deepEqual(events, [{ kind: "result", outcome: "done", text: "going on" }]);
+
+  // sent while its own run goes on, taken into it (steered): its end is that run's
+  const steered = await followed(true, [], 0, true);
+  const steeredEvents = told(steered.session);
+  await steered.session.send("go on", "agent", "build");
+  steered.say(answer("the reader ended"), user("go on"), taken("r1"), answer("going on"), end(), settled, state(true));
+  assert.deepEqual(steeredEvents, [{ kind: "result", outcome: "done", text: "going on" }]);
+});
+
+test("a message taken that the agent did not send is the operator's steering; a message of the agent's still queued when its work is stopped ends nothing more", async () => {
+  const { session, say } = await followed(true, [], 0, true);
+  const operator = told(session, ["operator"]);
+  const events = told(session);
+  say(user("look here"), taken("theirs-1"));
+  assert.deepEqual(operator, [{ kind: "operator", text: "look here" }]);
+  await session.send("go on", "agent", "build");
+  // its run stopped before it took the message (the operator's esc): the message stays queued
+  say(end("aborted"), { type: "agent_settled", aborted: true } as ChildRecord, state(true));
+  assert.deepEqual(events, [{ kind: "result", outcome: "stopped", text: "" }]);
 });
 
 test("work the subagent starts by itself (a task of its own woke it) after its work was told over: `working`, then its end again", async () => {

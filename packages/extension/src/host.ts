@@ -4,7 +4,7 @@
 // `children`; the host turns these into HAP records and hub requests.
 
 import type { InteractionKind, InteractionMap } from "#protocol/interactions.ts";
-import type { HarnessState, StartedSubagent, SubagentLaunch } from "#protocol/state.ts";
+import type { HarnessState, RunMode, StartedSubagent, SubagentLaunch } from "#protocol/state.ts";
 import type { Lane } from "#protocol/state.ts";
 import type { LimitedProvider, Limits } from "#protocol/limits.ts";
 import type { TtyChange } from "#protocol/tty.ts";
@@ -68,6 +68,8 @@ export interface ChildAgent {
   onExit(listener: (code: number | null, error: string | undefined) => void): () => void;
   /** A HAP request or pi command for the child; resolves with its answer. */
   call<T = unknown>(record: { type: string; [key: string]: unknown }): Promise<T>;
+  /** A harness_prompt for the child: its request's id (the child's harness_taken names it once its message is taken), its answer. */
+  prompt(record: { text: string; mode: RunMode; machine?: string }): { request: string; answer: Promise<unknown> };
   /** Stops following the child; it keeps running. */
   detach(): Promise<void>;
   /** The child outlives this agent from now on (moved into the background). */

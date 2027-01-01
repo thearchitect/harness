@@ -163,6 +163,12 @@ export class Subagents {
       // a subagent followed still (done, its own tasks running) takes the work in the session it has
       const followed = last !== undefined ? this.runs.get(last.id) : undefined;
       const placement: Placement = followed !== undefined ? { at: { cwd: resolve(options.cwd) } } : this.place(options, last, source);
+      if (followed !== undefined) {
+        // its prompt given before anything is awaited: a run of the subagent's own that settles meanwhile ends nothing
+        followed.session.give();
+      } else {
+        // a new follow is given its prompt at its start (SubagentSession.start)
+      }
       const session =
         followed?.session ??
         (await SubagentSession.start(this.deps.children, {
@@ -171,9 +177,16 @@ export class Subagents {
           madness: this.deps.madness(),
           ...(options.model !== undefined ? { model: options.model } : {}),
           background,
+          given: true,
         }));
       if (followed !== undefined && options.model !== undefined) {
-        await session.setModel(options.model);
+        try {
+          await session.setModel(options.model);
+        } catch (error) {
+          // its prompt will not come: the session as it was
+          session.withdraw();
+          throw error;
+        }
       } else {
         // a new follow took the model at its start, or the model it has
       }
@@ -481,7 +494,8 @@ export class Subagents {
   /**
    * A task whose work is over is followed no more once no task of its subagent runs (one could wake
    * it), or once its agent ended: the tasks its records hold as running ended with it, and nothing
-   * of it is to be called (its next work starts its session's agent again).
+   * of it is to be called (its next work starts its session's agent again). A session given its
+   * next work already (a later task of its name starting in it) is kept for that work.
    */
   private release(run: Run): void {
     const live = (run.task.facts.tasks ?? []).some((task) => !taskEnded(task));
@@ -491,6 +505,8 @@ export class Subagents {
       run.off();
       this.runs.delete(run.task.id);
       run.session.forget();
+    } else if (run.session.info.working) {
+      // its next work given already (start: a later task of its name takes this session): kept for it
     } else if (!live) {
       run.off();
       this.runs.delete(run.task.id);

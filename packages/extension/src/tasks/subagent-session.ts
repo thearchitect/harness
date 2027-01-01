@@ -8,8 +8,12 @@
 // settle has come: then the result is told, as that run ended (a run begins with agent_start and is
 // over with agent_settled; agent_end comes before it, once per attempt of a run that retries). Work
 // the child starts by itself (a background process's end wakes it) is told as `working`, its end as
-// a result again. The snapshot's facts come first and the records after it in order: the session
-// is the child's follower (host.ts ChildFollower), its replica keeps that order.
+// a result again. The work is not over while a message the agent gave is not taken yet (the child
+// tells it: harness_taken, with the id of its request): a run the child began by itself before it
+// (the ends of its tasks, taken as a turn when a new agent of a stored session starts) ends
+// nothing; the message goes into that run, or starts the next, and the work ends with the run that
+// took it. The snapshot's facts come first and the records after it in order: the session is the
+// child's follower (host.ts ChildFollower), its replica keeps that order.
 
 import type { HarnessState, RunMode } from "#protocol/state.ts";
 import type { Task } from "#protocol/tasks.ts";
@@ -40,6 +44,8 @@ export type SubagentStart = ({ sessionFile: string; cwd?: never } | { cwd: strin
   model?: string;
   /** Outlives this agent (nothing waits for it). */
   background: boolean;
+  /** The agent's message comes once it is followed (the task's prompt): its work is on from the start. */
+  given?: boolean;
 };
 
 type Message = { role?: string; content?: unknown; stopReason?: string; errorMessage?: string; usage?: { cost?: { total?: number } } };
@@ -63,8 +69,12 @@ export class SubagentSession implements ChildFollower {
   /** The messages of its branch: its snapshot's, and one more each message_end (the next lane place). */
   messages = 0;
   private finalText = "";
-  /** Texts the agent sent; other user messages are the operator's steering. */
-  private readonly ownMessages: string[] = [];
+  /** The agent's messages given and not sent yet (give, then send). */
+  private announced = 0;
+  /** The requests of the agent's messages sent and not taken yet; a message taken of another request is the operator's steering. */
+  private readonly awaiting = new Set<string>();
+  /** The text of the last user message of the child: what a taken message of the operator's said. */
+  private lastUserText: string | undefined;
   private stopping = false;
   /** Its agent ended: its session's next work needs a new one. */
   private ended = false;
@@ -77,8 +87,6 @@ export class SubagentSession implements ChildFollower {
   private settled = true;
   /** Its work is going on and its end is to be told. */
   private working = false;
-  /** The agent's work was sent and the child has not taken it yet: its state still says what it was before. */
-  private sent = false;
   /** Its tasks, as its state last had them. */
   private tasks: Task[] = [];
   /** The last run's end (its last agent_end, or its settle), told when the work is over. */
@@ -89,7 +97,7 @@ export class SubagentSession implements ChildFollower {
     this.running = child.running;
     this.messages = child.messages;
     this.settled = child.state.settled;
-    this.working = !child.state.settled;
+    this.working = this.pending() || !child.state.settled;
     this.tasks = child.state.tasks;
     this.emit({ kind: "tasks", tasks: this.tasks });
   }
@@ -130,10 +138,11 @@ export class SubagentSession implements ChildFollower {
    */
   private exited(code: number | null, error: string | undefined): void {
     this.ended = true;
-    if (this.running || this.working || this.sent) {
+    if (this.running || this.working) {
       this.running = false;
       this.working = false;
-      this.sent = false;
+      this.announced = 0;
+      this.awaiting.clear();
       this.ending = undefined;
       const stopped = this.stopping;
       this.stopping = false;
@@ -157,6 +166,12 @@ export class SubagentSession implements ChildFollower {
   /** Follows the subagent from its start: the session is its follower before the child is attached, so nothing of its run comes unseen. */
   static async start(children: ChildAgents, start: SubagentStart): Promise<SubagentSession> {
     const session = new SubagentSession();
+    if (start.given === true) {
+      // before the child is followed: a run of its own that ends while it is attached ends nothing
+      session.give();
+    } else {
+      // followed again as it is (a background subagent restored)
+    }
     const child = await children.start(
       {
         ...(start.sessionFile !== undefined ? { sessionFile: start.sessionFile } : { cwd: start.cwd }),
@@ -205,13 +220,8 @@ export class SubagentSession implements ChildFollower {
             // free, or not reported
           }
         } else if (message.role === "user") {
-          const text = textOf(message);
-          const own = this.ownMessages.indexOf(text);
-          if (own >= 0) {
-            this.ownMessages.splice(own, 1);
-          } else {
-            this.emit({ kind: "operator", text });
-          }
+          // whose it is, its harness_taken tells (none: an event's, another session's)
+          this.lastUserText = textOf(message);
         } else {
           // tool results and custom messages
         }
@@ -235,6 +245,20 @@ export class SubagentSession implements ChildFollower {
         } else {
           // not a file change
         }
+        break;
+      }
+      case "harness_taken": {
+        const request = String(record.request);
+        if (this.awaiting.delete(request)) {
+          // the agent's message taken: the work ends as the run that took it ends
+          this.ending = undefined;
+          this.check();
+        } else if (this.lastUserText !== undefined) {
+          this.emit({ kind: "operator", text: this.lastUserText });
+        } else {
+          // the operator's command, handled without a message
+        }
+        this.lastUserText = undefined;
         break;
       }
       case "harness_interaction_request":
@@ -289,14 +313,11 @@ export class SubagentSession implements ChildFollower {
   }
 
   /**
-   * The child took work (a run began, or its state says it works): the agent's, sent; or its own,
-   * which wakes a work that was told over.
+   * The child works (a run began, or its state says it works): within the work going on (the agent's
+   * given, or its own), or its own, which wakes a work that was told over.
    */
   private took(): void {
-    if (this.sent) {
-      this.sent = false;
-      this.working = true;
-    } else if (!this.working) {
+    if (!this.working) {
       this.working = true;
       this.ending = undefined;
       this.emit({ kind: "working" });
@@ -305,13 +326,25 @@ export class SubagentSession implements ChildFollower {
     }
   }
 
-  /** The work is over once the child's state says it is settled and its last run has settled: its result, as that run ended. */
+  /** Whether a message of the agent's has not reached the child yet: given and not sent, or sent and not taken. */
+  private pending(): boolean {
+    return this.announced > 0 || this.awaiting.size > 0;
+  }
+
+  /**
+   * The work is over once the child's state says it is settled, its last run has settled and every
+   * message the agent sent it was taken: its result, as that run ended. A message still queued when
+   * the work was stopped (by the agent, or its run by the operator) ends nothing more: the work is
+   * over, stopped; its taking later is work of the child's own.
+   */
   private check(): void {
-    if (this.working && !this.sent && this.settled && !this.running) {
+    const stopped = this.stopping || this.ending?.outcome === "stopped";
+    if (this.working && this.settled && !this.running && this.announced === 0 && (this.awaiting.size === 0 || stopped)) {
       const ending = this.stopping ? { outcome: "stopped" as const } : (this.ending ?? { outcome: "done" as const });
       this.working = false;
       this.ending = undefined;
       this.stopping = false;
+      this.awaiting.clear();
       this.emit({ kind: "result", outcome: ending.outcome, text: this.finalText, ...(ending.error !== undefined ? { error: ending.error } : {}) });
     } else {
       // its work goes on, or none is followed
@@ -334,21 +367,54 @@ export class SubagentSession implements ChildFollower {
     return () => this.recordListeners.delete(listener);
   }
 
-  /** The agent's task (in its mode), its next work, or the operator's steering: the subagent's next message, with the machine the agent's operator writes from. */
-  async send(text: string, from: "agent" | "operator", mode: RunMode, machine?: string): Promise<void> {
-    if (from === "agent") {
-      this.ownMessages.push(text);
-      if (!this.working) {
-        // new work: its state says settled until the child takes it
-        this.sent = true;
-        this.ending = undefined;
-      } else {
-        // a message to work going on
-      }
+  /**
+   * The agent's message is coming (the task's prompt, its next message): the work is on, and not
+   * over until the child took it. Told before anything is awaited, so no settle meanwhile ends it.
+   */
+  give(): void {
+    this.announced += 1;
+    if (!this.working) {
+      // new work, the agent's: no `working` told
+      this.working = true;
+      this.ending = undefined;
     } else {
-      // the operator's steering shows as an operator event when the child takes it
+      // a message to work going on
     }
-    await this.child.call({ type: "harness_prompt", text, mode, ...(machine !== undefined ? { machine } : {}) });
+  }
+
+  /** A message given that will not be sent (its start failed on the way). */
+  withdraw(): void {
+    this.announced = Math.max(0, this.announced - 1);
+    this.working = this.running || !this.settled || this.pending();
+  }
+
+  /**
+   * The agent's task (in its mode), its next work, or the operator's steering: the subagent's next
+   * message, with the machine the agent's operator writes from. The agent's is given first (give);
+   * one not given is given now.
+   */
+  async send(text: string, from: "agent" | "operator", mode: RunMode, machine?: string): Promise<void> {
+    if (from === "agent" && this.announced === 0) {
+      this.give();
+    } else {
+      // given already, or the operator's steering (an operator event when the child takes it)
+    }
+    const { request, answer } = this.child.prompt({ text, mode, ...(machine !== undefined ? { machine } : {}) });
+    if (from === "agent") {
+      // sent: awaited until the child tells it taken, its request named before any record can come
+      this.announced -= 1;
+      this.awaiting.add(request);
+    } else {
+      // the operator's: not the work's to wait for
+    }
+    try {
+      await answer;
+    } catch (error) {
+      // never taken: it holds the work no more
+      this.awaiting.delete(request);
+      this.working = this.running || !this.settled || this.pending();
+      throw error;
+    }
   }
 
   /** Its runs take this model reference from now on. */
@@ -360,6 +426,8 @@ export class SubagentSession implements ChildFollower {
   async stopWork(): Promise<void> {
     this.stopping = true;
     await this.child.call({ type: "harness_work_stop" });
+    // settled already, a message of the agent's still queued (its run stopped before it took it): nothing more will change
+    this.check();
   }
 
   /** Stops following a subagent whose agent ended: nothing of it to call. */
@@ -385,7 +453,7 @@ export class SubagentSession implements ChildFollower {
   }
 
   get info(): { session: string; sessionFile?: string; agentId: string; working: boolean; tasks: Task[] } {
-    return { session: this.child.sessionId, ...(this.child.sessionFile !== undefined ? { sessionFile: this.child.sessionFile } : {}), agentId: this.child.agentId, working: this.working || this.sent, tasks: this.tasks };
+    return { session: this.child.sessionId, ...(this.child.sessionFile !== undefined ? { sessionFile: this.child.sessionFile } : {}), agentId: this.child.agentId, working: this.working, tasks: this.tasks };
   }
 
   /** The subagent's last answer (a background subagent that finished while nobody followed it). */

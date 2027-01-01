@@ -33,16 +33,20 @@ function storedSession(file: string, cwd: string): void {
 
 /**
  * Subagents over children the test plays: each launch is kept, a new session gets a stored file in
- * its cwd, every prompt is kept and answered as `answer` says (at once by default); a child's exit
- * is told to its listeners when the test says so.
+ * its cwd, every prompt is kept (with its request's id) and answered as `answer` says (at once by
+ * default), a model set as `set` says; the next launch is followed from the snapshot the test sets
+ * (`launching`: a run of its own in flight, the records that come before its start returns); a
+ * child's exit is told to its listeners when the test says so.
  */
-function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> = () => Promise.resolve(undefined)) {
+function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> = () => Promise.resolve(undefined), set: () => Promise<unknown> = () => Promise.resolve(undefined)) {
   const root = mkdtempSync(join(dir, "case-"));
   const calls: string[] = [];
   const entries: { customType: string; data: unknown }[] = [];
   const sessionsDir = join(root, "sessions");
   const launches: ChildLaunch[] = [];
   const prompts: string[] = [];
+  const requests: string[] = [];
+  let launching: { running: boolean; early: ChildRecord[] } = { running: false, early: [] };
   const children: { say: (...records: ChildRecord[]) => void; exit: (code: number | null) => void }[] = [];
   const childAgents: ChildAgents = {
     start: (launch, follower) => {
@@ -55,7 +59,9 @@ function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> =
       } else {
         sessionFile = launch.sessionFile; // its stored session
       }
-      follower.load({ running: false, messages: 1, state: initialHarnessState() });
+      follower.load({ running: launching.running, messages: 1, state: { ...initialHarnessState(), settled: !launching.running } });
+      launching.early.forEach((record) => follower.record(record));
+      launching = { running: false, early: [] };
       const exitListeners = new Set<(code: number | null, error: string | undefined) => void>();
       const agent: ChildAgent = {
         agentId: `a${launches.length}`,
@@ -70,12 +76,24 @@ function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> =
           if (record.type === "harness_prompt") {
             prompts.push(String(record.text));
             return answer(String(record.text)) as Promise<never>;
+          } else if (record.type === "harness_set") {
+            return set() as Promise<never>;
           } else {
             // other calls answer nothing
             return Promise.resolve(undefined as never);
           }
         },
-        detach: () => Promise.resolve(),
+        prompt: (record) => {
+          calls.push("harness_prompt");
+          prompts.push(record.text);
+          const request = `r${prompts.length}`;
+          requests.push(request);
+          return { request, answer: answer(record.text) };
+        },
+        detach: () => {
+          calls.push("detach");
+          return Promise.resolve();
+        },
         background: () => Promise.resolve(),
         close: () => Promise.resolve(),
       };
@@ -103,19 +121,29 @@ function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> =
     await subagents.begin(task.id);
     return task;
   };
-  /** The last child's run ends with its answer. */
-  const ends = () =>
+  /** The last prompt enters the child's context: its message, and the child telling it taken. */
+  const takes = (): ChildRecord[] => [
+    { type: "message_end", message: { role: "user", content: [{ type: "text", text: prompts.at(-1) ?? "" }] } },
+    { type: "harness_taken", request: requests.at(-1) ?? "" },
+  ];
+  /** The last child takes the last prompt in a run that ends with its answer. */
+  const ends = (text = "done") =>
     children.at(-1)?.say(
       { type: "agent_start" },
       { type: "harness_state", state: { ...initialHarnessState(), settled: false } },
-      { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" } },
+      ...takes(),
+      { type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" } },
       { type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }] },
       { type: "agent_settled", aborted: false },
       { type: "harness_state", state: initialHarnessState() },
     );
   /** The texts of the events the journal recorded. */
   const events = () => entries.filter((entry) => entry.customType === "harness-event").map((entry) => String((entry.data as { text?: unknown }).text));
-  return { root, sessionsDir, launches, prompts, calls, children, started, start, ends, book, events, subagents };
+  /** The next launch is followed from a snapshot with a run of its own in flight, `early` coming before its start returns. */
+  const launchRunning = (early: ChildRecord[]) => {
+    launching = { running: true, early };
+  };
+  return { root, sessionsDir, launches, prompts, calls, children, started, start, ends, takes, launchRunning, book, events, subagents };
 }
 
 test("past its expected time, and each time the time doubles, a subagent's event says how long it ran, its cost, its last line, its own tasks with their last lines", async () => {
@@ -203,7 +231,7 @@ test("a subagent's agent that exits under its prompt's call: its exit ends the t
 });
 
 test("a subagent whose agent died, a task of its own still running: its next work under its name starts its session's agent again, the same task", async () => {
-  const { root, launches, prompts, start, children, book, ends } = setup();
+  const { root, launches, prompts, start, children, book, ends, takes } = setup();
   const own = (id: string) => ({ id, kind: "command" as const, title: "checks", state: "running" as const, startedAt: 0, resultMode: "build" as const, facts: { command: "checks", cwd: root, log: join(root, `${id}.log`), outputBytes: 0, outputLines: 0 } });
 
   // in the middle of its work
@@ -221,6 +249,7 @@ test("a subagent whose agent died, a task of its own still running: its next wor
   children.at(-1)?.say(
     { type: "agent_start" },
     { type: "harness_state", state: { ...initialHarnessState(), settled: false, tasks: [own("t2")] } },
+    ...takes(),
     { type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }] },
     { type: "agent_settled", aborted: false },
     { type: "harness_state", state: { ...initialHarnessState(), tasks: [own("t2")] } },
@@ -232,6 +261,74 @@ test("a subagent whose agent died, a task of its own still running: its next wor
   assert.equal(launches[2]?.sessionFile, join(root, "new", "crashed-1.jsonl"));
   ends();
   assert.equal(book.get(first.id)?.state, "done");
+});
+
+/** A run of the subagent's own (the ends of its tasks that ended with its dead agent, taken as a turn) answering `text` and settling. */
+const ownRunEnds = (text: string): ChildRecord[] => [
+  { type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" } },
+  { type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }] },
+  { type: "agent_settled", aborted: false },
+  { type: "harness_state", state: initialHarnessState() },
+];
+
+test("a restarted subagent's own run, in flight across its attach and settling before it took its agent's prompt, ends nothing: the prompt reaches it, its task ends once, after the run that took it", async () => {
+  const { root, prompts, start, started, subagents, children, book, ends, events, launchRunning } = setup();
+  const first = await start({ name: "restarted", cwd: root });
+  ends();
+  assert.equal(book.get(first.id)?.state, "done");
+  assert.equal(events().length, 1);
+
+  // its own run settles while its agent is attached, before the start returns
+  launchRunning(ownRunEnds("the reader ended"));
+  const again = await started({ name: "restarted", cwd: root });
+  assert.equal(book.get(again.id)?.state, "running", "its own run ended nothing");
+  await subagents.begin(again.id);
+  assert.equal(prompts.at(-1), "the task", "the prompt reached the new agent");
+  assert.equal(book.get(again.id)?.state, "running", "its prompt not taken yet");
+  ends("going on");
+  assert.equal(book.get(again.id)?.state, "done");
+  const task = book.get(again.id);
+  assert.equal(task?.kind === "subagent" ? task.facts.report : undefined, "going on", "the answer of the run that took it");
+  assert.equal(events().length, 2, "its end told once");
+
+  // its own run in flight at the attach, settling after the prompt was sent and before the child took it
+  launchRunning([]);
+  const third = await start({ name: "restarted", cwd: root });
+  children.at(-1)?.say(...ownRunEnds("the server ended"));
+  assert.equal(book.get(third.id)?.state, "running", "a run begun before its prompt was taken ends nothing");
+  ends("went on");
+  assert.equal(book.get(third.id)?.state, "done");
+  const ended = book.get(third.id);
+  assert.equal(ended?.kind === "subagent" ? ended.facts.report : undefined, "went on");
+  assert.equal(events().length, 3, "its end told once");
+});
+
+test("a subagent followed still (done, a task of its own running) given its next work: a change of its tasks while its model is set keeps the session for that work", async () => {
+  let setModel: () => void = () => undefined;
+  const { root, start, subagents, children, book, calls, ends, takes, events } = setup(undefined, undefined, () => new Promise((resolve) => (setModel = () => resolve(undefined))));
+  const own = (ended: boolean) => ({ id: "t1", kind: "command" as const, title: "server", state: ended ? ("done" as const) : ("running" as const), startedAt: 0, ...(ended ? { endedAt: 1 } : {}), resultMode: "build" as const, facts: { command: "server", cwd: root, log: join(root, "t1.log"), outputBytes: 0, outputLines: 0 } });
+  const first = await start({ name: "server", cwd: root });
+  children.at(-1)?.say(
+    { type: "agent_start" },
+    { type: "harness_state", state: { ...initialHarnessState(), settled: false, tasks: [own(false)] } },
+    ...takes(),
+    ...ownRunEnds("serving").slice(0, 3),
+    { type: "harness_state", state: { ...initialHarnessState(), tasks: [own(false)] } },
+  );
+  assert.equal(book.get(first.id)?.state, "done", "its work over, its server running");
+
+  const starting = subagents.start({ name: "server", prompt: "the next task", model: "scenario/scripted", mode: "build", resultMode: "build", foreground: false, expectMs: 3_600_000, pi: undefined as never, ctx: undefined as never, cwd: root });
+  await until(() => calls.includes("harness_set"), "its model being set");
+  // its server ends meanwhile: no task of it runs
+  children.at(-1)?.say({ type: "harness_state", state: { ...initialHarnessState(), tasks: [own(true)] } });
+  assert.ok(!calls.includes("detach"), "the session kept for its next work");
+  setModel();
+  const next = await starting;
+  assert.equal(next.id, first.id);
+  await subagents.begin(next.id);
+  ends("next done");
+  assert.equal(book.get(first.id)?.state, "done");
+  assert.equal(events().length, 2, "each work's end told once");
 });
 
 test("a prompt that never reaches its subagent, its agent alive: the task fails and says so, the call's error rethrown", async () => {

@@ -10,6 +10,7 @@ import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { entry } from "#protocol/app-root.ts";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
+import { forwardedId } from "#protocol/hap.ts";
 import { uuidv7 } from "@earendil-works/pi-ai";
 
 /** The library's rule for a session id (assertValidSessionId). */
@@ -1987,7 +1988,7 @@ export class Hub {
   private forward(connection: Connection, agentId: string, record: AgentRecord): void {
     const entry = this.agents.get(agentId);
     // the client's id of the request and the one the agent gets (made unique among connections)
-    const forwarded = record.id !== undefined ? `${connection.id}.${String(record.id)}` : undefined;
+    const forwarded = record.id !== undefined ? forwardedId(connection.id, String(record.id)) : undefined;
     this.telemetry.log({ event: "hap", connection: connection.id, agent: agentId, req: String(record.id ?? ""), type: String(record.type), ...(forwarded !== undefined ? { forwarded } : {}) });
     if (entry === undefined) {
       connection.send({ k: "hap", agent: agentId, rec: { type: "harness_response", id: String(record.id ?? ""), ok: false, error: { code: "not_found", message: `no agent ${agentId}` } } });

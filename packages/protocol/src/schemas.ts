@@ -595,6 +595,10 @@ export const HAP_EVENT_SCHEMAS = {
     { type: Type.Literal("harness_unwritten"), entries: Type.Array(Any("A session entry")), rev: Int("Its revision: the greater is newer") },
     "The entries the session holds while it has written no file (before its conversation: what it loaded), whole at each change (a whole value: to a slow reader, only the latest); empty once its file is written (the journal has them).",
   ),
+  harness_taken: Obj(
+    { type: Type.Literal("harness_taken"), request: Str("The id the prompt's client gave its harness_prompt") },
+    "An operator's harness_prompt is taken: its message entered the session's context (after its user message_end), or it was handled without one (a command); how the agent that gave a subagent its work knows the work reached it.",
+  ),
   harness_lane: Obj(
     {
       type: Type.Literal("harness_lane"),

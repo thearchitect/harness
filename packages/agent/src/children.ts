@@ -151,6 +151,10 @@ export class HubChildren implements ChildAgents {
         return () => exitListeners.delete(listener);
       },
       call: (record) => connection.call(agent.id, record),
+      prompt: (record) => {
+        const { id, answer } = connection.sent(agent.id, { type: "harness_prompt", ...record });
+        return { request: id, answer };
+      },
       detach: async () => {
         off();
         offExit();

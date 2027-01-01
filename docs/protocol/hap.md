@@ -20,6 +20,14 @@ id (`ok` with `data`, or `error` with `code` and `message`). The hub rewrites id
 the agent and back, so clients choose ids freely and only the asking client gets the answer. pi's
 commands get pi's `response` records the same way.
 
+The answer to an operator's `harness_prompt` says how it was accepted (`disposition`: `handled`,
+`started`, `queued`), not that the model has it: a message queued into a run goes into its context
+at the run's next step. When it does (after its user `message_end`), or at once when it was handled
+without a message (a command), the agent writes `harness_taken { request }` into its stream,
+`request` being the id the prompt's client gave it (the hub forwards a request under
+`<client>.<id>`). The agent that gave a subagent its work knows by it that the work reached the
+subagent: a run the subagent began by itself before it ends none of that work.
+
 A request that does not match its schema is answered with `invalid_record` and does nothing.
 
 ## Snapshot and stream

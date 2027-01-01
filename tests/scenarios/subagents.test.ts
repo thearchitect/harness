@@ -385,19 +385,28 @@ export const scenario = defineScenario({
         stand.script([
           { toolCalls: [subagent("crashed", "Go on.")] },
           { text: "gave crashed its next work" },
-          // its new agent takes the work and the end of its task that ended with the dead agent: a turn each
-          { agent: "crashed", text: "going on" },
+          // its new agent wakes by itself first (the end of its task that ended with the dead agent), held until the parent's task_start has returned
+          { agent: "crashed", text: "the reader ended", on: "event", until: "crashed woke" },
+          // the parent's work reaches it in that run: its answer is the task's report
           { agent: "crashed", text: "going on" },
           { text: "crashed went on", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "crashed: go on", mode: "build" });
-        await until(main.model, () => (says(main.model, "assistant", "crashed went on") && !main.model.running) || says(main.model, "toolResult", "no agent"), "its next work's end");
+        await until(main.model, () => (says(main.model, "assistant", "gave crashed its next work") && !main.model.running) || says(main.model, "toolResult", "no agent"), "its next work given");
         assert.ok(!says(main.model, "toolResult", "no agent"), "the work reached a live agent");
+        stand.open("crashed woke");
+        await until(main.model, () => says(main.model, "assistant", "crashed went on") && !main.model.running, "its next work's end");
         const task = main.model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.name === "crashed");
         assert.equal(task?.id, failed?.id, "its one task");
         assert.equal(task?.state, "done");
         assert.equal(task?.kind === "subagent" ? task.facts.report : undefined, "going on");
         assert.ok(!says(main.model, "assistant", "(no scripted turn)"), "its end told once");
+        const ends = main.model.items.filter((item) => item.kind === "message" && item.message.role === "custom" && JSON.stringify(item.message.content).includes(`${task?.id} @crashed: done`));
+        assert.equal(ends.length, 1, "its end told once");
+        // its own run took the parent's work: the run it began by itself had none of it, the next request of that run has it
+        const [woken, steered] = (stand.requests() as { agent: string; context: { messages: unknown[] } }[]).filter((request) => request.agent === "crashed").slice(-2);
+        assert.ok(!JSON.stringify(woken?.context.messages).includes("Go on."), "its own run began before the work came");
+        assert.ok(JSON.stringify(steered?.context.messages).includes("Go on."), "the work went into that run");
       },
     },
     {
