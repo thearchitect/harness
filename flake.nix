@@ -17,7 +17,7 @@
   # Telegram: telegram-mcp, the agents' MCP server, by its release tag, built from its uv.lock with
   # uv2nix (nix/telegram-mcp.nix). nix/update.sh moves its tag to its latest release.
   inputs.telegram-mcp = {
-    url = "github:chigwell/telegram-mcp/v3.5.94";
+    url = "github:chigwell/telegram-mcp/v3.5.97";
     flake = false;
   };
   inputs.pyproject-nix = {

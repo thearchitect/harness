@@ -44,8 +44,11 @@ function read(path: string): Json {
   if (!existsSync(path)) {
     return {};
   } else {
-    const parsed = parse(readFileSync(path, "utf8")) as unknown;
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+    // a leading BOM is magic-context's to accept (it strips one) and comment-json's to refuse
+    const parsed = parse(readFileSync(path, "utf8").replace(/^\uFEFF/, "")) as unknown;
+    // a plain object only: comment-json boxes a top-level primitive (a Number, a String, a Boolean,
+    // its CommentNull for null) to keep its comments, which no object test alone refuses
+    if (typeof parsed === "object" && parsed !== null && Object.getPrototypeOf(parsed) === Object.prototype) {
       return parsed as Json;
     } else {
       throw new Error(`${path}: not an object`);

@@ -90,6 +90,22 @@ test("no file at all: written with the forced settings", () => {
   assert.deepEqual(mcView(paths), { historian: { model: undefined, source: "default" } });
 });
 
+test("a file that starts with a BOM is read as magic-context reads it, its comments kept", () => {
+  const paths = setup(`\uFEFF${USER}`);
+  mcForce(paths);
+  assert.match(readFileSync(paths.user, "utf8"), /\/\/ the historian writes the summaries/);
+  assert.deepEqual(json(paths.user).embedding, FORCED.embedding);
+  assert.equal(mcView(paths).historian.model, "deepseek/deepseek-flash");
+});
+
+test("a file whose value is not an object is refused, never read as empty", () => {
+  for (const text of ["// nothing yet\nnull\n", "1\n", '"x"\n', "[]\n"]) {
+    const paths = setup(text);
+    assert.throws(() => mcForce(paths), /not an object/, JSON.stringify(text));
+    assert.equal(readFileSync(paths.user, "utf8"), text, "the file is left as it is");
+  }
+});
+
 test("a string entry stays a string, its level the block's; an object keeps its shape with its own level", () => {
   const plain = setup(USER);
   mcSet(plain, { key: "historian", choice: { provider: "c", id: "d", thinking: "high" } }, resolve);

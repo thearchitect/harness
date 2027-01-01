@@ -1,9 +1,9 @@
 Package: @cortexkit/pi-magic-context
-Version: 0.49.184
+Version: 0.49.187
 Until: the CortexKit plugin that replaces this one, if it lets a host set the config directory (cortexkit/magic-context#1233: declined for this plugin), and reads session notes by project
 Test: tests/smoke/magic-context.test.ts
 
-pi-magic-context 0.49.184: its data's directory is its own variable (MAGIC_CONTEXT_STORAGE_DIR), its
+pi-magic-context 0.49.187: its data's directory is its own variable (MAGIC_CONTEXT_STORAGE_DIR), its
 user configuration's is only $XDG_CONFIG_HOME|~/.config + cortexkit/magic-context.jsonc — shared with
 every magic-context of the machine (pi, OpenCode). harness keeps its own, apart, in its home: with
 MAGIC_CONTEXT_CONFIG_DIR set (absolute) the user's file is $MAGIC_CONTEXT_CONFIG_DIR/magic-context.jsonc,
@@ -33,9 +33,9 @@ read by ids, it is shown for this session's notes only. ctx_note's description s
 by the project and no longer points to memory (ctx_memory is off). tests/smoke/magic-context.test.ts
 proves the sharing; the golden tools hold the text.
 
-diff -ru a/dist/index-fy2stwkm.js b/dist/index-fy2stwkm.js
---- a/dist/index-fy2stwkm.js
-+++ b/dist/index-fy2stwkm.js
+diff -ru a/dist/index-9mm2df8w.js b/dist/index-9mm2df8w.js
+--- a/dist/index-9mm2df8w.js
++++ b/dist/index-9mm2df8w.js
 @@ -296,9 +296,9 @@
  
  ${rows}${footer}`;
@@ -175,9 +175,9 @@ diff -ru a/dist/index-fy2stwkm.js b/dist/index-fy2stwkm.js
  - note — parked follow-ups with their recorded text; "did we leave a follow-up"
  Use from/to to restrict every source to an inclusive UTC date range.`;
  
-diff -ru a/dist/index-g7z1bgt4.js b/dist/index-g7z1bgt4.js
---- a/dist/index-g7z1bgt4.js
-+++ b/dist/index-g7z1bgt4.js
+diff -ru a/dist/index-f9b3gacd.js b/dist/index-f9b3gacd.js
+--- a/dist/index-f9b3gacd.js
++++ b/dist/index-f9b3gacd.js
 @@ -2418,6 +2418,7 @@
    const notes = [
      ...getNotes(args.db, {
@@ -186,9 +186,9 @@ diff -ru a/dist/index-g7z1bgt4.js b/dist/index-g7z1bgt4.js
        type: "session",
        status: NOTE_SEARCHABLE_STATUSES
      }),
-diff -ru a/dist/index-jthm72g2.js b/dist/index-jthm72g2.js
---- a/dist/index-jthm72g2.js
-+++ b/dist/index-jthm72g2.js
+diff -ru a/dist/index-1vmpa8j5.js b/dist/index-1vmpa8j5.js
+--- a/dist/index-1vmpa8j5.js
++++ b/dist/index-1vmpa8j5.js
 @@ -107,14 +107,42 @@
  }
  function getNoteByIdInScope(db, noteId, scope) {
@@ -313,9 +313,9 @@ diff -ru a/dist/index-jthm72g2.js b/dist/index-jthm72g2.js
      };
    })).immediate();
  }
-diff -ru a/dist/index-v6500xjf.js b/dist/index-v6500xjf.js
---- a/dist/index-v6500xjf.js
-+++ b/dist/index-v6500xjf.js
+diff -ru a/dist/index-0gnwhd45.js b/dist/index-0gnwhd45.js
+--- a/dist/index-0gnwhd45.js
++++ b/dist/index-0gnwhd45.js
 @@ -1971,7 +1971,14 @@
      return xdg;
    return join(homeDir(), ".config");
