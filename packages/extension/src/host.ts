@@ -9,6 +9,7 @@ import type { Lane } from "#protocol/state.ts";
 import type { LimitedProvider, Limits } from "#protocol/limits.ts";
 import type { TtyChange } from "#protocol/tty.ts";
 import type { AgentSettingGroup, HubOp, HubOps } from "#protocol/hub.ts";
+import type { Logger } from "#protocol/log.ts";
 
 /** The agent's own operations on its hub (the agent is a client of it). */
 export interface HubRequests {
@@ -82,6 +83,8 @@ export interface ChildAgents {
 
 export interface ExtensionHost {
   readonly interactions: Interactions;
+  /** The agent's log: what fails where nobody awaits it (a task's output, work after a reload) is recorded here. */
+  readonly log: Logger;
   /** The whole state after every change; the host forwards it to clients. */
   publishState(state: HarnessState): void;
   /** A record of the foreground subagent's run, for the clients (`harness_lane`). */

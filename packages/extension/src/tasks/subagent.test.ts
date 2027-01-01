@@ -194,6 +194,38 @@ test("a subagent's agent that exits under its prompt's call: its exit ends the t
   assert.match(events()[0] ?? "", /its agent exited \(code none\)/);
 });
 
+test("a subagent whose agent died, a task of its own still running: its next work under its name starts its session's agent again, the same task", async () => {
+  const { root, launches, prompts, start, children, book, ends } = setup();
+  const own = (id: string) => ({ id, kind: "command" as const, title: "checks", state: "running" as const, startedAt: 0, resultMode: "build" as const, facts: { command: "checks", cwd: root, log: join(root, `${id}.log`), outputBytes: 0, outputLines: 0 } });
+
+  // in the middle of its work
+  const first = await start({ name: "crashed", cwd: root });
+  children.at(-1)?.say({ type: "agent_start" }, { type: "harness_state", state: { ...initialHarnessState(), settled: false, tasks: [own("t1")] } });
+  children.at(-1)?.exit(137);
+  assert.equal(book.get(first.id)?.state, "failed");
+  const again = await start({ name: "crashed", cwd: root });
+  assert.equal(again.id, first.id, "its one task goes on");
+  assert.equal(launches.length, 2, "a new agent");
+  assert.equal(launches[1]?.sessionFile, join(root, "new", "crashed-1.jsonl"), "of its own session");
+  assert.equal(prompts.at(-1), "the task", "the new agent takes the work");
+
+  // between runs: its run over, a background process of its own running when its agent exits
+  children.at(-1)?.say(
+    { type: "agent_start" },
+    { type: "harness_state", state: { ...initialHarnessState(), settled: false, tasks: [own("t2")] } },
+    { type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }] },
+    { type: "agent_settled", aborted: false },
+    { type: "harness_state", state: { ...initialHarnessState(), tasks: [own("t2")] } },
+  );
+  assert.equal(book.get(first.id)?.state, "done");
+  children.at(-1)?.exit(0);
+  await start({ name: "crashed", cwd: root });
+  assert.equal(launches.length, 3, "a new agent again");
+  assert.equal(launches[2]?.sessionFile, join(root, "new", "crashed-1.jsonl"));
+  ends();
+  assert.equal(book.get(first.id)?.state, "done");
+});
+
 test("a prompt that never reaches its subagent, its agent alive: the task fails and says so, the call's error rethrown", async () => {
   const { root, started, subagents, book, events } = setup(undefined, () => Promise.reject(new Error("the hub went away")));
   const task = await started({ name: "unreached", cwd: root });

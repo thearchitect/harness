@@ -14,6 +14,7 @@ import { after, test } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { watched } from "#testkit/watchdog.ts";
 import { Interrupts } from "../core/interrupts.ts";
+import { Logger } from "#protocol/log.ts";
 import { Commands } from "../tasks/command.ts";
 import { Journal } from "../tasks/journal.ts";
 import { TaskBook } from "../tasks/tasks.ts";
@@ -32,7 +33,7 @@ type Result = {
 type Tool = { name: string; execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: undefined, ctx: ExtensionContext): Promise<Result> };
 
 /** bash as registered: the extension API as far as the builtins use it, a context of one session. */
-function bash(parts = { commands: new Commands({ book: new TaskBook(() => undefined), journal: new Journal() }), calls: new BashCalls() }): (command: string, timeout?: number) => Promise<Result> {
+function bash(parts = { commands: new Commands({ book: new TaskBook(() => undefined), journal: new Journal(), log: new Logger("agent", () => undefined) }), calls: new BashCalls() }): (command: string, timeout?: number) => Promise<Result> {
   const tools = new Map<string, Tool>();
   const pi = { registerTool: (tool: Tool) => tools.set(tool.name, tool) } as unknown as ExtensionAPI;
   registerBuiltins(pi, { interrupts: new Interrupts(), agentDir: dir, commands: parts.commands, mode: () => "plan", calls: parts.calls });
@@ -116,7 +117,7 @@ test("bash: the answer gives the last 20 lines of what the command showed, and i
 
 /** bash with its tasks and calls at hand, and a gate file its commands wait for. */
 function handing(): { run: (command: string, timeout?: number) => Promise<Result>; commands: Commands; calls: BashCalls; gate: string; open(): void } {
-  const commands = new Commands({ book: new TaskBook(() => undefined), journal: new Journal() });
+  const commands = new Commands({ book: new TaskBook(() => undefined), journal: new Journal(), log: new Logger("agent", () => undefined) });
   const calls = new BashCalls();
   const gate = join(dir, `gate-${Math.random().toString(36).slice(2)}`);
   return { run: bash({ commands, calls }), commands, calls, gate, open: () => writeFileSync(gate, "") };

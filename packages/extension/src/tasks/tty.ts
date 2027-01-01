@@ -154,6 +154,11 @@ export type TtyOptions = {
   clock?: Clock;
   /** Each change of its screen, numbered: to the windows that show it (ExtensionHost.tellTty). */
   tell: (change: TtyChange) => void;
+  /**
+   * The handling of its output broke (its mask threw), told once: nothing more it writes is shown
+   * from then on; its owner ends it. Never thrown into the terminal's stream (the agent would die of it).
+   */
+  fault: (error: Error) => void;
 };
 
 export class TtyRun {
@@ -177,6 +182,8 @@ export class TtyRun {
   /** Its end, once its program exited and its screen and logs are whole. */
   exit: TtyExit | undefined;
   private closed: Promise<void> | undefined;
+  /** Whether the handling of its output broke (`TtyOptions.fault`). */
+  private broken = false;
 
   constructor(options: TtyOptions) {
     this.clock = options.clock ?? systemClock;
@@ -193,16 +200,44 @@ export class TtyRun {
     this.stream = new ScreenStream({ cols, rows, scrollback: TTY_SCROLLBACK });
     this.cast.write(`${JSON.stringify({ version: 2, width: cols, height: rows, timestamp: Math.floor(this.startedAt / 1000), env: { TERM: "xterm-256color", SHELL: options.shell.shellPath ?? "" } })}\n`);
     this.logLine(`[tty] started ${cols}x${rows}: ${options.command}`);
+    const failed = (error: unknown): void => {
+      if (this.broken) {
+        // told already
+      } else {
+        this.broken = true;
+        options.fault(error instanceof Error ? error : new Error(String(error)));
+      }
+    };
     this.stream.onChange((change) => {
-      this.recorded(change);
-      options.tell(change);
-      this.drawScreen();
+      try {
+        this.recorded(change);
+        options.tell(change);
+        this.drawScreen();
+      } catch (error) {
+        failed(error);
+      }
     });
     const shell = getShellConfig(options.shell.shellPath);
     const script = `${options.shell.commandPrefix}\n${options.command}`;
     const env = { ...options.env, TERM: "xterm-256color", COLORTERM: "truecolor" };
     const transport = shell.commandTransport ?? "argv";
-    const mask = options.mask;
+    const given = options.mask;
+    // what the mask cannot take is never shown: nothing more of its output after it broke
+    const mask =
+      given !== undefined
+        ? (data: string): string => {
+            if (this.broken) {
+              return "";
+            } else {
+              try {
+                return given(data);
+              } catch (error) {
+                failed(error);
+                return "";
+              }
+            }
+          }
+        : undefined;
     const spawn = (args: string[], withEnv: Record<string, string | undefined>): PtyProcess =>
       spawnPty(this.stream, {
         file: shell.shell,

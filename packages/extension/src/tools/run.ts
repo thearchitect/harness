@@ -190,6 +190,12 @@ export class CommandOutput {
   /** What the command showed, as it printed it, for scripts (at most STRUCTURED_STREAM_MAX_BYTES each). */
   private readonly shownBytes: Record<OutputStream, { chunks: Buffer[]; bytes: number }> = { stdout: { chunks: [], bytes: 0 }, stderr: { chunks: [], bytes: 0 } };
   private readonly listeners = new Set<(line: OutputLine) => void>();
+  /**
+   * What broke the handling of its output (its mask threw): from then on nothing more of it is
+   * taken — never a text the mask could not take — and its owner is told (`onFault`).
+   */
+  private fault: Error | undefined;
+  private readonly faultListeners = new Set<(error: Error) => void>();
   /** When the last line came; undefined before the first. */
   lastLineAt: number | undefined;
   /** The times of the lines of the last minutes (the events of a task past its expected time). */
@@ -217,9 +223,11 @@ export class CommandOutput {
       dir,
       {
         bytes: (path, chunk) => {
-          this.take(fileSource(path), chunk);
+          this.guarded(() => this.take(fileSource(path), chunk));
         },
-        ended: (path) => this.endFlow(fileSource(path)),
+        ended: (path) => {
+          this.guarded(() => this.endFlow(fileSource(path)));
+        },
       },
       this.clock,
     );
@@ -239,14 +247,54 @@ export class CommandOutput {
     };
   }
 
+  /** Told once if the handling of its output breaks (at once when it broke already): its owner ends the command. */
+  onFault(listener: (error: Error) => void): () => void {
+    if (this.fault !== undefined) {
+      listener(this.fault);
+      return () => undefined;
+    } else {
+      this.faultListeners.add(listener);
+      return () => {
+        this.faultListeners.delete(listener);
+      };
+    }
+  }
+
+  /**
+   * Every way into its output (a piece of a channel, a file's bytes, a quiet, the end) goes through
+   * here: an error of it breaks this output alone and is told to its owner, never thrown into the
+   * stream or the timer that brought it (the agent's process would die of it). What it returns
+   * after a fault: `broken`.
+   */
+  private guarded<T>(handle: () => T, broken: T | undefined = undefined): T | undefined {
+    if (this.fault !== undefined) {
+      return broken; // broken: nothing more of it is taken
+    } else {
+      try {
+        return handle();
+      } catch (error) {
+        this.fault = error instanceof Error ? error : new Error(String(error));
+        this.clock.clearTimeout(this.partialTimer);
+        for (const listener of [...this.faultListeners]) {
+          listener(this.fault);
+        }
+        return broken;
+      }
+    }
+  }
+
   /** A piece of a channel's output; what it shows of it: its text, or the mark of where its bytes went. */
   write(channel: Channel, chunk: Buffer): string {
-    if (channel === "records") {
-      this.split(channel, this.flow(channel), chunk); // harness's own lines: no text to guard
-      return "";
-    } else {
-      return this.take(channel, chunk);
-    }
+    return (
+      this.guarded(() => {
+        if (channel === "records") {
+          this.split(channel, this.flow(channel), chunk); // harness's own lines: no text to guard
+          return "";
+        } else {
+          return this.take(channel, chunk);
+        }
+      }, "") ?? ""
+    );
   }
 
   /** A source's flow, made at its first bytes. */
@@ -361,7 +409,7 @@ export class CommandOutput {
   /** A quiet of PARTIAL_LINE_MS from now flushes what waits (each new piece starts it again). */
   private quietLater(): void {
     this.clock.clearTimeout(this.partialTimer);
-    this.partialTimer = this.clock.setTimeout(() => this.flushPartial(), PARTIAL_LINE_MS);
+    this.partialTimer = this.clock.setTimeout(() => this.guarded(() => this.flushPartial()), PARTIAL_LINE_MS);
   }
 
   /** A quiet: what the guards held decided, their runs' marks written, then the lines that have not ended written as they are (what comes after them starts lines of their own). */
@@ -533,9 +581,11 @@ export class CommandOutput {
   close(): Promise<void> {
     this.clock.clearTimeout(this.partialTimer);
     this.taps.close(); // the files still followed (`exec >`), read to their end
-    for (const source of [...this.flows.keys()]) {
-      this.endFlow(source);
-    }
+    this.guarded(() => {
+      for (const source of [...this.flows.keys()]) {
+        this.endFlow(source);
+      }
+    });
     return Promise.all(
       Object.values(this.files).map(
         (file) =>
@@ -693,7 +743,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
   let received = 0;
   let exited: { code: number | null; signal: NodeJS.Signals | null } | undefined;
 
-  return new Promise<RunEnd | Handed>((resolve) => {
+  return new Promise<RunEnd | Handed>((resolve, reject) => {
     let settled = false;
     const settle = (exitCode: number | undefined, signal: string | undefined): void => {
       if (settled) {
@@ -767,6 +817,21 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
     child.on("error", onError);
     child.on("exit", onExit);
     child.on("close", onClose);
+    // its output could not be handled: the call fails with the reason, the command's group stopped
+    const offFault = options.output.onFault((error) => {
+      if (settled) {
+        // its end is this call's already, or it was handed over: its new owner is told
+      } else {
+        settled = true;
+        clearTimeout(timeoutTimer);
+        clearTimeout(quietTimer);
+        options.signal?.removeEventListener("abort", onAbort);
+        killGroup(child, "SIGTERM");
+        setTimeout(() => killGroup(child, "SIGKILL"), STOP_GRACE_MS).unref();
+        letGo(child);
+        void options.output.close().then(() => reject(new Error(`the command's output could not be handled: ${error.message}`)));
+      }
+    });
 
     // handed over while it runs: let go of, as it is, nothing of it closed
     void options.handover?.then(() => {
@@ -782,6 +847,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
         child.off("error", onError);
         child.off("exit", onExit);
         child.off("close", onClose);
+        offFault();
         resolve({ how: "handed", child, output: options.output, startedAt: started, ms: Date.now() - started });
       }
     });

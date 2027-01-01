@@ -28,7 +28,9 @@ export type SubagentEvent =
   | { kind: "tasks"; tasks: Task[] }
   /** It works again by itself (a task of its own woke it), its earlier work told already. */
   | { kind: "working" }
-  | { kind: "result"; outcome: "done" | "stopped" | "failed"; text: string; error?: string };
+  | { kind: "result"; outcome: "done" | "stopped" | "failed"; text: string; error?: string }
+  /** Its agent ended (after its result, if its work was on): nothing more comes of it, nothing is to be called on it. */
+  | { kind: "gone" };
 
 /** Its stored session to continue (in that session's directory), or a new one in `cwd`. */
 export type SubagentStart = ({ sessionFile: string; cwd?: never } | { cwd: string; sessionFile?: never }) & {
@@ -64,6 +66,8 @@ export class SubagentSession implements ChildFollower {
   /** Texts the agent sent; other user messages are the operator's steering. */
   private readonly ownMessages: string[] = [];
   private stopping = false;
+  /** Its agent ended: its session's next work needs a new one. */
+  private ended = false;
   private model: string | undefined;
   /** Events before anyone listens (its task subscribes after the session is made): kept for the first listener. */
   private early: SubagentEvent[] | undefined = [];
@@ -125,6 +129,7 @@ export class SubagentSession implements ChildFollower {
    * when it was being stopped), told as its result. Between runs it is the agent's close: nothing to tell.
    */
   private exited(code: number | null, error: string | undefined): void {
+    this.ended = true;
     if (this.running || this.working || this.sent) {
       this.running = false;
       this.working = false;
@@ -141,6 +146,12 @@ export class SubagentSession implements ChildFollower {
     } else {
       // between runs: the agent's close, its last result told already
     }
+    this.emit({ kind: "gone" });
+  }
+
+  /** Whether its agent ended: nothing is to be called on it. */
+  get gone(): boolean {
+    return this.ended;
   }
 
   /** Follows the subagent from its start: the session is its follower before the child is attached, so nothing of its run comes unseen. */
@@ -349,6 +360,11 @@ export class SubagentSession implements ChildFollower {
   async stopWork(): Promise<void> {
     this.stopping = true;
     await this.child.call({ type: "harness_work_stop" });
+  }
+
+  /** Stops following a subagent whose agent ended: nothing of it to call. */
+  forget(): void {
+    this.off();
   }
 
   /** Stops following the subagent (a background one keeps running). */

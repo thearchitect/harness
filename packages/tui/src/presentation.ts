@@ -30,6 +30,7 @@ import {
 import { Container } from "@earendil-works/pi-tui";
 import { createHarnessExtension } from "#extension/index.ts";
 import { GateCommentRow } from "#extension/presentation/tui/gate.ts";
+import { Logger } from "#protocol/log.ts";
 
 /** pi's default surfaces of a Markdown transformer. */
 const DEFAULT_MARKDOWN_SURFACES: readonly MarkdownMessageType[] = ["user", "assistant", "assistant-thinking"];
@@ -129,6 +130,8 @@ export async function loadRenderers(cwd: string, extensionPaths: readonly string
 
   const inert = createHarnessExtension({
     interactions: { ask: async () => undefined },
+    // presentation only: it runs nothing to log
+    log: new Logger("tui", () => {}),
     publishState: () => {},
     publishLane: () => {},
     dataDir: "/nonexistent",

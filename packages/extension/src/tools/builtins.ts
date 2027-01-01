@@ -208,8 +208,10 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
           );
         } else {
           const shell = shellLaunch(ctx.cwd, agentDir);
+          // taken now: the output may outlive the call (the operator's /background), the call's context with it stale after a reload
+          const sessionId = ctx.sessionManager.getSessionId();
           const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", toolCallId), await prepareRun(params.command, shell), {
-            mask: (text) => sessionSecrets.maskText(ctx.sessionManager.getSessionId(), text),
+            mask: (text) => sessionSecrets.maskText(sessionId, text),
           });
           const end = await runToEnd({
             command: params.command,

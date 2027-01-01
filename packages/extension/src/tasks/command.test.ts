@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Clock } from "#protocol/clock.ts";
+import { Logger, type LogRecord } from "#protocol/log.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { taskResult, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
 import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
@@ -72,7 +73,10 @@ function setup(clock?: Clock, openLog?: OpenLog) {
   const nextTold = (): Promise<void> => new Promise((resolve) => listeners.push(resolve));
   // the changes of tasks' terminals, as the windows that show them would get them
   const ttyChanges: { taskId: string; change: TtyChange }[] = [];
-  const commands = new Commands({ book, journal, tellTty: (taskId, change) => ttyChanges.push({ taskId, change }), ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
+  // the agent's log, as the commands write it
+  const logged: LogRecord[] = [];
+  const log = new Logger("agent", (record) => logged.push(record));
+  const commands = new Commands({ book, journal, log, tellTty: (taskId, change) => ttyChanges.push({ taskId, change }), ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
   let n = 0;
   const runs = mkdtempSync(join(dir, "runs-"));
   const start = (
@@ -113,7 +117,7 @@ function setup(clock?: Clock, openLog?: OpenLog) {
     }, `a line ${pattern.source} of ${id}`);
     return line ?? "";
   };
-  return { commands, book, published, told, nextTold, start, end, viewOf, lineOf, runs, ttyChanges };
+  return { commands, book, published, told, nextTold, start, end, viewOf, lineOf, runs, ttyChanges, logged };
 }
 
 describe("command tasks", () => {
@@ -472,6 +476,57 @@ describe("command tasks", () => {
       const snapshot = await fresh.commands.ttySnapshot(ended.id);
       assert.deepEqual([snapshot.cols, snapshot.rows, snapshot.exited], [60, 10, ended.facts.exitCode ?? -1]);
       assert.match(snapshot.screen, /10 60/);
+    });
+  });
+
+  describe("a fault in a task's output handling ends that task, failed, and nothing else", () => {
+    /** A mask that throws at the `nth` text holding "boom" it is given. */
+    const breaksAt = (nth: number) => {
+      let seen = 0;
+      return (text: string): string => {
+        if (text.includes("boom")) {
+          seen += 1;
+        } else {
+          // not the text it cannot take
+        }
+        if (seen >= nth) {
+          throw new Error("the mask broke");
+        } else {
+          return text;
+        }
+      };
+    };
+    const reason = (id: string): RegExp => new RegExp(`^${id} .*: failed · [\\d.]+ s — its output could not be handled: the mask broke\n`);
+
+    test("its lines: the task failed with the reason, logged, its group stopped, nothing unmasked in its logs", async () => {
+      const { start, end, logged } = setup();
+      // its end comes only by the stop: it sleeps far longer than a test waits
+      const task = start("echo fine; echo boom; sleep 600", { mask: breaksAt(1) });
+      const { task: ended, event } = await watched(end(task.id), "its end");
+      assert.equal(ended.state, "failed");
+      assert.match(event.text, reason(task.id));
+      assert.ok(!readFileSync(ended.facts.log, "utf8").includes("boom"), "nothing of what the mask could not take");
+      const record = logged.find((one) => one.event === "task_output_failed");
+      assert.equal(record?.task, task.id);
+      assert.equal(record?.error, "the mask broke");
+    });
+
+    test("a line not ended, written after a quiet: the same", async () => {
+      const { start, end } = setup();
+      // the piece is masked as it comes; the line, after the quiet, is where the mask breaks
+      const task = start("printf boom; sleep 600", { mask: breaksAt(2) });
+      const { task: ended, event } = await watched(end(task.id), "its end");
+      assert.equal(ended.state, "failed");
+      assert.match(event.text, reason(task.id));
+    });
+
+    test("its terminal: the same", async () => {
+      const { start, end } = setup();
+      const task = start("echo boom; sleep 600", { tty: { cols: 40, rows: 5 }, mask: breaksAt(1) });
+      const { task: ended, event } = await watched(end(task.id), "its end");
+      assert.equal(ended.state, "failed");
+      assert.match(event.text, reason(task.id));
+      assert.ok(!readFileSync(ended.facts.tty?.screen ?? "", "utf8").includes("boom"), "its screen never shows it");
     });
   });
 });

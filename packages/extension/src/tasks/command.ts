@@ -13,6 +13,7 @@
 
 import type { ChildProcess } from "node:child_process";
 import { systemClock, type Clock } from "#protocol/clock.ts";
+import { errorFields, type Logger } from "#protocol/log.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
 import { commandBlockText, commandSeconds } from "../tools/command-result.ts";
@@ -74,6 +75,8 @@ type Proc = {
   received: number;
   /** The event of its end, once told. */
   endEvent?: HarnessEvent;
+  /** What broke the handling of its output: it is stopped, its end failed with this reason. */
+  failure?: string;
 };
 
 export type StartOptions = {
@@ -115,6 +118,8 @@ export type AdoptOptions = {
 export type CommandsDeps = {
   book: TaskBook;
   journal: Journal;
+  /** The agent's log: a fault of a task's output handling is recorded here (`task_output_failed`). */
+  log: Logger;
   spawner?: Spawner;
   clock?: Clock;
   openLog?: OpenLog;
@@ -128,6 +133,7 @@ export class Commands {
   private readonly procs = new Map<string, Proc>();
   private readonly book: TaskBook;
   private readonly journal: Journal;
+  private readonly log: Logger;
   private readonly spawner: Spawner;
   private readonly clock: Clock;
   private readonly openLog: OpenLog | undefined;
@@ -137,6 +143,7 @@ export class Commands {
   constructor(deps: CommandsDeps) {
     this.book = deps.book;
     this.journal = deps.journal;
+    this.log = deps.log;
     this.spawner = deps.spawner ?? spawnShell;
     this.clock = deps.clock ?? systemClock;
     this.logRetentionDays = deps.logRetentionDays ?? (() => COMMAND_LOG_RETENTION_DAYS);
@@ -227,8 +234,10 @@ export class Commands {
     };
     this.procs.set(id, proc);
 
+    // its output, whatever of it broke: this task ends failed, the agent lives on
+    output.onFault((error) => this.failed(proc, error));
     for (const [channel, stream] of channelsOf(child)) {
-      stream.on("data", (chunk: Buffer) => this.receive(proc, lines, channel, chunk));
+      stream.on("data", (chunk: Buffer) => this.guarded(proc, () => this.receive(proc, lines, channel, chunk)));
     }
     // the full log's lines, stamped: against the watched patterns
     output.onLine((line) => {
@@ -238,12 +247,14 @@ export class Commands {
         // the model's view: its lines are in the full log already, before its filter
       }
     });
-    child.on("error", (error) => {
-      this.receive(proc, lines, "stderr", Buffer.from(`\n[harness] the command could not run: ${error.message}\n`));
-      this.finish(proc, lines, undefined, undefined);
-    });
-    child.on("exit", (code, signal) => this.afterExit(proc, lines, code ?? undefined, signal ?? undefined));
-    child.on("close", (code, signal) => this.finish(proc, lines, code ?? undefined, signal ?? undefined));
+    child.on("error", (error) =>
+      this.guarded(proc, () => {
+        this.receive(proc, lines, "stderr", Buffer.from(`\n[harness] the command could not run: ${error.message}\n`));
+        this.finish(proc, lines, undefined, undefined);
+      }),
+    );
+    child.on("exit", (code, signal) => this.guarded(proc, () => this.afterExit(proc, lines, code ?? undefined, signal ?? undefined)));
+    child.on("close", (code, signal) => this.guarded(proc, () => this.finish(proc, lines, code ?? undefined, signal ?? undefined)));
     return this.track(proc, options.timeoutMs, options.expectMs);
   }
 
@@ -261,6 +272,7 @@ export class Commands {
       ...(options.mask !== undefined ? { mask: options.mask } : {}),
       clock: this.clock,
       tell: (change) => this.tellTty(id, change),
+      fault: (error) => this.failed(proc, error),
     });
     const name = options.name?.trim();
     const proc: Proc = {
@@ -290,15 +302,17 @@ export class Commands {
     };
     this.procs.set(id, proc);
     // its screen looked at after each drawing: its sizes shown, its watched rows
-    run.onDrawn(() => {
-      if (proc.task.endedAt === undefined) {
-        this.shown(proc);
-        this.watchedRows(proc, run);
-      } else {
-        // ended: its end told it
-      }
-    });
-    run.onExit((exit) => this.finishTty(proc, run, exit));
+    run.onDrawn(() =>
+      this.guarded(proc, () => {
+        if (proc.task.endedAt === undefined) {
+          this.shown(proc);
+          this.watchedRows(proc, run);
+        } else {
+          // ended: its end told it
+        }
+      }),
+    );
+    run.onExit((exit) => this.guarded(proc, () => this.finishTty(proc, run, exit), () => this.endBare(proc)));
     return this.track(proc, options.timeoutMs, options.expectMs);
   }
 
@@ -335,7 +349,7 @@ export class Commands {
     if (proc.task.endedAt !== undefined) {
       return; // told already
     } else if (groupAlive(lines.process)) {
-      proc.groupTimer = this.clock.setTimeout(() => this.afterExit(proc, lines, exitCode, signal), GROUP_LOOK_MS);
+      proc.groupTimer = this.clock.setTimeout(() => this.guarded(proc, () => this.afterExit(proc, lines, exitCode, signal)), GROUP_LOOK_MS);
     } else {
       this.drain(proc, lines, exitCode, signal, proc.received);
     }
@@ -352,16 +366,18 @@ export class Commands {
     // timer's own turn: a loop held up longer than the quiet runs timers before reading what came
     proc.groupTimer = this.clock.setTimeout(
       () =>
-        setImmediate(() => {
-          if (proc.task.endedAt !== undefined) {
-            return; // the pipes closed: told already
-          } else if (proc.received !== seen) {
-            this.drain(proc, lines, exitCode, signal, proc.received); // more came: quiet again
-          } else {
-            letGo(lines.process);
-            this.finish(proc, lines, exitCode, signal);
-          }
-        }),
+        setImmediate(() =>
+          this.guarded(proc, () => {
+            if (proc.task.endedAt !== undefined) {
+              return; // the pipes closed: told already
+            } else if (proc.received !== seen) {
+              this.drain(proc, lines, exitCode, signal, proc.received); // more came: quiet again
+            } else {
+              letGo(lines.process);
+              this.finish(proc, lines, exitCode, signal);
+            }
+          }),
+        ),
       EXIT_QUIET_MS,
     );
   }
@@ -556,7 +572,7 @@ export class Commands {
       return; // told already
     } else {
       this.endNow(proc);
-      const failed = exit.signal !== undefined || exit.code !== 0;
+      const failed = proc.failure !== undefined || exit.signal !== undefined || exit.code !== 0;
       const state = proc.task.state === "stopped" ? "stopped" : failed ? "failed" : "done";
       const sizes = run.sizes();
       const tty = proc.task.facts.tty;
@@ -573,13 +589,8 @@ export class Commands {
         },
       };
       this.book.record(proc.task);
-      const head = `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt)}`;
-      const text = this.ttyText(proc, run, head, [], exit);
-      // stopped with its subagent's work by the agent that gave it: nobody waits for its end
-      proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.task.stoppedBy === "agent" ? { tellNobody: true } : {});
-      for (const listener of proc.listeners) {
-        listener();
-      }
+      const text = this.ttyText(proc, run, this.endHead(proc), [], exit);
+      this.tellEnd(proc, text);
     }
   }
 
@@ -591,32 +602,117 @@ export class Commands {
       // the end is told once its logs are whole on disk (closed, also when they could not be
       // written): whoever reads them after the end has all of it, nothing of the command writes
       // after, and every record of its statuses is in: its verdict (tools/record.ts)
-      void lines.output.close().then(() => {
-        const verdict = lines.output.verdict(exitCode);
-        const failed = signal !== undefined || exitCode === undefined || verdict.failed !== undefined;
-        const state = proc.task.state === "stopped" ? "stopped" : failed ? "failed" : "done";
-        const sizes = lines.output.sizes();
-        proc.task = {
-          ...proc.task,
-          state,
-          facts: {
-            ...proc.task.facts,
-            outputBytes: sizes.combined.bytes,
-            outputLines: sizes.combined.lines,
-            ...(verdict.exitCode !== undefined ? { exitCode: verdict.exitCode } : {}),
-            ...(verdict.failed !== undefined ? { failedCommand: verdict.failed.command } : {}),
-            ...(signal !== undefined ? { signal } : {}),
-          },
-        };
-        this.book.record(proc.task);
-        const head = `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt)}`;
-        const text = commandBlockText(lines.output.block(head, state === "failed" && signal === undefined ? verdict.failed : undefined));
-        // stopped with its subagent's work by the agent that gave it: nobody waits for its end
-        proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.task.stoppedBy === "agent" ? { tellNobody: true } : {});
-        for (const listener of proc.listeners) {
-          listener();
+      void lines.output.close().then(() =>
+        this.guarded(proc, () => this.told(proc, lines, exitCode, signal), () => this.endBare(proc)),
+      );
+    }
+  }
+
+  /** A command's end told, its logs whole: its state, its sizes, its verdict, its event. */
+  private told(proc: Proc, lines: Lines, exitCode: number | undefined, signal: string | undefined): void {
+    const verdict = lines.output.verdict(exitCode);
+    const failed = proc.failure !== undefined || signal !== undefined || exitCode === undefined || verdict.failed !== undefined;
+    const state = proc.task.state === "stopped" ? "stopped" : failed ? "failed" : "done";
+    const sizes = lines.output.sizes();
+    proc.task = {
+      ...proc.task,
+      state,
+      facts: {
+        ...proc.task.facts,
+        outputBytes: sizes.combined.bytes,
+        outputLines: sizes.combined.lines,
+        ...(verdict.exitCode !== undefined ? { exitCode: verdict.exitCode } : {}),
+        ...(verdict.failed !== undefined ? { failedCommand: verdict.failed.command } : {}),
+        ...(signal !== undefined ? { signal } : {}),
+      },
+    };
+    this.book.record(proc.task);
+    // the command that failed is named when its statuses decided the end, not a signal or a broken output
+    const named = state === "failed" && signal === undefined && proc.failure === undefined ? verdict.failed : undefined;
+    const text = commandBlockText(lines.output.block(this.endHead(proc), named));
+    this.tellEnd(proc, text);
+  }
+
+  /**
+   * The head of its end's block: what it ended as and how long it ran; a broken output ended it
+   * failed, whatever its exit, and says why.
+   */
+  private endHead(proc: Proc): string {
+    const seconds = commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt);
+    if (proc.failure !== undefined && proc.task.state === "failed") {
+      return `${proc.task.id} ${taskLabel(proc.task)}: failed · ${seconds} — its output could not be handled: ${proc.failure}`;
+    } else {
+      return `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${seconds}`;
+    }
+  }
+
+  /** Its end's event, and whoever waits for it in this process. */
+  private tellEnd(proc: Proc, text: string): void {
+    // stopped with its subagent's work by the agent that gave it: nobody waits for its end
+    proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.task.stoppedBy === "agent" ? { tellNobody: true } : {});
+    for (const listener of proc.listeners) {
+      listener();
+    }
+  }
+
+  /**
+   * A handler of the task's process or output: an error of it ends this task, failed (`failed`),
+   * and never reaches the stream or the timer that called it — the agent's process, and every
+   * session's work in it, would die of it. `fallback`: its end told bare, when the handler was the
+   * one that tells it.
+   */
+  private guarded(proc: Proc, handle: () => void, fallback?: () => void): void {
+    try {
+      handle();
+    } catch (error) {
+      this.failed(proc, error);
+      if (fallback !== undefined) {
+        try {
+          fallback();
+        } catch (again) {
+          this.log.error("task_output_failed", { task: proc.task.id, ...errorFields(again) });
         }
-      });
+      } else {
+        // its end comes its usual way: the stop below ends the process
+      }
+    }
+  }
+
+  /**
+   * The handling of the task's output broke: logged, and the task ends failed with the reason —
+   * its group stopped as a stop does, nothing more of its output taken. A fault after its end is
+   * only logged.
+   */
+  private failed(proc: Proc, error: unknown): void {
+    this.log.error("task_output_failed", { task: proc.task.id, ...errorFields(error) });
+    if (proc.endEvent !== undefined) {
+      // told already: the log has it
+    } else if (proc.failure !== undefined) {
+      // failing already
+    } else {
+      proc.failure = error instanceof Error ? error.message : String(error);
+      if (proc.task.endedAt !== undefined || proc.task.state === "stopped") {
+        // its process ended, or is being stopped: its end says why
+      } else {
+        killGroup(processOf(proc), "SIGTERM");
+        proc.killTimer = this.clock.setTimeout(() => killGroup(processOf(proc), "SIGKILL"), STOP_GRACE_MS);
+      }
+    }
+  }
+
+  /** Its end told without its block, when telling it whole failed: failed, with the reason. */
+  private endBare(proc: Proc): void {
+    if (proc.endEvent !== undefined) {
+      // told already
+    } else {
+      if (proc.task.endedAt === undefined) {
+        this.endNow(proc);
+      } else {
+        // its end's time set
+      }
+      proc.task = { ...proc.task, state: proc.task.state === "stopped" ? "stopped" : "failed" };
+      this.book.record(proc.task);
+      this.tellEnd(proc, this.endHead(proc));
     }
   }
 

@@ -12,6 +12,7 @@
 import { abortToolCalls } from "@earendil-works/pi-agent-core";
 import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, McpServerConfig, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { appPath, entry } from "#protocol/app-root.ts";
+import { errorFields } from "#protocol/log.ts";
 import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch } from "#protocol/state.ts";
 import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage, instructionsText } from "./core/instructions.ts";
 import { MOVED_MESSAGE_TYPE, movedMessage, movedSession } from "./core/moved.ts";
@@ -223,7 +224,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   });
   // a removed log is told with the hub's period of commands' logs (its settings, read below)
   const logRetentionDays = (): number => commandLogRetentionDays(hubSettings.read());
-  const commands = new Commands({ book, journal, logRetentionDays, tellTty: (taskId, change) => host.tellTty(taskId, change) });
+  const commands = new Commands({ book, journal, log: host.log, logRetentionDays, tellTty: (taskId, change) => host.tellTty(taskId, change) });
   // the session's timers: the hub keeps what waits, to start the session's agent at its time (a
   // subagent's tells none: its agent follows it, and its timers end when that agent follows it again)
   const timers = new Timers({
@@ -297,7 +298,11 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     const records: TaskEntryData[] = book.restore(ctx);
     commands.restore(records);
     timers.restore(records);
-    void subagents.restore(records).catch((error: unknown) => ctx.ui.notify(`subagents not followed again: ${error instanceof Error ? error.message : String(error)}`, "warning"));
+    // told to the session open when it fails, never to `ctx`: a reload may have made it stale by then
+    void subagents.restore(records).catch((error: unknown) => {
+      host.log.warn("subagents_restore_failed", errorFields(error));
+      live?.ctx?.ui.notify(`subagents not followed again: ${error instanceof Error ? error.message : String(error)}`, "warning");
+    });
   }
 
   /** magic-context's files for the session, and how a reference resolves with its catalog. */
@@ -935,7 +940,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
           // selected
         }
       } else {
-        void refs.refresh(ctx);
+        // it awaits the model's change: a reload meanwhile makes this instance's pi and ctx stale,
+        // and the next instance refreshes on its own start
+        void refs.refresh(ctx).catch((error: unknown) => host.log.warn("model_refresh_failed", errorFields(error)));
       }
     });
 

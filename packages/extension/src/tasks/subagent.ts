@@ -319,6 +319,10 @@ export class Subagents {
         case "result":
           this.finish(run, event.outcome, event.text, event.error);
           break;
+        case "gone":
+          // its agent ended: followed no more, its next work starts its session's agent again (start: place)
+          this.release(run);
+          break;
         default:
           throw new Error(`unknown subagent event: ${JSON.stringify(event satisfies never)}`);
       }
@@ -459,15 +463,25 @@ export class Subagents {
     this.release(run);
   }
 
-  /** A task whose work is over is followed no more once no task of its subagent runs (one could wake it). */
+  /**
+   * A task whose work is over is followed no more once no task of its subagent runs (one could wake
+   * it), or once its agent ended: the tasks its records hold as running ended with it, and nothing
+   * of it is to be called (its next work starts its session's agent again).
+   */
   private release(run: Run): void {
     const live = (run.task.facts.tasks ?? []).some((task) => !taskEnded(task));
-    if (run.task.endedAt !== undefined && !live && this.runs.get(run.task.id) === run) {
+    if (run.task.endedAt === undefined || this.runs.get(run.task.id) !== run) {
+      // its work goes on, or it is followed no more
+    } else if (run.session.gone) {
+      run.off();
+      this.runs.delete(run.task.id);
+      run.session.forget();
+    } else if (!live) {
       run.off();
       this.runs.delete(run.task.id);
       void run.session.detach().catch(() => undefined);
     } else {
-      // its work goes on, or a task of it may still wake it
+      // a task of it may still wake it
     }
   }
 

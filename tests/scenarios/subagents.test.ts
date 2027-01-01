@@ -364,6 +364,43 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a subagent whose agent died, a task of its own running: its next work under its name starts its session's agent again, the same task",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [subagent("crashed", "Work.")] },
+          { text: "started crashed" },
+          // a task of its own (it ends with its agent: its input closes), then its agent killed under it
+          { agent: "crashed", toolCalls: [{ name: "task_start", args: { command: { command: "cat", name: "reader", timeout_s: 600, expect_s: 600 } } }], until: "crashed started" },
+          { agent: "crashed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID", timeout: 600 } }] },
+          { text: "crashed failed: noted", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to crashed", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "started crashed") && !main.model.running, "the agent's run over");
+        stand.open("crashed started");
+        await until(main.model, () => says(main.model, "assistant", "crashed failed: noted") && !main.model.running, "its failure told");
+        const failed = main.model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.name === "crashed");
+        assert.equal(failed?.state, "failed");
+
+        stand.script([
+          { toolCalls: [subagent("crashed", "Go on.")] },
+          { text: "gave crashed its next work" },
+          // its new agent takes the work and the end of its task that ended with the dead agent: a turn each
+          { agent: "crashed", text: "going on" },
+          { agent: "crashed", text: "going on" },
+          { text: "crashed went on", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "crashed: go on", mode: "build" });
+        await until(main.model, () => (says(main.model, "assistant", "crashed went on") && !main.model.running) || says(main.model, "toolResult", "no agent"), "its next work's end");
+        assert.ok(!says(main.model, "toolResult", "no agent"), "the work reached a live agent");
+        const task = main.model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.name === "crashed");
+        assert.equal(task?.id, failed?.id, "its one task");
+        assert.equal(task?.state, "done");
+        assert.equal(task?.kind === "subagent" ? task.facts.report : undefined, "going on");
+        assert.ok(!says(main.model, "assistant", "(no scripted turn)"), "its end told once");
+      },
+    },
+    {
       name: "a subagent works in the directory its task names; a later task of its name in another is refused with the fork named; a fork starts a new name from its history in its own directory",
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };

@@ -264,6 +264,24 @@ test("masked: every log, the view, what it shows, its lines and its block hold t
   assert.ok(!JSON.stringify(output.block("done", undefined)).includes(value), "the answer's block");
 });
 
+test("a mask that throws: the call fails with the reason, the command's group stopped, nothing unmasked kept", async () => {
+  // its end comes only by the stop: it sleeps far longer than a test waits
+  const command = "echo fine; echo boom; sleep 600";
+  const cwd = join(dir, "broken-mask");
+  mkdirSync(cwd, { recursive: true });
+  const output = new CommandOutput(join(dir, "broken-mask-logs"), await prepareRun(command, shell), {
+    mask: (text) => {
+      if (text.includes("boom")) {
+        throw new Error("the mask broke");
+      } else {
+        return text;
+      }
+    },
+  });
+  await assert.rejects(runToEnd({ command, cwd, shell, env: process.env, output }), /^Error: the command's output could not be handled: the mask broke$/);
+  assert.ok(!readFileSync(output.logs.combined, "utf8").includes("boom"), "nothing of what the mask could not take");
+});
+
 test("a redirect into the command's own logs is not followed: the log never feeds itself", async () => {
   const logDir = join(dir, "own-logs");
   const command = `echo once >> ${join(logDir, "combined.log")}; echo after`;

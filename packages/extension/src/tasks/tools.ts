@@ -547,6 +547,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         const workspace = await scratchWorkspaceRoot(ctx);
         const shell = shellLaunch(ctx.cwd, deps.agentDir);
         const tty = params.command.tty;
+        // taken now: the task outlives the call, whose context is stale after a reload (the session's id stays)
+        const sessionId = ctx.sessionManager.getSessionId();
         const task = commands.start({
           command: params.command.command,
           cwd: resolve(ctx.cwd, params.command.cwd ?? "."),
@@ -557,7 +559,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           resultMode,
           env: commandEnv(ctx, deps.agentDir),
           logDir: commandLogDir(workspace, "tasks", toolCallId),
-          mask: (text) => sessionSecrets.maskText(ctx.sessionManager.getSessionId(), text),
+          mask: (text) => sessionSecrets.maskText(sessionId, text),
           watch: (params.command.watch ?? []).map(regex),
           ...(typeof params.command.timeout_s === "number" ? { timeoutMs: params.command.timeout_s * 1000 } : {}),
           ...(typeof params.command.timeout_s === "number" && typeof params.command.expect_s === "number" ? { expectMs: params.command.expect_s * 1000 } : {}),

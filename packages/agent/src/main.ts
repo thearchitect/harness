@@ -111,6 +111,7 @@ async function main(): Promise<void> {
     void children.request("settings_changed", { group, keys }).catch((error: unknown) => log.warn("settings_changed_failed", { group, keys, ...errorFields(error) }));
   const { factory, controller } = createHarnessExtension({
     interactions: hub,
+    log,
     publishState: (state: HarnessState) => emit({ type: "harness_state", state }),
     publishLane: (lane, record, key) => emit({ type: "harness_lane", lane, record, ...(key !== undefined ? { key } : {}) }),
     dataDir: home,

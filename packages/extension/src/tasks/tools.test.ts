@@ -27,6 +27,8 @@ import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { ManualClock } from "#protocol/clock.ts";
 import { Timers, type WaitingTimer } from "./timer.ts";
 import { watched } from "#testkit/watchdog.ts";
+import { SECRET_MASK, sessionSecrets } from "../tools/secrets.ts";
+import { Logger } from "#protocol/log.ts";
 
 /** The timers' wall clock in these tests: 2027-01-02T08:00 in this machine's time zone. */
 const NOW = new Date(2027, 0, 2, 8, 0).getTime();
@@ -59,17 +61,39 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     registerCommand: (name: string, command: Command) => commands.set(name, command),
   } as unknown as ExtensionAPI;
+  // pi makes a context stale at a reload: every getter of it throws from then on (its runner's assertActive)
+  let stale = false;
+  const active = <T>(value: T): T => {
+    if (stale) {
+      throw new Error("This extension ctx is stale after session replacement or reload.");
+    } else {
+      return value;
+    }
+  };
+  const sessionManager = { getBranch: () => entries, getSessionId: () => "session-1", getSessionFile: () => undefined, getHeader: () => ({ id: "session-1" }) };
   const ctx = {
-    cwd: dir,
-    sessionManager: { getBranch: () => entries, getSessionId: () => "session-1", getSessionFile: () => undefined, getHeader: () => ({ id: "session-1" }) },
-    ui: { notify: () => undefined },
-    isIdle: () => true,
+    get cwd() {
+      return active(dir);
+    },
+    get sessionManager() {
+      return active(sessionManager);
+    },
+    get ui() {
+      return active({ notify: () => undefined });
+    },
+    isIdle: () => active(true),
   } as unknown as ExtensionContext;
+  /** The session reloads: this context is stale, the journal takes the new instance's. */
+  const reload = (): void => {
+    journal.detach(true);
+    stale = true;
+    journal.attach(pi, { sessionManager, isIdle: () => true, ui: { notify: () => undefined } } as unknown as ExtensionContext);
+  };
   const book = new TaskBook(() => undefined);
   const journal = new Journal();
   book.attach(pi);
   journal.attach(pi, ctx);
-  const commandTasks = new Commands({ book, journal });
+  const commandTasks = new Commands({ book, journal, log: new Logger("agent", () => undefined) });
   const told: WaitingTimer[][] = [];
   const timers = new Timers({ book, journal, clock: options.clock ?? new ManualClock(NOW), tell: (waiting) => told.push(waiting) });
   const subagents = new Subagents({ book, journal, mode: () => options.mode ?? "build", children: {} as ChildAgents, madness: () => false, publishLane: () => undefined, sessionsDir: join(dir, "sessions") });
@@ -107,7 +131,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
     await told;
     return started;
   };
-  return { sent, entries, commands, tools, ctx, call, nextSent, run, book, told, commandTasks };
+  return { sent, entries, commands, tools, ctx, call, nextSent, run, book, told, commandTasks, reload };
 }
 
 test("a task's end is handled in the mode of the run that started it: idle, it starts a run of that mode", async () => {
@@ -120,6 +144,20 @@ test("a task's end is handled in the mode of the run that started it: idle, it s
     assert.deepEqual(sent, [{ customType: EVENT_MESSAGE_TYPE, options: { triggerTurn: true } }], mode);
     assert.equal((entries.find((entry) => entry.customType === "harness-event")?.data as { mode?: unknown }).mode, mode);
   }
+});
+
+test("a task printing across a reload: its output masked and recorded whole, its end told; nothing holds the stale context", async () => {
+  const { call, reload, commandTasks } = setup();
+  sessionSecrets.set("session-1", "RELOAD_TOKEN", "hunter2-across-reload");
+  await call("task_start", { command: { command: 'echo before; read line; echo "got $line"; echo after', timeout_s: 60, expect_s: 60 } });
+  reload();
+  commandTasks.send("t1", "hunter2-across-reload\n");
+  const end = await commandTasks.ended("t1");
+  assert.equal(end.task?.state, "done");
+  const log = readFileSync(end.task?.kind === "command" ? end.task.facts.log : "", "utf8");
+  assert.match(log, /before\n.*got \*+\n.*after\n/s);
+  assert.ok(log.includes(`got ${SECRET_MASK}`), "the secret masked after the reload");
+  assert.ok(!log.includes("hunter2"), "never the value");
 });
 
 test("task_start takes no notify; a subagent's task names its mode, any of the three", async () => {

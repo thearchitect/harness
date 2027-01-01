@@ -7,6 +7,7 @@
 // run ends.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -231,4 +232,36 @@ test("/reload: after the run, the project's new skill as a change and in the mod
     ["commands", "loaded", "changed", "changed"],
     "the two changes, no third",
   );
+});
+
+test("a task printing across a reload: the agent stays up, the task's output whole, its end arrives", async () => {
+  const stand = await createStand({ projectFiles: { "AGENTS.md": "Rule: the first.\n" } });
+  stands.push(stand);
+  const tui = await start(stand);
+  await tui.waitForText(() => loadedTables(tui).length === 2);
+  // the task prints its middle line when the test writes it: after the reload
+  const gate = join(stand.project, "gate");
+  execFileSync("mkfifo", [gate]);
+  /** Whether the agent died: of an error nothing caught, or its exit as its hub saw it. */
+  const crashed = (): boolean => readLogs(stand.layout.log, { sources: ["agent", "hub"] }).some((record) => record.event === "uncaught" || record.event === "agent_exit");
+  stand.script([
+    { toolCalls: [{ name: "task_start", args: { command: { command: `echo before; read line < ${gate}; echo "$line"; echo after`, name: "printer", timeout_s: 600, expect_s: 600 } } }] },
+    { text: "started the printer" },
+    { text: "seen the printer's end", on: "event" },
+  ]);
+  await tui.type("go");
+  await tui.submit();
+  await tui.waitForText((text) => text.includes("started the printer") && model(tui)?.running === false);
+
+  // the project's instructions change, the idle session reloads, then the task prints
+  writeFileSync(join(stand.project, "AGENTS.md.new"), "Rule: the second.\n");
+  renameSync(join(stand.project, "AGENTS.md.new"), join(stand.project, "AGENTS.md"));
+  await tui.waitForText(() => reloads(tui) === 1);
+  writeFileSync(gate, "middle\n");
+  await tui.waitForText((text) => text.includes("seen the printer's end") || crashed());
+  assert.equal(crashed(), false, "the agent lives on");
+  const told = JSON.stringify(stand.requests().at(-1));
+  assert.match(told, /t1 printer: done \(exit 0\)/);
+  assert.match(told, /before.*middle.*after/, "its output whole");
+  assert.equal(model(tui)?.state.tasks.find((task) => task.id === "t1")?.state, "done");
 });
