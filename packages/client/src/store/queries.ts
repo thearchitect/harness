@@ -218,15 +218,23 @@ export function shownFilesOf(driver: SqlDriver, hub: string, file: string, from:
   ]);
 }
 
+/** The mark of a custom type's entries (markedOf): its `customType` as their lines hold it. */
+export function customMark(customType: string): string {
+  return `"customType":${JSON.stringify(customType)}`;
+}
+
+/** The mark of pi's context edits (markedOf): their `type` as their lines hold it. */
+export const CONTEXT_EDIT_MARK = `"type":"context_edit"`;
+
 /**
- * The entries of a custom type after the number `after`, in order, and the last number the store held
- * then: their lines are looked through in SQLite (a message that quotes the type is among them: the
- * caller reads each through its format).
+ * The entries whose lines hold `mark` (customMark, CONTEXT_EDIT_MARK) after the number `after`, in
+ * order, and the last number the store held then: their lines are looked through in SQLite (a message
+ * that quotes the mark is among them: the caller reads each through its format).
  */
-export function markedOf(driver: SqlDriver, hub: string, file: string, after: number, customType: string): { lines: JournalLine[]; last: number } {
+export function markedOf(driver: SqlDriver, hub: string, file: string, after: number, mark: string): { lines: JournalLine[]; last: number } {
   const last = driver.query<{ n: number | null }>("SELECT max(n) AS n FROM entries WHERE hub = ? AND file = ?", [hub, file])[0]?.n ?? 0;
   const lines = driver
-    .query<{ n: number; line: string }>("SELECT n, line FROM entries WHERE hub = ? AND file = ? AND n > ? AND n <= ? AND id IS NOT NULL AND instr(line, ?) > 0 ORDER BY n", [hub, file, after, last, `"customType":${JSON.stringify(customType)}`])
+    .query<{ n: number; line: string }>("SELECT n, line FROM entries WHERE hub = ? AND file = ? AND n > ? AND n <= ? AND id IS NOT NULL AND instr(line, ?) > 0 ORDER BY n", [hub, file, after, last, mark])
     .map((row) => ({ n: row.n, line: row.line }));
   return { lines, last };
 }

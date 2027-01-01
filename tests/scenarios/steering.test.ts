@@ -206,7 +206,7 @@ export const scenario = defineScenario({
         await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes("sleep 600")), "the call running");
         await raw.api.call(main.id, { type: "harness_interrupt", reason: "steer: stop that" });
         await deliveredAt(stand, main.model, 1, ["steer: stop that"]);
-        assert.match(JSON.stringify(mainRequests(stand)[1]?.context.messages), /User-provided abort reason: steer: stop that/);
+        assert.match(JSON.stringify(mainRequests(stand)[1]?.context.messages), /Stopped by the operator with \/-: steer: stop that\. The run goes on\./);
       },
     },
     {

@@ -26,6 +26,7 @@ import {
   fauxText,
   fauxThinking,
   fauxToolCall,
+  type AssistantMessage,
   type AssistantMessageEventStream,
   type FauxContentBlock,
   type Message,
@@ -48,6 +49,8 @@ export type ScriptedTurn = {
   writing?: string;
   /** Begins to think, then holds the first words of its `thinking` until the test opens this gate. */
   mulling?: string;
+  /** Writes its message (thinking, text, calls), then fails with this provider's error (`stopReason: "error"`): pi retries it when the error is one it retries. */
+  error?: string;
   /**
    * The runs it is played in: "operator" (started by the operator's message), "event" (started by an event); any when absent.
    * A task's end during the run that started it joins that run: a script that wants a run of its own holds the end on a gate (`until`).
@@ -186,7 +189,11 @@ export default function scenarioModel(pi: ExtensionAPI): void {
         ...(turn.text !== undefined ? [fauxText(turn.text)] : []),
         ...(turn.toolCalls ?? []).map((call) => fauxToolCall(call.name, call.args as Parameters<typeof fauxToolCall>[1])),
       ];
-      return fauxAssistantMessage(blocks, { stopReason: (turn.toolCalls ?? []).length > 0 ? "toolUse" : "stop" });
+      if (turn.error !== undefined) {
+        return fauxAssistantMessage(blocks, { stopReason: "error", errorMessage: turn.error });
+      } else {
+        return fauxAssistantMessage(blocks, { stopReason: (turn.toolCalls ?? []).length > 0 ? "toolUse" : "stop" });
+      }
     }
   };
   // the faux provider's streams, a turn's end held while its `pause` gate is closed
@@ -194,7 +201,20 @@ export default function scenarioModel(pi: ExtensionAPI): void {
     const outer = createAssistantMessageEventStream();
     void (async () => {
       let first = true;
+      // the message as far as it was written: what an abort during a held gate ends with, as a provider's stream does
+      let written: AssistantMessage | undefined;
+      const hold = async (gate: string): Promise<boolean> => {
+        if (await openedUnlessAborted(gate, options?.signal)) {
+          return true;
+        } else {
+          const aborted: AssistantMessage = { ...(written as AssistantMessage), stopReason: "aborted", errorMessage: "Request was aborted" };
+          outer.push({ type: "error", reason: "aborted", error: aborted });
+          outer.end(aborted);
+          return false;
+        }
+      };
       for await (const event of inner) {
+        written = "partial" in event ? event.partial : event.type === "done" ? event.message : written;
         if (first) {
           // the turn's response has been made (the faux provider made it as the stream began): what it tells, first
           first = false;
@@ -214,17 +234,29 @@ export default function scenarioModel(pi: ExtensionAPI): void {
         if ((event.type === "done" || event.type === "error") && pausing !== undefined) {
           const gate = pausing;
           pausing = undefined;
-          await opened(gate);
+          if (!(await hold(gate))) {
+            return; // aborted while held: ended as written
+          } else {
+            // the gate opened: it goes on
+          }
         } else if (event.type === "thinking_delta" && mulling !== undefined) {
           const gate = mulling;
           mulling = undefined;
-          await opened(gate);
+          if (!(await hold(gate))) {
+            return; // aborted while held: ended as written
+          } else {
+            // the gate opened: it goes on
+          }
         } else if (event.type === "toolcall_delta" && writing !== undefined) {
           if (writing.written >= writing.half) {
             // the first half written: the rest once the gate opens
             const gate = writing.gate;
             writing = undefined;
-            await opened(gate);
+            if (!(await hold(gate))) {
+              return; // aborted while held: ended as written
+            } else {
+              // the gate opened: it goes on
+            }
           } else {
             writing.written += event.delta.length;
           }
@@ -268,4 +300,12 @@ async function opened(gate: string): Promise<void> {
   while (!existsSync(gate)) {
     await new Promise((resolve) => setTimeout(resolve, GATE_POLL_MS));
   }
+}
+
+/** Resolves once the test opened the gate (true), or the request was aborted meanwhile (false: esc, the agent's stop). */
+async function openedUnlessAborted(gate: string, signal: AbortSignal | undefined): Promise<boolean> {
+  while (!existsSync(gate) && signal?.aborted !== true) {
+    await new Promise((resolve) => setTimeout(resolve, GATE_POLL_MS));
+  }
+  return existsSync(gate);
 }

@@ -36,6 +36,8 @@ export type FinishedEntryData = {
   durationMs?: number;
   costUsd?: number;
   interrupted?: boolean;
+  /** The agent (or its hub) stopped as the run ended: an answer it cut was no operator's stop (core/session-projection.ts). */
+  stopped?: "agent";
 };
 
 export type SystemPromptEntryData = { text: string; model: string };

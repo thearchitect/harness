@@ -73,6 +73,23 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
 }
 
 /**
+ * Whether an item is an attempt pi retried that wrote nothing: an answer that ended in an error with
+ * no thinking, text or call, which a null context edit of pi's left out of the model's context
+ * (`omitted`: the ids of such entries). Shown to nobody, the operator neither (core/session-projection.ts
+ * is the model's side); an empty error the run ended on is no retried attempt, and stays.
+ */
+export function emptyRetried(item: TranscriptItem, omitted: ReadonlySet<string>): boolean {
+  if (item.kind !== "message" || item.message.role !== "assistant" || item.message.stopReason !== "error" || item.lane !== undefined) {
+    return false;
+  } else if (!omitted.has(item.key)) {
+    return false;
+  } else {
+    const blocks = Array.isArray(item.message.content) ? (item.message.content as { type?: unknown; text?: unknown; thinking?: unknown }[]) : [];
+    return !blocks.some((block) => block.type === "toolCall" || (block.type === "text" && block.text !== "") || (block.type === "thinking" && block.thinking !== ""));
+  }
+}
+
+/**
  * The id of the entry an item of the journal is of, by its key (an entry's item: its id; a notice:
  * after its item's key; a table of what the session loaded: before its kind); undefined for a key of
  * no entry of the session's own (a lane's, one being written, a gap, this window's own).

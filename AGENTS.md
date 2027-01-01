@@ -365,6 +365,10 @@ rollout are its part, never the operator's.
   turn (`docs/architecture.md`, Consistency between processes).
 - One model, every client: the Workbench and the agent models decide; the TUI
   and the app only draw them, with the same keys, rows and words.
+- What the operator sees in a session's transcript, the model sees in its
+  context: each entry of the journal is shown to the model as it is, as a
+  session event, or not at all when it is the interface's alone — one
+  projection, in one place.
 - pi is the library: its runtime, sessions, models, extension API, package
   manager and TUI components are used where they fit, as they are; harness is
   not pi — its own names (the library's `piConfig`), directories, settings,

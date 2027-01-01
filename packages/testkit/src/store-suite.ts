@@ -10,6 +10,7 @@ import type { NoticeScan } from "#client/model/notices.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import type { SqlDriver } from "#client/store/driver.ts";
 import { JOURNAL_SIZE_LIMIT, NewerStoreError, SCHEMA_VERSION } from "#client/store/schema.ts";
+import { CONTEXT_EDIT_MARK, customMark } from "#client/store/queries.ts";
 import { SqlStore } from "#client/store/store.ts";
 import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
 
@@ -158,8 +159,9 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       const anchor = { type: "custom", id: "l", parentId: null, customType: ENTRY_TYPES.lane.type, data: writeEntry(ENTRY_TYPES.lane, { lane: { session: "s", name: "n" }, file: "/c", at: 0, after: null }) };
       const quoting = { type: "custom", id: "m", parentId: "l", customType: "x", data: { text: '"customType":"harness-other"' } };
       store.ingest(HUB, FILE, { generation: "g", count: 2, lines: linesOf([anchor, quoting]) });
-      assert.deepEqual(store.marked(HUB, FILE, 0, ENTRY_TYPES.lane.type).lines.map((line) => line.n), [1]);
-      assert.deepEqual(store.marked(HUB, FILE, 1, ENTRY_TYPES.lane.type), { lines: [], last: 2 }, "after the number");
+      assert.deepEqual(store.marked(HUB, FILE, 0, customMark(ENTRY_TYPES.lane.type)).lines.map((line) => line.n), [1]);
+      assert.deepEqual(store.marked(HUB, FILE, 1, customMark(ENTRY_TYPES.lane.type)), { lines: [], last: 2 }, "after the number");
+      assert.deepEqual(store.marked(HUB, FILE, 0, CONTEXT_EDIT_MARK).lines, [], "no context edit");
       assert.equal(store.talked(HUB, FILE), false, "no message of the conversation");
       store.ingest(HUB, FILE, { generation: "g", count: 3, lines: linesOf([{ type: "message", id: "u", parentId: "m", message: { role: "user", content: "hi" } }], 3) });
       assert.equal(store.talked(HUB, FILE), true);

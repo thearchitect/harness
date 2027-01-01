@@ -222,8 +222,8 @@ class TuiStore implements SessionStore {
     return this.call((store) => store.answers(hub, file, timestamps));
   }
 
-  marked(hub: string, file: string, after: number, customType: string): Answer<{ lines: JournalLine[]; last: number }> {
-    return this.call((store) => store.marked(hub, file, after, customType));
+  marked(hub: string, file: string, after: number, mark: string): Answer<{ lines: JournalLine[]; last: number }> {
+    return this.call((store) => store.marked(hub, file, after, mark));
   }
 
   shownFiles(hub: string, file: string, from: number, to: number): Answer<JournalLine[]> {

@@ -9,8 +9,8 @@
  * HarnessState there. How things look is presentation/'s.
  */
 
-import { abortToolCalls } from "@earendil-works/pi-agent-core";
-import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, McpServerConfig, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
+import { abortToolCalls, type AgentMessage } from "@earendil-works/pi-agent-core";
+import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, McpServerConfig, NormalizedBuildSystemPromptOptions, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { appPath, entry } from "#protocol/app-root.ts";
 import { errorFields } from "#protocol/log.ts";
 import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch } from "#protocol/state.ts";
@@ -19,7 +19,8 @@ import { MOVED_MESSAGE_TYPE, movedMessage, movedSession } from "./core/moved.ts"
 import type { ExtensionHost } from "./host.ts";
 import type { TtySnapshot } from "#protocol/tty.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
-import { Interrupts } from "./core/interrupts.ts";
+import { Interrupts, STOPPED_OWN_END, stopLine } from "./core/interrupts.ts";
+import { orphanCalls, orphanResult, projectSession } from "./core/session-projection.ts";
 import { modeOfText, modeSelector, type RunCause } from "#protocol/modes.ts";
 import { lentServerName } from "#protocol/machine.ts";
 import { activeInstructions, CURRENT_SETS, DEFAULT_INSTRUCTIONS, fillValues, instructions, instructionsStatus, isCurrentSet, sessionInstructions, useInstructions } from "./core/instruction-sets.ts";
@@ -141,6 +142,10 @@ export type HarnessController = {
   giveHistorian(connected: readonly string[]): void;
   /** "/-": steers the reason, then stops the long calls in flight; resolves to how many calls stopped. */
   interrupt(reason: string): Promise<number>;
+  /** esc: the calls in flight stopped, each its result ending with the line of a stopped run, before the run is aborted; how many stopped. */
+  stopCalls(): number;
+  /** The agent is about to stop (its process ends): a run it cuts ends as the agent's stop, not the operator's (FinishedEntryData.stopped). */
+  agentStopping(): void;
   /** The latest limits of the hub's subscriptions (the hub's harness_limits): the status line of the session's model's provider. */
   subscriptionLimits(providers: ProviderLimits): void;
   /** The MCP servers other machines lend now (the hub's harness_offers): registered as `<server>-on-<machine>`. */
@@ -190,6 +195,14 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   // the instructions' text the model was sent during the run a reload waits for, by file
   const sentInstructions = new Map<string, string | undefined>();
   const interrupts = new Interrupts();
+  /** Stops the calls in flight, each to end with `line`: those that stop themselves first, then pi stops every other one; how many stopped. */
+  const stopCalls = (line: string): number => {
+    const stoppedOwn = interrupts.interruptAll(line);
+    const stoppedByPi = abortToolCalls(line, interrupts.ids(), STOPPED_OWN_END);
+    return stoppedOwn.length + stoppedByPi.length;
+  };
+  // the agent's process is ending: the run it cuts is the agent's stop (harness-finished `stopped`)
+  let agentStopping = false;
   // the session's tasks live as long as the agent process: a reload keeps them
   const book = new TaskBook((tasks) => {
     store.update({ tasks });
@@ -616,10 +629,15 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       // the message queued first: the request that follows the stopped calls carries it
       await host.steer(reason);
 
-      // the calls that stop themselves first, then pi stops every other one (its error says the reason)
-      const stoppedOwn = interrupts.interruptAll(reason);
-      const stoppedByPi = abortToolCalls(`Aborted by user. User-provided abort reason: ${reason}`, interrupts.ids());
-      return stoppedOwn.length + stoppedByPi.length;
+      return stopCalls(stopLine({ by: "interrupt", comment: reason.trim().replace(/\.$/, "") }));
+    },
+
+    stopCalls() {
+      return stopCalls(stopLine({ by: "run" }));
+    },
+
+    agentStopping() {
+      agentStopping = true;
     },
 
     subscriptionLimits(providers) {
@@ -709,7 +727,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         await Promise.all([commands.stopAll(), subagents.stopAll()]);
       },
       async stopWork() {
-        // a subagent's work, stopped by the agent that gave it: its run, then every task of it (their ends told to nobody)
+        // a subagent's work, stopped by the agent that gave it: its calls and its run, then every task of it (their ends told to nobody)
+        stopCalls(stopLine({ by: "run" }));
         live?.ctx?.abort();
         const running = book.list().filter((task) => !taskEnded(task));
         for (const task of running) {
@@ -962,6 +981,32 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       prefixes.reset(); // another branch: its context starts anew
     });
 
+    // the model's context: a projection of the operator's transcript (core/session-projection.ts), on the
+    // messages magic-context's handler left (it runs first: pi's order); an orphan call's result is read
+    // once from its command's log and kept, so every request projects it the same. The calls a dead agent
+    // left are read as the session starts, before its first run: a request is not held up by them
+    const orphanResults = new Map<string, string>();
+    const readOrphans = async (ctx: ExtensionContext, messages: readonly AgentMessage[], branch: SessionEntry[]): Promise<void> => {
+      const unread = orphanCalls(messages, branch).filter((orphan) => !orphanResults.has(orphan.id));
+      if (unread.length > 0) {
+        const workspace = await scratchWorkspaceRoot(ctx);
+        for (const orphan of unread) {
+          orphanResults.set(orphan.id, await orphanResult(workspace, orphan));
+        }
+      } else {
+        // every orphan read already, or none
+      }
+    };
+    pi.on("session_start", async (_event, ctx) => {
+      const branch = ctx.sessionManager.getBranch();
+      await readOrphans(ctx, branch.flatMap((entry) => (entry.type === "message" ? [entry.message] : [])), branch);
+    });
+    pi.on("context", async (event, ctx) => {
+      const branch = ctx.sessionManager.getBranch();
+      await readOrphans(ctx, event.messages, branch);
+      return { messages: projectSession(event.messages, branch, orphanResults) };
+    });
+
     // a cache miss's causes: what of each request's prefix changed since the one before (core/prefix-change.ts)
     const prefixes = new PrefixWatch();
     pi.on("session_start", () => prefixes.reset());
@@ -1137,6 +1182,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
             durationMs,
             costUsd,
             interrupted,
+            ...(agentStopping ? { stopped: "agent" as const } : {}),
           }),
         );
         // the first event waiting for another mode starts its run now

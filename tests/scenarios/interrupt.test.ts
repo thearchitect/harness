@@ -1,8 +1,10 @@
 // The operator's /- stops every tool call running, not only bash, the run going on: an MCP server's
 // call (the server told by notifications/cancelled), a script, a builtin blocked on its file. Each
-// stopped call's result says the operator's reason; the message is steered to the model, once, in
-// the next request; the run goes on to its answer. (bash and a subagent in the foreground: the
-// steering scenario and the subagents' scenario.)
+// stopped call's result holds what it showed (a script's output so far: the patch of pi-agent-core's
+// abortToolCalls) and ends with the line of the operator's /- and its comment; the message is steered
+// to the model, once, in the next request; the run goes on to its answer. esc stops the calls the
+// same way, each result ending with the line of a stopped run. (bash and a subagent in the
+// foreground: the steering scenario and the subagents' scenario.)
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -81,10 +83,11 @@ export const scenario = defineScenario({
       name: "/- stops an MCP server's call: the server is told, the result says why, the run goes on",
       async run({ stand, clients: { raw } }) {
         const file = join(stand.root, "mcp-never");
-        const code = `const r = await tools.mcp__probe__wait({ file: ${JSON.stringify(file)} }); text(r.content[0].text);`;
+        const code = `text("printed before the wait"); const r = await tools.mcp__probe__wait({ file: ${JSON.stringify(file)} }); text(r.content[0].text);`;
         // interrupted once the server has the call (before it, there is nothing to cancel there)
         const { result } = await interrupted(stand, raw, { name: "codemode", args: { code } }, "codemode", "steer: not the server", () => existsSync(`${file}.waiting`));
-        assert.match(result, /User-provided abort reason: steer: not the server/);
+        assert.match(result, /printed before the wait/, "the script's output so far");
+        assert.match(result, /Stopped by the operator with \/-: steer: not the server\. The run goes on\./);
         await untilFact(() => existsSync(`${file}.cancelled`), "the server told its call was cancelled");
       },
     },
@@ -95,7 +98,7 @@ export const scenario = defineScenario({
         execFileSync("mkfifo", [pipe]);
         try {
           const { result } = await interrupted(stand, raw, { name: "read", args: { path: pipe } }, "read", "steer: leave the pipe");
-          assert.match(result, /User-provided abort reason: steer: leave the pipe/);
+          assert.match(result, /Stopped by the operator with \/-: steer: leave the pipe\. The run goes on\./);
         } finally {
           // the read still waits in its thread: a writer comes and goes, so it ends (ENXIO: no reader left)
           try {
@@ -108,6 +111,25 @@ export const scenario = defineScenario({
             }
           }
         }
+      },
+    },
+    {
+      name: "esc stops the calls running: each result ends with the line of a stopped run, the run stopped",
+      async run({ stand, clients: { raw } }) {
+        const file = join(stand.root, "mcp-never-esc");
+        const code = `text("printed before esc"); await tools.mcp__probe__wait({ file: ${JSON.stringify(file)} });`;
+        const main = await session(raw, stand);
+        stand.script([{ toolCalls: [{ name: "codemode", args: { code } }] }, { text: "after esc" }]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "start", mode: "build" });
+        await untilFact(() => existsSync(`${file}.waiting`), "the script waiting on the server");
+        await raw.api.call(main.id, { type: "abort" });
+        await until(main.model, () => !main.model.running, "the run stopped");
+        await raw.api.call(main.id, { type: "harness_prompt", text: "go on", mode: "build" });
+        await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && textOf(item.message.content).includes("after esc")), "the next message's answer");
+        const messages = mainRequests(stand)[1]?.context.messages ?? [];
+        const result = messages.filter((message) => message.role === "toolResult").map((message) => textOf(message.content)).join("\n");
+        assert.match(result, /printed before esc/, "the script's output so far");
+        assert.match(result, /Stopped by the operator: the run stopped\./);
       },
     },
   ],

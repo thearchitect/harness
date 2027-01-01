@@ -75,8 +75,8 @@ export const ENTRY_TYPES = {
   // v2: `cause`, what started a run no message of the operator's did ({ task } or { event }); v3: no SIMPLE
   // v4: `machine`, the machine the operator wrote from (the run's selector names it)
   mode: defineEntry({ type: "harness-mode", version: 4, schema: Obj({ mode: Str(), cause: Opt(Type.Unknown()), machine: Opt(Str()) }), migrations: { 1: ADOPT, 2: ADOPT, 3: NO_SIMPLE_MODE, 4: ADOPT } }),
-  // v2: no SIMPLE
-  finished: defineEntry({ type: "harness-finished", version: 2, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT, 2: NO_SIMPLE_MODE } }),
+  // v2: no SIMPLE; `stopped: "agent"` (optional, none before it): the agent or its hub stopped as the run ended
+  finished: defineEntry({ type: "harness-finished", version: 2, schema: Obj({ mode: Str(), stopped: Opt(Type.Literal("agent")) }), migrations: { 1: ADOPT, 2: NO_SIMPLE_MODE } }),
   systemPrompt: defineEntry({ type: "harness-system-prompt", version: 1, schema: Obj({ text: Str(), model: Str() }), migrations: { 1: ADOPT } }),
   modelRef: defineEntry({ type: "harness-model-ref", version: 1, schema: Obj({ ref: Opt(Str()), resolved: Opt(Str()), previous: Opt(Str()) }), migrations: { 1: ADOPT } }),
   // v2: `resultMode` (the mode its end is handled in) in place of `notify`; v3: no SIMPLE; v4: a

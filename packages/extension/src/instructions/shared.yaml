@@ -8,6 +8,9 @@
 #                          {{HUB_MACHINE}}, as in the sections
 #   prompt.skill_guidelines  a bullet of <rules> while that bundled skill is on
 #   prompt.lent_server     what a server another machine lends says: {{MACHINE}}, {{DESCRIPTION}}
+#   prompt.stopped_by_interrupt, prompt.stopped_run  the line a call stopped by the operator ends
+#                          its result with (core/interrupts.ts): `/-` with its {{COMMENT}}, esc and Stop
+#   prompt.agent_stopped   the result of a call its agent stopped in (core/session-projection.ts)
 #   prompt.<name>         any other: a text only referenced, by a line `{{prompt.<name>}}` of a
 #                          text of the prompt (a form's too); the code decides whether a run
 #                          includes it (core/prompt.ts)
@@ -185,6 +188,9 @@ prompt:
         - Changes to the OS or the operator's environment outside a project go through the operator's configuration repository, declaratively: installing software, settings of the system, the shell or applications.
         - Read the `system-config` skill before such a change. Never install or set anything by hand outside that repository.
   lent_server: "On the operator's machine {{MACHINE}}, lent while a window of harness is open there: {{DESCRIPTION}}"
+  stopped_by_interrupt: "Stopped by the operator with /-: {{COMMENT}}. The run goes on."
+  stopped_run: "Stopped by the operator: the run stopped."
+  agent_stopped: The agent stopped before the call ended.
   beautiful_code: |-
     - Write beautiful code — code whose semantic and visual structure coincide. Every part expresses a complete thought; the essential is distinctly visible, the details are subordinate to it, and the sequence of actions reads naturally. Beauty here lies in the precision of names, the obviousness of control and data flow, the proportion of the parts and the cleanliness of composition: without crumpling, mechanical verbosity or artificial fragmentation. The form of the code must look deliberate, not accidental. By the layout alone one can see where a thought begins and ends, what depends on what, and which paths exist. Inside a function, each major logical block is separated from the next by a blank line.
   lsp_file_edit: |-

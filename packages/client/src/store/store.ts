@@ -88,8 +88,8 @@ export interface SessionStore {
   numberOf(hub: string, file: string, id: string): Answer<number | undefined>;
   toolResults(hub: string, file: string, toolCallIds: readonly string[]): Answer<StoredResult[]>;
   answers(hub: string, file: string, timestamps: readonly number[]): Answer<StoredAnswer[]>;
-  /** The entries of a custom type after the number `after`, and the last number held then. */
-  marked(hub: string, file: string, after: number, customType: string): Answer<{ lines: JournalLine[]; last: number }>;
+  /** The entries whose lines hold a mark (queries.ts customMark, CONTEXT_EDIT_MARK) after the number `after`, and the last number held then. */
+  marked(hub: string, file: string, after: number, mark: string): Answer<{ lines: JournalLine[]; last: number }>;
   /** The results of the tools that show a file (display_file, an older send_file), numbered `from` to `to` (exclusive). */
   shownFiles(hub: string, file: string, from: number, to: number): Answer<JournalLine[]>;
   /** Whether the journal holds a message of the session's conversation. */
@@ -236,8 +236,8 @@ export class SqlStore implements SessionStore {
     return timestamps.length > 0 ? answersOf(this.driver, hub, file, timestamps) : [];
   }
 
-  marked(hub: string, file: string, after: number, customType: string): { lines: JournalLine[]; last: number } {
-    return markedOf(this.driver, hub, file, after, customType);
+  marked(hub: string, file: string, after: number, mark: string): { lines: JournalLine[]; last: number } {
+    return markedOf(this.driver, hub, file, after, mark);
   }
 
   shownFiles(hub: string, file: string, from: number, to: number): JournalLine[] {

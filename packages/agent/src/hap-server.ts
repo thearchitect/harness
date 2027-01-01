@@ -768,6 +768,8 @@ export class HapServer {
       case "steer":
         return ok({ disposition: await session.steer(command.message, command.images, { source: "rpc" }) });
       case "abort":
+        // esc: the calls in flight end with the line of a stopped run, then the run stops
+        this.controller.stopCalls();
         await session.abort();
         return ok();
       case "clear_queue":
@@ -904,6 +906,8 @@ export class HapServer {
   }
 
   async dispose(): Promise<void> {
+    // a run cut by the runtime's end below is the agent's stop, not the operator's
+    this.controller.agentStopping();
     this.unsubscribe?.();
     this.resources.close();
     this.hub.endAll();

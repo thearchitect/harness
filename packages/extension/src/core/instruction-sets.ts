@@ -122,7 +122,7 @@ export function joinSet(form: FormTexts, shared: SharedTexts, where: string): In
 const REFERENCE_LINE = /^([ \t]*)\{\{([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)\}\}[ \t]*$/;
 
 /** The texts of `prompt` that are output on their own; any other of its texts is only referenced. */
-const PROMPT_OUTPUT: ReadonlySet<string> = new Set(["preamble", "sections", "guidelines", "skill_guidelines", "lent_server"]);
+const PROMPT_OUTPUT: ReadonlySet<string> = new Set(["preamble", "sections", "guidelines", "skill_guidelines", "lent_server", "stopped_by_interrupt", "stopped_run", "agent_stopped"]);
 
 /** The texts a reference may stand in: those the system prompt is made of (core/prompt.ts). */
 const REFERRING = /^(prompt\.preamble|prompt\.(sections|guidelines|skill_guidelines)\.[^.]+|tools\.[^.]+\.guidelines\.\d+)$/;

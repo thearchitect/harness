@@ -246,9 +246,12 @@ release has the fix, made again on the new version otherwise — never applied b
 - one tool call is stopped without the run (`pi-agent-core-tool-abort.patch`): pi gives every
   call of a run the run's signal, so the operator's `/-` could stop only what harness runs itself
   (bash, a subagent in the foreground). Each call now has its own signal, and `abortToolCalls`
-  ends every call running but those that stop themselves, its result an error with the
-  operator's reason; an MCP server is told by `notifications/cancelled`. A deviation from pi's
-  semantics: in pi, a call ends only by its tool or by the run's abort.
+  ends every call running but those that stop themselves — at `/-`, and at esc before the run
+  stops — its result an error holding what it showed, then the line of its stop (`/-` with the
+  operator's comment, or a stopped run: `prompt.stopped_by_interrupt`, `prompt.stopped_run`): a
+  script's own end, which holds its output so far (it ends at once on its signal), any other
+  call's last partial update at once; an MCP server is told by `notifications/cancelled`. A
+  deviation from pi's semantics: in pi, a call ends only by its tool or by the run's abort.
 - magic-context's configuration in harness's home (`pi-magic-context-config-dir.patch`): its data
   has a variable of its own (`MAGIC_CONTEXT_STORAGE_DIR`), its user configuration only
   `$XDG_CONFIG_HOME|~/.config/cortexkit/`, shared with every magic-context of the machine.
@@ -286,6 +289,50 @@ at once with pi's own header and entries, whole and atomically through the store
 to it from then on as to any file (`packages/agent/src/keep-session.ts`, its test). A file without a
 conversation is no message: such a session wiped back to a new one leaves the workspace all the
 same (`packages/hub/src/workspace.ts`).
+
+### The model's context: a projection of the transcript
+
+What the operator sees in a session's transcript, the model sees in its context: each entry of
+the journal reaches the model as it is, as a session event, or not at all when it is the
+interface's alone — by one table, in one place (`packages/extension/src/core/session-projection.ts`,
+the extension's `context` handler; a kind of entry without a row fails its test):
+
+| Entry | To the model |
+|---|---|
+| a message: the operator's, an answer, a result, a custom message, a summary | as it is |
+| an answer cut off (`aborted`, `error`) | a session event, `answer-cut-off` |
+| `model_change`, `thinking_level_change` | a session event, `model-changed` |
+| `context_edit`, `compaction`, `branch_summary` | as pi applies them |
+| `usage`, `label`, `session_info`, custom entries (harness's and other extensions') | the interface's alone |
+
+A session event is a record in the user's role at its entry's place, one form:
+`<session-event kind="…" …>`. `model-changed` carries `previous_model` and `new_model`
+(`provider/id:level`): a change of model and of thinking level by one action is one event, the
+session's first model none. `answer-cut-off` carries `reason` — `stopped-by-the-operator` (esc, Stop
+in a dialog, a subagent's work stopped), `provider-error`, `connection-lost` (the transport's
+wordings of pi's retry patterns), `agent-stopped` (the agent or its hub stopped as the run ended:
+`harness-finished` `stopped: "agent"`) — and quotes, in the order they came, what had come:
+`<your-thinking>`, `<your-text>`, `<your-tool-call name="…">` with its arguments as far as they
+came, and a provider's or a connection's `<error>` last. An attempt pi retried (its null
+`context_edit`) shows to the next attempt when it had written something; one with nothing written
+is shown to nobody. A cut answer is quoted in an event, never left an answer of the model: as the
+request's last message Anthropic would take it for a prefill and go on writing it, a prefill is
+refused with thinking on, a thinking block without its signature is refused, a `tool_use` needs its
+`tool_result`, and harness's tags in the model's own role it would start writing itself. A call its
+agent died in (no result on the branch) gets, instead of pi's "No result provided", its command's
+last lines from its log (`tasks/log-read.ts` `callLog`) under the line `prompt.agent_stopped`, or
+that line alone.
+
+The projection runs after magic-context's handler (pi calls extensions loaded from paths before
+inline ones), on the messages it left: an event carries no §N§ tag of its own, a quoted answer keeps
+the tags inside its text, and magic-context's counts of the context leave events out. An event
+stands at its entry's place and reads the same on every request, so the request's prefix never
+changes; events before the first message the request holds (what magic-context summarised) are not
+shown, and no event stands between a call and its result.
+
+A deviation from pi's semantics: pi drops every answer cut off from every request, turns a change
+of model into state alone, and answers a call its agent died in with "No result provided"; harness
+projects them as above.
 
 ## Packages
 

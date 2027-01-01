@@ -28,11 +28,11 @@ import type { InventoryEntryData } from "#protocol/inventory.ts";
 import { laneKey, laneMessages, type LaneAnchor } from "#protocol/lanes.ts";
 import { StoredFold, type StoredEntry } from "#protocol/stored-view.ts";
 import type { AgentModel, InFlightAfter, Matches, Message, Saved, TranscriptItem } from "./agent-model.ts";
-import { entryIdOfItemKey, itemsOfEntry, type Entry } from "./entry-items.ts";
+import { emptyRetried, entryIdOfItemKey, itemsOfEntry, type Entry } from "./entry-items.ts";
 import { findMatches, type Matcher } from "./item-text.ts";
 import type { Sight } from "./transcript-viewport.ts";
 import { parseEntry } from "../store/ingest.ts";
-import type { StoredBranch, StoredJournal } from "../store/queries.ts";
+import { CONTEXT_EDIT_MARK, customMark, type StoredBranch, type StoredJournal } from "../store/queries.ts";
 import { whenAnswered, type Answer } from "../store/store.ts";
 import type { SessionSync, Stored } from "../store/sync.ts";
 import type { NumberRange } from "../store/ingest.ts";
@@ -49,7 +49,15 @@ const FOLD_ENTRIES = 1000;
 type LaneRead = { generation: string; messages: Entry[] };
 
 /** A marked entry of the branch's journal: lanes' anchors and what the session loaded, as last scanned. */
-type Scan = { generation: string; last: number; whole: boolean; anchors: { n: number; anchor: LaneAnchor }[]; inventories: { n: number; inventory: Inventory }[] };
+type Scan = {
+  generation: string;
+  last: number;
+  whole: boolean;
+  anchors: { n: number; anchor: LaneAnchor }[];
+  inventories: { n: number; inventory: Inventory }[];
+  /** pi's null context edits: the entries they leave out of the model's context. */
+  omissions: { n: number; target: string }[];
+};
 
 /** Whether the ascending numbers hold `n`. */
 export function onBranch(numbers: Int32Array, n: number): boolean {
@@ -696,7 +704,7 @@ export class TranscriptSource {
   private journalSeen: StoredJournal | undefined;
 
   /**
-   * The marked entries of the journal: lanes' anchors and what the session loaded. Once the copy is
+   * The marked entries of the journal: lanes' anchors, what the session loaded, pi's omissions. Once the copy is
    * whole only what came after the last scan is looked through (it only grows at its end); before, all.
    */
   private scanMarked(own: string, journal: StoredJournal | undefined): Answer<void> {
@@ -704,20 +712,41 @@ export class TranscriptSource {
     const known = this.scan;
     const after = known !== undefined && known.generation === generation && known.whole ? known.last : 0;
     const store = this.sync.store;
-    return whenAnswered(store.marked(this.hub, own, after, ENTRY_TYPES.lane.type), (lanes) =>
-      whenAnswered(store.marked(this.hub, own, after, ENTRY_TYPES.inventory.type), (inventories) => {
-        const anchors = lanes.lines.flatMap(({ n, line }) => {
-          const anchor = customData<LaneAnchor>(ENTRY_TYPES.lane, parseEntry(line));
-          return anchor !== undefined ? [{ n, anchor }] : [];
-        });
-        const loaded = inventories.lines.flatMap(({ n, line }) => {
-          const data = customData<InventoryEntryData>(ENTRY_TYPES.inventory, parseEntry(line));
-          return data !== undefined ? [{ n, inventory: data.inventory }] : [];
-        });
-        const base = after > 0 && known !== undefined ? known : { anchors: [], inventories: [] };
-        this.scan = { generation, last: Math.min(lanes.last, inventories.last), whole: journal?.whole === true, anchors: [...base.anchors, ...anchors], inventories: [...base.inventories, ...loaded] };
-      }),
+    return whenAnswered(store.marked(this.hub, own, after, customMark(ENTRY_TYPES.lane.type)), (lanes) =>
+      whenAnswered(store.marked(this.hub, own, after, customMark(ENTRY_TYPES.inventory.type)), (inventories) =>
+        whenAnswered(store.marked(this.hub, own, after, CONTEXT_EDIT_MARK), (edits) => {
+          const anchors = lanes.lines.flatMap(({ n, line }) => {
+            const anchor = customData<LaneAnchor>(ENTRY_TYPES.lane, parseEntry(line));
+            return anchor !== undefined ? [{ n, anchor }] : [];
+          });
+          const loaded = inventories.lines.flatMap(({ n, line }) => {
+            const data = customData<InventoryEntryData>(ENTRY_TYPES.inventory, parseEntry(line));
+            return data !== undefined ? [{ n, inventory: data.inventory }] : [];
+          });
+          const omissions = edits.lines.flatMap(({ n, line }) => {
+            const entry = parseEntry(line);
+            return entry?.type === "context_edit" && entry.replacement === null && typeof entry.targetId === "string" ? [{ n, target: entry.targetId }] : [];
+          });
+          const base = after > 0 && known !== undefined ? known : { anchors: [], inventories: [], omissions: [] };
+          this.scan = {
+            generation,
+            last: Math.min(lanes.last, inventories.last, edits.last),
+            whole: journal?.whole === true,
+            anchors: [...base.anchors, ...anchors],
+            inventories: [...base.inventories, ...loaded],
+            omissions: [...base.omissions, ...omissions],
+          };
+        }),
+      ),
     );
+  }
+
+  /**
+   * The entries of the branch shown that pi left out of the model's context (a null context edit of
+   * it): an attempt it retried. One that wrote nothing is shown to nobody (emptyRetried).
+   */
+  private omittedOnBranch(): Set<string> {
+    return new Set((this.scan?.omissions ?? []).filter(({ n }) => onBranch(this.branch.numbers, n)).map(({ target }) => target));
   }
 
   /** The anchors on the branch shown, in its order. */
@@ -1015,9 +1044,14 @@ export class TranscriptSource {
       }
     }
     const out: { at: number; item: TranscriptItem }[] = (lanesAfter.get(null) ?? []).map((item) => ({ at: 0, item }));
+    const omitted = this.omittedOnBranch();
     for (let at = window.from; at < Math.min(window.to, numbers.length); at += 1) {
       for (const item of this.items.get(numbers[at] as number) ?? []) {
-        out.push({ at, item });
+        if (emptyRetried(item, omitted)) {
+          // an attempt pi retried that wrote nothing: shown to nobody, the model neither
+        } else {
+          out.push({ at, item });
+        }
       }
       for (const item of lanesAfter.get(at) ?? []) {
         out.push({ at, item });

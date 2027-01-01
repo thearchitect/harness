@@ -1,54 +1,74 @@
 Package: @earendil-works/pi-agent-core
 Version: 1.12.0
-Until: a pi-agent-core release that stops one tool call without the run
+Until: a pi-agent-core release that stops one tool call without the run, keeping what it showed
 Test: tests/scenarios/interrupt.test.ts
 
 pi-agent-core 1.12.0: every tool call of a run gets the run's signal; nothing stops one call alone.
-The operator's `/-` stops the calls running and steers the message, the run going on: bash and a
-subagent in the foreground stop themselves (harness's own interrupts), every other call — an MCP
-server's, a large read, a script — through abortToolCalls: its own signal aborted, and its call
-ended at once with an error saying the operator's reason, whatever the tool does after.
+The operator's `/-` stops the calls running and steers the message, the run going on; esc stops
+them before the run: bash and a subagent in the foreground stop themselves (harness's own
+interrupts), every other call — an MCP server's, a large read, a script — through abortToolCalls:
+its own signal aborted, and its result what it showed, then the line of its stop. A script
+(`ownEnd`) ends by itself at once on its signal and its own end holds its output so far, which its
+partial updates never carry: it is waited for; any other call ends at once with its last partial
+update, whatever the tool does after. Without it a stopped script's output is lost.
 
 diff -ru a/dist/agent-loop.d.ts b/dist/agent-loop.d.ts
 --- a/dist/agent-loop.d.ts
 +++ b/dist/agent-loop.d.ts
-@@ -51,5 +51,11 @@
+@@ -51,5 +51,12 @@
   * before the hooks run.
   */
  export declare function runToolCall(toolCall: AgentToolCall, options: RunToolCallOptions): Promise<AgentToolCallOutcome>;
 +/**
 + * Stops the tool calls running, but those named in `except` (which stop themselves): each gets an
-+ * aborted signal and its call ends at once with an error saying `reason`, whatever the tool does
-+ * after. The run goes on. Returns the ids stopped.
++ * aborted signal, and its result is what it showed, then `line`. A call of a tool named in `ownEnd`
++ * ends when its tool does (what it showed: its own end); any other ends at once (what it showed:
++ * its last partial update), whatever the tool does after. The run goes on. Returns the ids stopped.
 + */
-+export declare function abortToolCalls(reason: string, except?: readonly string[]): string[];
++export declare function abortToolCalls(line: string, except?: readonly string[], ownEnd?: readonly string[]): string[];
  export {};
  //# sourceMappingURL=agent-loop.d.ts.map
 \ No newline at end of file
 diff -ru a/dist/agent-loop.js b/dist/agent-loop.js
 --- a/dist/agent-loop.js
 +++ b/dist/agent-loop.js
-@@ -565,17 +565,39 @@
+@@ -564,27 +564,78 @@
+     }
      const executed = await executePreparedToolCall(preparation, signal, options.onUpdate ?? (() => { }));
      return finalizeExecutedToolCall(context, assistantMessage, preparation, executed, options, signal);
- }
-+/** The tool calls running, by id: each can be stopped alone, the run going on (abortToolCalls). */
++}
++/** The tool calls running, by id, with their tool's name: each can be stopped alone, the run going on (abortToolCalls). */
 +const runningToolCalls = new Map();
++/** A stopped call's abort reason: the line its result ends with, and whether its tool's own end is waited for. */
++class ToolCallStopped extends Error {
++    constructor(line, ownEnd) {
++        super(line);
++        this.name = "ToolCallStopped";
++        this.ownEnd = ownEnd;
++    }
++}
 +/**
 + * Stops the tool calls running, but those named in `except` (which stop themselves): each gets an
-+ * aborted signal and its call ends at once with an error saying `reason`, whatever the tool does
-+ * after. The run goes on. Returns the ids stopped.
++ * aborted signal, and its result is what it showed, then `line`. A call of a tool named in `ownEnd`
++ * ends when its tool does (what it showed: its own end); any other ends at once (what it showed:
++ * its last partial update), whatever the tool does after. The run goes on. Returns the ids stopped.
 + */
-+export function abortToolCalls(reason, except = []) {
++export function abortToolCalls(line, except = [], ownEnd = []) {
 +    const stopped = [];
-+    for (const [id, controller] of runningToolCalls) {
-+        if (!except.includes(id) && !controller.signal.aborted) {
-+            controller.abort(new Error(reason));
++    for (const [id, call] of runningToolCalls) {
++        if (!except.includes(id) && !call.controller.signal.aborted) {
++            call.controller.abort(new ToolCallStopped(line, ownEnd.includes(call.name)));
 +            stopped.push(id);
 +        }
 +    }
 +    return stopped;
 +}
++/** A stopped call's result: what it showed, then the line of its stop (unless what it showed says it already). */
++function stoppedToolResult(shown, line) {
++    const content = shown?.content ?? [];
++    const said = content.some((block) => block.type === "text" && block.text.includes(line));
++    return { content: said ? content : [...content, { type: "text", text: line }], details: shown?.details ?? {} };
+ }
  async function executePreparedToolCall(prepared, signal, onUpdate) {
      const updateEvents = [];
      let acceptingUpdates = true;
@@ -56,21 +76,44 @@ diff -ru a/dist/agent-loop.js b/dist/agent-loop.js
      const elapsed = () => Math.round(performance.now() - startedAt);
 +    const callAbort = new AbortController();
 +    const callSignal = signal ? AbortSignal.any([signal, callAbort.signal]) : callAbort.signal;
-+    const stopped = new Promise((_, reject) => callAbort.signal.addEventListener("abort", () => reject(callAbort.signal.reason), { once: true }));
++    const stopped = new Promise((_, reject) => callAbort.signal.addEventListener("abort", () => {
++        if (!callAbort.signal.reason.ownEnd)
++            reject(callAbort.signal.reason);
++    }, { once: true }));
 +    stopped.catch(() => { });
-+    runningToolCalls.set(prepared.toolCall.id, callAbort);
++    let lastPartial;
++    runningToolCalls.set(prepared.toolCall.id, { controller: callAbort, name: prepared.toolCall.name });
      try {
 -        const result = await prepared.tool.execute(prepared.toolCall.id, prepared.args, signal, (partialResult) => {
 +        const result = await Promise.race([prepared.tool.execute(prepared.toolCall.id, prepared.args, callSignal, (partialResult) => {
              if (!acceptingUpdates)
                  return;
++            lastPartial = partialResult;
              updateEvents.push(Promise.resolve(onUpdate(partialResult)));
 -        });
 +        }), stopped]);
          const durationMs = elapsed();
          acceptingUpdates = false;
          await Promise.all(updateEvents);
-@@ -593,6 +615,7 @@
++        if (callAbort.signal.aborted) {
++            const reason = callAbort.signal.reason;
++            return { result: stoppedToolResult(reason.ownEnd ? result : lastPartial, reason.message), isError: true, durationMs };
++        }
+         return { result, isError: result.isError === true, durationMs };
+     }
+     catch (error) {
+         const durationMs = elapsed();
+         acceptingUpdates = false;
+         await Promise.all(updateEvents);
++        if (callAbort.signal.aborted) {
++            const reason = callAbort.signal.reason;
++            const shown = reason.ownEnd ? createErrorToolResult(error instanceof Error ? error.message : String(error)) : lastPartial;
++            return { result: stoppedToolResult(shown, reason.message), isError: true, durationMs };
++        }
+         return {
+             result: createErrorToolResult(error instanceof Error ? error.message : String(error)),
+             isError: true,
+@@ -593,6 +644,7 @@
      }
      finally {
          acceptingUpdates = false;

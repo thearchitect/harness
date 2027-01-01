@@ -3,11 +3,11 @@
 // it as written, never more than it asks (a longer line in pieces, at characters' boundaries).
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { PAGE_MAX_BYTES, readLog, readLogPage } from "./log-read.ts";
+import { callLog, lineCount, PAGE_MAX_BYTES, readLog, readLogPage } from "./log-read.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "log-read-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -76,6 +76,24 @@ test("a line longer than the view's limit comes in pieces of at most the limit, 
   }
   assert.ok(pieces.length > 3, "the line came in pieces");
   assert.equal(pieces.join(""), `${line}\nafter\n`);
+});
+
+test("a call's log is found by its call, at or after its answer: the view when the command filtered, its last lines", async () => {
+  const workspace = join(dir, "workspace");
+  const at = 1_800_000_000_000;
+  mkdirSync(join(workspace, "tasks", `${at - 5}-12345678`), { recursive: true }); // an earlier call of the same suffix
+  const found = join(workspace, "tasks", `${at + 3}-12345678`);
+  mkdirSync(found, { recursive: true });
+  writeFileSync(join(found, "combined.log"), "+00:00:00.001 a\n+00:00:00.002 b\n+00:00:00.003 c");
+  writeFileSync(join(found, "view.log"), "+00:00:00.003 c\n");
+  assert.deepEqual(await callLog(workspace, "tasks", "toolu_x12345678", at, 20), {
+    log: { path: join(found, "combined.log"), lines: 3 },
+    view: { path: join(found, "view.log"), lines: 1 },
+    tail: ["+00:00:00.003 c"],
+  });
+  assert.equal(await callLog(workspace, "tasks", "toolu_x12345678", at + 10, 20), undefined, "none at or after the answer");
+  assert.equal(await callLog(workspace, "bash", "toolu_x12345678", at, 20), undefined, "no command of the kind");
+  assert.equal(await lineCount(log("ended.log", "a\nb\n")), 2);
 });
 
 test("a pattern matches a stamped line after its stamp: `^` is the line's own start; the line comes stamped", async () => {

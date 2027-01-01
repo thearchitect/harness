@@ -561,6 +561,20 @@ const STATES: State[] = [
       await tui.waitForText((text) => !text.includes("the tools are checked"));
     },
   },
+  // an attempt pi retried that wrote nothing (a provider's 503) is shown to nobody: the operator's
+  // message, then the answer of the retry alone — no error line between them
+  {
+    name: "retried-empty",
+    async setup(tui, home) {
+      home.script([{ error: "503 service unavailable", on: "operator" }, { text: "answered after a retry", on: "operator" }]);
+      // in PLAN, as the run before it: the session's last mode stays for the screens after it
+      await tui.type("try it once more");
+      await tui.submit();
+      await tui.waitForText((text) => text.includes("answered after a retry") && agentsSettled(text));
+    },
+    shows: "answered after a retry",
+    leave: undefined,
+  },
 ];
 
 /** A project's extension of one tool with these parameters (a raw JSON schema, as an extension may write one). */

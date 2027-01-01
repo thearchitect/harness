@@ -7,9 +7,65 @@
 // (readLogPage): its client draws the lines itself, and a page never holds more than it asked.
 
 import { createReadStream } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { OUTPUT_STAMP, stampedTerminalText } from "#protocol/terminal-text.ts";
+import { isCommandLogDir, type CommandLogKind } from "#store/session-workspace.ts";
+
+/** A call's command log found on disk: the whole log and the view (a command that filtered) with their lines, and the last lines of what it showed. */
+export type CallLog = { log: { path: string; lines: number }; view?: { path: string; lines: number }; tail: string[] };
+
+/**
+ * The log of a call's command — a bash call's, a command task's — found by its call (its directory
+ * `<ms>-<the call id's last 8>` of `<workspace>/<kind>/`, started at or after `after`, the call's answer's
+ * time: session-workspace.ts commandLogDir), read as it is now; undefined when there is none.
+ */
+export async function callLog(workspace: string, kind: CommandLogKind, toolCallId: string, after: number, tailLines: number): Promise<CallLog | undefined> {
+  const suffix = `-${toolCallId.slice(-8)}`;
+  const names = await readdir(join(workspace, kind)).catch((error: unknown) => absent(error, [] as string[])); // none: no command of this kind ran
+  const found = names
+    .filter((name) => isCommandLogDir(name) && name.endsWith(suffix) && Number(name.slice(0, 13)) >= after)
+    .sort()
+    .at(0);
+  if (found === undefined) {
+    return undefined;
+  } else {
+    const dir = join(workspace, kind, found);
+    const combined = join(dir, "combined.log");
+    const view = join(dir, "view.log");
+    const viewLines = await lineCount(view).catch((error: unknown) => absent(error, 0)); // none: it showed what it wrote
+    const shown = viewLines > 0 ? view : combined;
+    const tail = (await readLog(shown, { tailLines })).text;
+    return {
+      log: { path: combined, lines: await lineCount(combined) },
+      ...(viewLines > 0 ? { view: { path: view, lines: viewLines } } : {}),
+      tail: tail === "" ? [] : tail.split("\n"),
+    };
+  }
+}
+
+/** `value` for a file that is not there; any other failure as it is. */
+function absent<T>(error: unknown, value: T): T {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    return value;
+  } else {
+    throw error;
+  }
+}
+
+/** The lines of a log (a last line not ended counts), read in blocks. */
+export async function lineCount(path: string): Promise<number> {
+  let newlines = 0;
+  let last = NEWLINE;
+  for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) {
+    for (let index = chunk.indexOf(NEWLINE); index !== -1; index = chunk.indexOf(NEWLINE, index + 1)) {
+      newlines += 1;
+    }
+    last = chunk[chunk.length - 1] ?? last;
+  }
+  return last === NEWLINE ? newlines : newlines + 1;
+}
 
 /** The answer for a command's log the hub removed after its period (`commands.logRetentionDays`, hub/log-retention.ts). */
 export function logRemoved(days: number): string {
