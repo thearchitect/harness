@@ -245,7 +245,21 @@ export class ClientModel {
     } else {
       const known = this.known.get(agentKey(hub, info.id));
       this.known.set(agentKey(hub, info.id), { ...info, hub, summary: known !== undefined ? newerSummary(known.summary, info.summary) : info.summary });
+      // its session served again: its last crash is over
+      this.crashes.delete(`${hub}/${info.sessionId}`);
     }
+  }
+
+  /**
+   * Why each session's agent crashed, as its exit told (`agent_exited.crashed`), by `hub/sessionId`:
+   * until an agent serves the session again. Only what this client heard: a window started after a
+   * crash knows none.
+   */
+  private readonly crashes = new Map<string, string>();
+
+  /** Why a session's last agent crashed, while no agent serves it; undefined: it did not, or one runs. */
+  crashOf(hub: string, sessionId: string): string | undefined {
+    return this.crashes.get(`${hub}/${sessionId}`);
   }
   /** Most recently used first; the head is the active one. */
   private recent: AgentKey[] = [];
@@ -596,11 +610,20 @@ export class ClientModel {
         }
         break;
       }
-      case "agent_exited":
+      case "agent_exited": {
         this.exited.get(node)?.add(event.agent);
+        const session = this.known.get(agentKey(node, event.agent))?.sessionId;
+        if (event.crashed !== undefined && session !== undefined) {
+          // its session waits for the operator: no window starts it again by itself (Workbench.ensureAgent)
+          this.crashes.set(`${node}/${session}`, event.crashed);
+          this.log.warn("agent_crashed", { hub: node, agent: event.agent, session, reason: event.crashed });
+        } else {
+          // asked for, ended by itself with code 0, or an agent this client did not know
+        }
         this.known.delete(agentKey(node, event.agent));
         this.dropFollowed(agentKey(node, event.agent), "agent_exited");
         break;
+      }
       case "terminal_output":
         this.terminals.get(`${node}\u0000${event.session}`)?.output(event.data, event.seq);
         return; // the terminal tells when its screen has it
@@ -765,8 +788,18 @@ export class ClientModel {
           } else {
             throw new Error(`hub ${node} attached ${agentId} without a snapshot`);
           }
+          if (this.exited.get(node)?.has(agentId) === true) {
+            // exited while its journal was read: the follow ends with it, never a model of nobody
+            throw new RequestError({ code: "agent_gone", message: `agent ${agentId} exited before it answered` });
+          } else {
+            // it runs
+          }
         } catch (error) {
-          this.dropFollowed(key, "follow_failed");
+          if (this.full.get(key) === model) {
+            this.dropFollowed(key, "follow_failed");
+          } else {
+            // dropped already (its exit), or another follow's model now
+          }
           throw error;
         }
         model.onChange(() => this.changed());
@@ -827,10 +860,15 @@ export class ClientModel {
           // no longer followed meanwhile
         }
       } catch (error) {
-        // without its snapshot the model cannot go on: followed anew, with a fresh one
+        // without its snapshot the model cannot go on
         this.log.warn("resync_failed", { hub: node, agent: agentId, ...errorFields(error) });
         this.dropFollowed(key, "resync_failed");
-        await this.follow(node, agentId).catch(() => undefined);
+        if (error instanceof RequestError && error.code === "agent_gone") {
+          // its agent exited: nothing to follow anew
+        } else {
+          // followed anew, with a fresh snapshot
+          await this.follow(node, agentId).catch(() => undefined);
+        }
       }
     } else {
       // no longer followed

@@ -31,12 +31,18 @@ export type ChannelFrame = Extract<HubFrame, { k: "chan_open" | "chan" | "chan_e
 
 type Waiter = { resolve(data: unknown): void; reject(error: Error): void };
 
+/** A request's waiter: the agent that answers it (an attach: its snapshot), whose exit fails it. */
+type RequestWaiter = Waiter & { agent: string | undefined };
+
 /** A HAP call's waiter: the agent it went to, whose exit fails it. */
 type HapWaiter = Waiter & { agent: string };
 
+/** The hub's operations an agent answers (the hub passes them to it): a wait on the agent, ended by its exit. */
+const AGENT_ANSWERED: ReadonlySet<HubOp> = new Set<HubOp>(["agent_attach"]);
+
 export class HubConnection {
   private readonly transport: Transport;
-  private readonly waiters = new Map<string, Waiter>();
+  private readonly waiters = new Map<string, RequestWaiter>();
   private readonly hapWaiters = new Map<string, HapWaiter>();
   private readonly eventListeners = new Set<(event: HubEvent) => void>();
   private readonly hapListeners = new Set<(agent: string, record: HapRecord) => void>();
@@ -113,10 +119,10 @@ export class HubConnection {
           listener(frame.event);
         }
         if (frame.event.ev === "agent_exited") {
-          // told after its whole stream: a call to it still unanswered never will be
-          this.failCalls(frame.event.agent);
+          // told after its whole stream: a wait on it still unanswered never will be
+          this.failWaits(frame.event.agent);
         } else {
-          // no call ends with another event
+          // no wait ends with another event
         }
         break;
       case "hap": {
@@ -178,8 +184,11 @@ export class HubConnection {
   request<K extends HubOp>(op: K, args: HubOps[K]["args"]): Promise<HubOps[K]["result"]> {
     this.counter += 1;
     const id = `${this.tag}-r${this.counter}`;
+    // an op its agent answers waits on that agent: its exit ends the wait (failWaits)
+    const named = (args as { agent?: unknown }).agent;
+    const agent = AGENT_ANSWERED.has(op) && typeof named === "string" ? named : undefined;
     return this.traced(id, op, undefined, (resolve, reject) => {
-      this.waiters.set(id, { resolve, reject });
+      this.waiters.set(id, { agent, resolve, reject });
       this.transport.send({ k: "req", id, op, args });
     }) as Promise<HubOps[K]["result"]>;
   }
@@ -194,14 +203,23 @@ export class HubConnection {
     }) as Promise<T>;
   }
 
-  /** Fails every call to an agent that exited without answering it. */
-  private failCalls(agent: string): void {
+  /** Fails every wait on an agent that exited without answering it: its calls and the requests it answers (agent_gone). */
+  private failWaits(agent: string): void {
+    const gone = (): RequestError => new RequestError({ code: "agent_gone", message: `agent ${agent} exited before it answered` });
     for (const [key, waiter] of this.hapWaiters) {
       if (waiter.agent === agent) {
         this.hapWaiters.delete(key);
-        waiter.reject(new RequestError({ code: "agent_failed", message: `agent ${agent} exited before it answered` }));
+        waiter.reject(gone());
       } else {
         // a call to another agent: still waiting for its answer
+      }
+    }
+    for (const [id, waiter] of this.waiters) {
+      if (waiter.agent === agent) {
+        this.waiters.delete(id);
+        waiter.reject(gone());
+      } else {
+        // the hub's own request, or one another agent answers
       }
     }
   }

@@ -78,6 +78,8 @@ export interface ClientData {
   listedName(hub: string, file: string | undefined): string | undefined;
   /** A session of a hub's list by its id: its journal and folder (a subagent's, whose agent is gone). */
   listedSession(hub: string, sessionId: string): { path: string; cwd: string } | undefined;
+  /** Why a session's last agent crashed, while no agent serves it. */
+  crashOf(hub: string, sessionId: string): string | undefined;
   account(hub: string): string | undefined;
 }
 
@@ -98,7 +100,7 @@ export type WindowData = {
   /** What each tab left, by `hub/sessionId`. */
   readonly views: ReadonlyMap<string, TabView>;
   /** The tabs whose agent is starting, by `hub/sessionId`. */
-  readonly starting: ReadonlyMap<string, unknown>;
+  readonly starting: ReadonlySet<string>;
   /** The last task end the operator has looked at, by session. */
   readonly tasksSeen: ReadonlyMap<string, number>;
   /** The output read of the tasks shown, by taskKey. */
@@ -529,6 +531,7 @@ function askingOf(w: WindowData, session: ShownSession | undefined): { request: 
 function statusLinesOf(w: WindowData, tabs: readonly Tab[], session: ShownSession | undefined): StatusLine[] {
   const tab = session?.tab;
   const agent = session?.model;
+  const crashed = session !== undefined ? w.client.crashOf(session.key.hub, session.key.sessionId) : undefined;
   const lines: StatusLine[] = [];
   const notice = [w.notice, ...(agent?.notices.slice(-1) ?? [])].filter((candidate) => candidate !== undefined && w.now - candidate.at < NOTICE_MS).sort((a, b) => (b?.at ?? 0) - (a?.at ?? 0))[0];
   if (notice !== undefined) {
@@ -543,6 +546,9 @@ function statusLinesOf(w: WindowData, tabs: readonly Tab[], session: ShownSessio
     lines.push({ level: "warning", text: `⊘ ${tab.unavailable}` });
   } else if (tab !== undefined && session?.subagent === undefined && tab.agent === undefined && w.starting.has(`${tab.hub}/${tab.sessionId}`)) {
     lines.push({ level: "info", text: "starting..." }); // shown from its file meanwhile
+  } else if (session !== undefined && session.agent === undefined && crashed !== undefined) {
+    // it waits for the operator: a tab's own session starts at their input, a subagent by its parent alone (task_start)
+    lines.push({ level: "warning", text: session.subagent === undefined ? `⚠ its agent crashed: ${crashed} — type to start it again` : `⚠ its agent crashed: ${crashed}` });
   } else {
     // available, its agent up
   }

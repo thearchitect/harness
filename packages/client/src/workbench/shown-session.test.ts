@@ -40,16 +40,24 @@ function review(state: TaskState, mode: RunMode): SubagentTask {
   return { kind: "subagent", id: "t1", name: "review", title: "review", state, startedAt: 1, resultMode: "build", facts: { session: "child", agentId: "c", mode, costUsd: 0, files: [] } };
 }
 
+/** What else a window holds: agents gone (by id), sessions whose agent crashed (by session id: why), tabs whose start is unanswered. */
+type Around = { gone?: readonly string[]; crashes?: Record<string, string>; starting?: readonly string[] };
+
 /** A window on one hub showing the tab `parent`, its item `selected` chosen; the parent and its subagent as given. */
-function windowOf(parent: AgentModel, child: AgentModel, selected: string): WindowData {
-  const agents = new Map<string, HubAgent>([
-    [agentKey(HUB, "p"), { hub: HUB, id: "p", sessionId: "parent", sessionFile: "/s/parent.jsonl", cwd: "/p", startedAt: 0, summary: summary(parent.running ? "running" : "idle") }],
-    [agentKey(HUB, "c"), { hub: HUB, id: "c", sessionId: "child", sessionFile: "/s/child.jsonl", cwd: "/p", parent: "p", subagent: { name: "review", background: false }, startedAt: 0, summary: summary(child.running ? "running" : "idle") }],
-  ]);
-  const full = new Map([
-    [agentKey(HUB, "p"), parent],
-    [agentKey(HUB, "c"), child],
-  ]);
+function windowOf(parent: AgentModel, child: AgentModel, selected: string, around: Around = {}): WindowData {
+  const gone = new Set(around.gone ?? []);
+  const agents = new Map<string, HubAgent>(
+    [
+      [agentKey(HUB, "p"), { hub: HUB, id: "p", sessionId: "parent", sessionFile: "/s/parent.jsonl", cwd: "/p", startedAt: 0, summary: summary(parent.running ? "running" : "idle") }] as const,
+      [agentKey(HUB, "c"), { hub: HUB, id: "c", sessionId: "child", sessionFile: "/s/child.jsonl", cwd: "/p", parent: "p", subagent: { name: "review", background: false }, startedAt: 0, summary: summary(child.running ? "running" : "idle") }] as const,
+    ].filter(([, agent]) => !gone.has(agent.id)),
+  );
+  const full = new Map(
+    [
+      [agentKey(HUB, "p"), parent] as const,
+      [agentKey(HUB, "c"), child] as const,
+    ].filter(([, model]) => !gone.has(model.agentId)),
+  );
   const client: ClientData = {
     home: HUB,
     connections: new Map([[HUB, {}]]),
@@ -62,6 +70,7 @@ function windowOf(parent: AgentModel, child: AgentModel, selected: string): Wind
     storedModel: () => undefined,
     listedName: () => undefined,
     listedSession: () => undefined,
+    crashOf: (_hub, sessionId) => around.crashes?.[sessionId],
     account: () => undefined,
   };
   return {
@@ -74,7 +83,7 @@ function windowOf(parent: AgentModel, child: AgentModel, selected: string): Wind
     own: [],
     naming: undefined,
     views: new Map([[`${HUB}/parent`, { ...DEFAULT_VIEW, selected }]]),
-    starting: new Map(),
+    starting: new Set((around.starting ?? []).map((sessionId) => `${HUB}/${sessionId}`)),
     tasksSeen: new Map(),
     taskOutputs: new Map(),
     notice: undefined,
@@ -130,5 +139,24 @@ describe("a subagent shown is a session shown", () => {
     assert.equal(screen.agent, parent);
     assert.equal(screen.zones.aboveEditor.running, "BUILDING");
     assert.deepEqual(screen.zones.editor, { kind: "editor", mode: "build" });
+  });
+});
+
+describe("a session whose agent crashed", () => {
+  const status = (window: WindowData): { level: string; text: string }[] => screenOf(window, 80, { mode: "build" }).zones.aboveEditor.status.map(({ level, text }) => ({ level, text }));
+
+  test("a tab's own: the crash over the field, a warning that typing starts it; its start asked: starting... alone", () => {
+    const child = modelOf("c", "child", "plan", false, []);
+    const parent = modelOf("p", "parent", "build", false, []);
+    const crashes = { parent: "out of memory" };
+    assert.deepEqual(status(windowOf(parent, child, "session", { gone: ["p", "c"], crashes })), [{ level: "warning", text: "⚠ its agent crashed: out of memory — type to start it again" }]);
+    assert.deepEqual(status(windowOf(parent, child, "session", { gone: ["p", "c"], crashes, starting: ["parent"] })), [{ level: "info", text: "starting..." }]);
+    assert.deepEqual(status(windowOf(parent, child, "session", { gone: ["p", "c"] })), [], "an exit without a crash: nothing to tell");
+  });
+
+  test("a subagent shown: the crash alone, nothing of typing (its parent starts it again)", () => {
+    const child = modelOf("c", "child", "plan", false, []);
+    const parent = modelOf("p", "parent", "build", false, [], [review("failed", "plan")]);
+    assert.deepEqual(status(windowOf(parent, child, "t1", { gone: ["c"], crashes: { child: "signal SIGKILL" } })), [{ level: "warning", text: "⚠ its agent crashed: signal SIGKILL" }]);
   });
 });

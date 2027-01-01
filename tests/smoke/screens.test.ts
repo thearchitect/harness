@@ -459,6 +459,26 @@ const STATES: State[] = [
       await tui.waitForText((text) => /(^|│)\s*audited\s*$/m.test(text) && agentsSettled(text));
     },
   },
+  // the session's agent crashed (out of memory: V8's line in its stderr, then killed): the line over
+  // the field says so in the warning color, and that typing starts it again; nothing starts it meanwhile
+  {
+    name: "crashed",
+    async setup(tui, home) {
+      const stderr = `${home.layout.agentStderr}/$\{HARNESS_CALLER#*/}.stderr`;
+      home.script([{ toolCalls: [{ name: "bash", args: { command: `printf 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\\n' >> "${stderr}"; kill -9 $PPID`, timeout: 600 } }] }]);
+      // in BUILD, as the run before it: the session's last mode stays for the screens after it
+      await tui.type("!run out of memory");
+      await tui.submit();
+    },
+    shows: "its agent crashed",
+    leave: undefined,
+    async after(tui) {
+      // a key typed starts it again; the field as it was
+      await tui.type("x");
+      await tui.key("backspace");
+      await tui.waitForText((text) => !text.includes("its agent crashed") && !text.includes("starting...") && agentsSettled(text));
+    },
+  },
 ];
 
 /** A row's label as the TUI draws it: the cell of its first letter. */

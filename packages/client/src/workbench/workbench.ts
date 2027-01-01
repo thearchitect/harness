@@ -12,7 +12,7 @@ import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/m
 import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import type { BrowserItem, BundleNews, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
+import type { AgentInfo, BrowserItem, BundleNews, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import { pastesAsFile } from "../input/paste.ts";
 import { applyTabChanges, firstBlockEnd, separatorName, tabsOfEntries, type TabChange, type TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
@@ -179,6 +179,9 @@ export type StatusLine = { level: "info" | "warning" | "error"; text: string; pa
 
 /** Whether opening a tab waits for its agent (`wait`), or starts it in the background (a window's start). */
 export type AgentWait = "wait" | "background";
+
+/** Why a tab's agent starts: the tab shown (activated, opened), or the operator's own input (typing, sending, a command). */
+export type StartCause = "shown" | "operator";
 
 /**
  * What the main area shows: the session's transcript (`heading`: the line above it of a session
@@ -655,7 +658,7 @@ export class Workbench {
 
   /** What the window waits on now (busy), named: requests and calls in flight, the planner's reads, a window's drawing of what the store took, agents starting. */
   busyWith(): string[] {
-    return [...this.client.inFlightNow(), ...(this.client.planner.busy ? ["reading"] : []), ...(this.client.drawing ? ["drawing"] : []), ...[...this.starting.keys()].map((key) => `starting ${key}`)];
+    return [...this.client.inFlightNow(), ...(this.client.planner.busy ? ["reading"] : []), ...(this.client.drawing ? ["drawing"] : []), ...[...this.starts.keys()].map((key) => `starting ${key}`)];
   }
 
   /** Told whenever something the window waited on ended: it may be idle now (busy). */
@@ -834,7 +837,7 @@ export class Workbench {
       own: this.drafts,
       naming: this.naming,
       views: this.views,
-      starting: this.starting,
+      starting: this.startsAsked,
       tasksSeen: this.tasksSeen,
       taskOutputs: this.taskOutputs,
       notice: this.notice,
@@ -870,7 +873,9 @@ export class Workbench {
             await this.client.follow(hub, agentId);
           } catch (error) {
             this.client.log.warn("follow_failed", { hub, agent: agentId, error: error instanceof Error ? error.message : String(error) });
-            if (told) {
+            if (error instanceof RequestError && error.code === "agent_gone") {
+              // exited as it was followed: its exit tells the rest (a crash's line, or nothing)
+            } else if (told) {
               this.notify("error", error instanceof Error ? error.message : String(error));
             } else {
               // a subagent's: its own row and glyph stay in the strip
@@ -3104,7 +3109,7 @@ export class Workbench {
   async gotoTab(index: number): Promise<void> {
     const tab = this.tabs()[index];
     await this.activate(index);
-    await this.ensureAgent(tab);
+    await this.ensureAgent(tab, "shown");
     this.client.changed();
   }
 
@@ -3545,7 +3550,8 @@ export class Workbench {
     if (tab === undefined || tab.agent !== undefined || tab.unavailable !== undefined) {
       return tab;
     } else {
-      await this.ensureAgent(tab);
+      // the operator's own action: a crashed session starts too
+      await this.ensureAgent(tab, "operator");
       return this.tabs().find((candidate) => sameTab(candidate, tab));
     }
   }
@@ -3631,13 +3637,14 @@ export class Workbench {
       } else {
         // tabs is not empty
       }
-      if (tab?.agent !== undefined) {
-        await this.client.follow(tab.hub, tab.agent.id);
+      if (tab?.agent === undefined) {
+        // its agent is not running: it starts (a crashed one waits for the operator's input), the tab shows from what was loaded meanwhile
+        void this.ensureAgent(tab, "shown");
+      } else if (await this.followServed(tab.hub, tab.agent.id)) {
         this.markSeen(tab);
         this.showHelp(tab);
       } else {
-        // its agent is not running: it starts, the tab shows from what was loaded meanwhile
-        void this.ensureAgent(tab);
+        // it exited as it was followed: its exit tells the rest
       }
     }
     this.client.changed();
@@ -3744,7 +3751,16 @@ export class Workbench {
 
   /** The operator typed in a tab's field: its text now (to its hub within a second, and on leaving the tab). */
   setDraft(tab: TabKey, text: string): void {
+    const changed = text !== this.draftSync.text(tab);
     this.draftSync.typed(tab, text);
+    // a session whose agent crashed starts at the operator's first input in its field (a change of
+    // its text: the field put to a synced draft or a prefill changes nothing, and starts nothing)
+    const typedTo = changed && this.client.crashOf(tab.hub, tab.sessionId) !== undefined ? this.tabs().find((candidate) => sameTab(candidate, tab)) : undefined;
+    if (typedTo !== undefined) {
+      this.ensureAgent(typedTo, "operator").catch((error: unknown) => this.notify("error", `the session's agent did not start: ${error instanceof Error ? error.message : String(error)}`));
+    } else {
+      // no crash waits for this input
+    }
   }
 
   /** A tab's field text replaced by the window (a prefill, a file's mention, a voice message): one undoable step in the field. */
@@ -3972,7 +3988,7 @@ export class Workbench {
    * agent) started in the background, the tab saying `starting...` meanwhile.
    */
   private async agentFor(record: TabRecord, agent: AgentWait): Promise<void> {
-    const started = this.ensureAgent(this.tabs().find((tab) => sameTab(tab, record)));
+    const started = this.ensureAgent(this.tabs().find((tab) => sameTab(tab, record)), "shown");
     switch (agent) {
       case "wait":
         await started;
@@ -4004,25 +4020,34 @@ export class Workbench {
     }
   }
 
-  /** Tabs whose agent is starting now (`hub/sessionId`), with the start: `starting...` shows only for them. */
-  private readonly starting = new Map<string, Promise<void>>();
+  /** The starts under way (`hub/sessionId`), each until it is done: one at a time per tab, what closing a tab and the busy reasons wait on. */
+  private readonly starts = new Map<string, Promise<void>>();
+
+  /** Tabs whose `agent_start` has not answered yet (`hub/sessionId`): `starting...` shows for them alone, its answer or failure ends it. */
+  private readonly startsAsked = new Set<string>();
 
   /**
    * A tab whose agent is not running gets one, on its session file. A file never written (a session
    * with a draft and no message) starts a new session in its folder in the tab's place, the draft
-   * going with it; a file that is gone takes its tab with it, and the status line says so.
+   * going with it; a file that is gone takes its tab with it, and the status line says so. `cause`:
+   * the tab shown (activated, opened) or the operator's own input; a session whose agent crashed
+   * starts only by the operator's input, never by being shown (a crash started again by itself is a
+   * loop of crashes).
    */
-  async ensureAgent(tab: Tab | undefined): Promise<void> {
+  async ensureAgent(tab: Tab | undefined, cause: StartCause): Promise<void> {
     const key = tab !== undefined ? `${tab.hub}/${tab.sessionId}` : "";
-    const pending = this.starting.get(key);
+    const pending = this.starts.get(key);
+    const crashed = tab !== undefined ? this.client.crashOf(tab.hub, tab.sessionId) : undefined;
     if (pending !== undefined) {
       await pending; // starting already: done when it is
     } else if (tab === undefined || tab.agent !== undefined || tab.unavailable !== undefined) {
       return; // nothing to start
+    } else if (crashed !== undefined && cause === "shown") {
+      // its line says so: the operator's first input starts it
+      this.client.log.info("tab_start_withheld", { hub: tab.hub, session: tab.sessionId, reason: crashed });
     } else {
-      // known as starting before it begins: the screen shows `starting...` from the first frame
       const started = Promise.resolve().then(() => this.startAgent(tab, key));
-      this.starting.set(key, started);
+      this.starts.set(key, started);
       await started;
     }
   }
@@ -4057,7 +4082,7 @@ export class Workbench {
         this.notify("error", `tab ${tab.title}: ${error instanceof Error ? error.message : String(error)}`);
       }
     } finally {
-      this.starting.delete(key);
+      this.starts.delete(key);
       this.client.changed();
       // a draft typed while the agent started goes now that its session's file is known
       void this.draftSync.flush();
@@ -4087,18 +4112,48 @@ export class Workbench {
 
   /** An agent for a tab's session, on its file or (a new session) its id; the tab must find it. */
   private async startOn(tab: Tab, start: { sessionFile: string } | { cwd: string; sessionId: string }): Promise<void> {
-    const { agent } = await this.client.connection(tab.hub).request("agent_start", start);
+    const key = `${tab.hub}/${tab.sessionId}`;
+    // `starting...` from the first frame until the hub answers, whatever follows the answer
+    this.startsAsked.add(key);
+    this.client.changed();
+    let agent: AgentInfo;
+    try {
+      ({ agent } = await this.client.connection(tab.hub).request("agent_start", start));
+    } finally {
+      this.startsAsked.delete(key);
+      this.client.changed();
+    }
     this.client.noteAgent(tab.hub, agent);
     this.client.log.info("tab_started", { hub: tab.hub, session: tab.sessionId, agent: agent.id, opened: agent.sessionId });
     this.expectAgent(tab, agent.id);
-    if (this.isShown(tab)) {
+    if (!this.isShown(tab)) {
+      // a tab in the background: followed when it is activated
+    } else if (await this.followServed(tab.hub, agent.id)) {
       // the active tab's agent: followed, as activating a tab with one does
-      await this.client.follow(tab.hub, agent.id);
       const served = this.tabs().find((candidate) => sameTab(candidate, tab)) ?? tab;
       this.markSeen(served);
       this.showHelp(served);
     } else {
-      // a tab in the background: followed when it is activated
+      // it exited as it was followed: its exit tells the rest
+    }
+  }
+
+  /**
+   * Follows the shown session's agent in full: true once followed; false when the agent exited before
+   * its follow was done (agent_gone) — its exit tells what follows (a crash's line, or nothing), never
+   * an error of the window's.
+   */
+  private async followServed(hub: string, agentId: string): Promise<boolean> {
+    try {
+      await this.client.follow(hub, agentId);
+      return true;
+    } catch (error) {
+      if (error instanceof RequestError && error.code === "agent_gone") {
+        this.client.log.info("follow_ended", { hub, agent: agentId });
+        return false;
+      } else {
+        throw error;
+      }
     }
   }
 
@@ -4106,7 +4161,7 @@ export class Workbench {
   async closeTab(index: number): Promise<void> {
     const chosen = this.tabs()[index];
     // a tab whose agent is starting closes once it has started: a draft's agent then stops with it
-    await (chosen !== undefined ? this.starting.get(`${chosen.hub}/${chosen.sessionId}`) : undefined);
+    await (chosen !== undefined ? this.starts.get(`${chosen.hub}/${chosen.sessionId}`) : undefined);
     const closed = chosen !== undefined ? this.tabs().find((tab) => sameTab(tab, chosen)) : undefined;
     if (closed === undefined) {
       return; // no such tab

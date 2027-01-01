@@ -1917,6 +1917,7 @@ export class Hub {
           // asked for, or ended by itself with code 0
         }
         this.followWorking();
+        this.answerGone(entry);
         this.broadcast({ ev: "agent_exited", agent: id, code, error, seq: entry.lastSeq, ...(crashed !== undefined ? { crashed } : {}) });
         this.broadcast({ ev: "agents", agents: this.agentList() });
       });
@@ -1925,6 +1926,23 @@ export class Hub {
       this.broadcast({ ev: "agents", agents: this.agentList() });
       return { ...entry.info, summary: summary.current };
     }
+  }
+
+  /**
+   * Every request the hub holds for an agent that exited, answered before its exit is told: an attach
+   * waiting for its snapshot, a call passed to it (agent_gone). A request the hub took is its to answer.
+   */
+  private answerGone(entry: AgentEntry): void {
+    const error = { code: "agent_gone" as const, message: `agent ${entry.info.id} exited before it answered` };
+    for (const routed of entry.requests.values()) {
+      const original = String(routed.id);
+      if (original.startsWith("attach:")) {
+        routed.connection.send({ k: "res", id: original.slice("attach:".length), ok: false, error });
+      } else {
+        routed.connection.send({ k: "hap", agent: entry.info.id, rec: { type: "harness_response", id: routed.id, ok: false, error } as never });
+      }
+    }
+    entry.requests.clear();
   }
 
   private attach(connection: Connection, id: string, agentId: string, level: AttachLevel): { agent: AgentInfo; snapshot?: unknown } | undefined {

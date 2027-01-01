@@ -16,7 +16,7 @@ import { until } from "#testkit/wait.ts";
 import type { SessionListItem, WorkspaceTab } from "#protocol/hub.ts";
 import { PAGES } from "../store/planner.ts";
 import { tabsOf } from "../workbench/screen.ts";
-import { Workbench } from "../workbench/workbench.ts";
+import { Workbench, type Tab } from "../workbench/workbench.ts";
 import { Logger, type LogRecord } from "#protocol/log.ts";
 import type { AgentModel } from "./agent-model.ts";
 
@@ -520,6 +520,99 @@ describe("the windows a window holds", () => {
       [false, true, true, true, true],
       "the shown one and the three before it keep theirs",
     );
+    client.dispose();
+  });
+});
+
+describe("a wait on an agent ends with it", () => {
+  test("a follow whose attach is unanswered when its agent exits rejects (agent_gone): nothing of it stays followed", async () => {
+    const { hub, client } = await connected();
+    const following = client.follow("h", "a1").then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await hub.sent((frame) => frame.k === "req" && frame.op === "agent_attach");
+    hub.chunk({ k: "evt", event: { ev: "agent_exited", agent: "a1", code: null, seq: 0, crashed: "out of memory" } });
+    const error = await following;
+    assert.ok(error instanceof RequestError, `the follow rejects: ${String(error)}`);
+    assert.equal(error.code, "agent_gone");
+    assert.equal(client.followed("h", "a1"), false);
+    assert.equal(client.full.has("h/a1"), false, "no model of nobody");
+    assert.equal(client.crashOf("h", "s"), "out of memory", "its session keeps why");
+    client.dispose();
+  });
+});
+
+describe("starting... and a crashed agent, in a window", () => {
+  test("starting... until agent_start answers; a crash shown waits for the operator's input; an asked exit starts as shown", async () => {
+    const session: SessionListItem = { id: "s-a", path: "/s/a.jsonl", cwd: "/p", created: 0, modified: 0, mtime: 0, generation: "g-a", count: 1, messageCount: 1 };
+    const agentOf = (id: string) => ({ id, sessionId: session.id, sessionFile: session.path, cwd: "/p", startedAt: 0, summary });
+    // the starts and attaches the window asks, each held until the test answers it
+    const starts: string[] = [];
+    let tellHub: ((...frames: HubFrame[]) => void) | undefined;
+    const hub = listingHub((op, _args, tell) => {
+      tellHub = tell;
+      if (op === "workspace_get") {
+        return { revision: 1, entries: [{ kind: "session", sessionId: session.id, sessionFile: session.path, cwd: session.cwd }], editing: [] };
+      } else if (op === "agents_list") {
+        return { agents: [] };
+      } else if (op === "sessions_list") {
+        return { sessions: [session] };
+      } else if (op === "journal_read") {
+        return new RequestError({ code: "internal", message: "refused by the test" });
+      } else if (op === "agent_start") {
+        return (id: string) => starts.push(id);
+      } else if (op === "agent_attach") {
+        return () => undefined; // its snapshot never comes
+      } else if (op === "hub_status") {
+        return { network: { enabled: false }, devices: [], pairings: [], providerProxy: { enabled: false }, seq: 1 };
+      } else {
+        return startUp(op);
+      }
+    });
+    const client = new ClientModel(memoryStore());
+    const records: LogRecord[] = [];
+    client.log = new Logger("tui", (record) => records.push(record), { level: () => "debug" });
+    await client.addEndpoint(hub.open, { home: true, name: "h", clock: new ManualClock() }).first;
+    const workbench = new Workbench(client, { cwd: "/p", clock: new ManualClock() });
+    client.changed();
+    const lines = (): string[] => workbench.screen(80, { mode: "build" }).zones.aboveEditor.status.map((line) => `${line.level}: ${line.text}`);
+    const answerStart = (agentId: string): void => tellHub?.({ k: "res", id: starts.at(-1) ?? "", ok: true, data: { agent: agentOf(agentId) } });
+    const tab = (): Tab => workbench.tabs()[0] as Tab;
+
+    // shown: its agent asked for, starting... until the hub answers
+    await until(() => client.listed.size === 1, "the list read");
+    await workbench.openSession("h", { id: session.id, path: session.path, cwd: session.cwd }, "background");
+    await until(() => starts.length === 1, "the start asked");
+    assert.deepEqual(lines(), ["info: starting..."]);
+    answerStart("a1");
+    await until(() => !lines().includes("info: starting..."), "the answer ends starting...");
+    assert.ok(workbench.busyWith().includes(`starting h/${session.id}`), "its follow still under way, not shown");
+
+    // it dies under its attach: the follow ends with it, the crash waits for the operator
+    tellHub?.({ k: "evt", event: { ev: "agent_exited", agent: "a1", code: null, seq: 0, crashed: "out of memory" } });
+    await until(() => !workbench.busyWith().includes(`starting h/${session.id}`), "the start done");
+    assert.deepEqual(lines(), ["warning: ⚠ its agent crashed: out of memory — type to start it again"]);
+    await workbench.activate(tab().index);
+    assert.ok(
+      records.some((record) => record.event === "tab_start_withheld" && record.reason === "out of memory"),
+      "shown again: withheld, and said",
+    );
+    assert.equal(starts.length, 1, "no start by showing it");
+
+    // the operator's first input starts it: starting... until the answer, then nothing of the crash
+    workbench.setDraft(tab(), "x");
+    await until(() => starts.length === 2, "typing starts it");
+    assert.deepEqual(lines(), ["info: starting..."]);
+    answerStart("a2");
+    await until(() => lines().length === 0, "served again");
+
+    // an asked exit (closed, unloaded): shown again, it starts as before
+    tellHub?.({ k: "evt", event: { ev: "agent_exited", agent: "a2", code: 0, seq: 0 } });
+    await until(() => tab().agent === undefined && !workbench.busyWith().includes(`starting h/${session.id}`), "the exit told, the start done");
+    await workbench.activate(tab().index);
+    await until(() => starts.length === 3, "shown: started");
+    workbench.stop();
     client.dispose();
   });
 });

@@ -89,8 +89,9 @@ read from the agent's stderr (`log/agents/<id>.stderr`, which the agent writes i
 memory` (V8's line), `signal <NAME>`, the agent's own last line of its end (cut to 200
 characters), its last line, or `exit <code>` — and the hub logs it (`agent_crashed`). An agent the
 hub stopped because it took nothing of what must reach it is told the same way
-(`connection_overrun: <bytes> bytes waited for the agent`). A call to it
-still unanswered then never will be: the client fails it (`agent_failed`). A terminal's
+(`connection_overrun: <bytes> bytes waited for the agent`). What the hub holds for it (an attach
+waiting for its snapshot, a call passed to it) is answered `agent_gone` before its exit is told; a
+call to it still unanswered then never will be, and the client fails it (`agent_gone`). A terminal's
 output and exit are numbered the same way in the terminal's own stream (`terminal_output`,
 `terminal_exit`), and `terminal_open` answers with the screen and the last of them it includes.
 
@@ -201,4 +202,5 @@ docs/operations/install.md, Secrets).
 
 Every failed request names a code (`packages/protocol/src/errors.ts`): `unauthorized`,
 `forbidden`, `not_found`, `version_mismatch`, `session_locked`, `invalid_record`,
-`agent_failed`, `conflict`, `draft_locked`, `folder_gone`, `not_listening`, `unsupported`, `internal`.
+`agent_failed`, `agent_gone`, `conflict`, `draft_locked`, `folder_gone`, `not_listening`, `unsupported`,
+`generation_changed`, `internal`.

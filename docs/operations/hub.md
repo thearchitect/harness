@@ -43,6 +43,13 @@ since it took the lock (a window killed and stuck in its exit: macOS can keep su
 a reboot). The new hub takes the sessions' locks (`~/.harness/run/locks/`) of the earlier one too.
 The hub's log tells both (`hub_lock_stale`, `session_lock_stale`).
 
+A session whose agent crashed (it ended by itself with a signal or an error: out of memory, say) is
+not started again by a window: shown, it says `⚠ its agent crashed: <reason> — type to start it
+again` over its field, and the first text typed into the field starts it (the window logs
+`tab_start_withheld` for each showing meanwhile). A crashed subagent's line names the crash alone:
+its parent starts it again (`task_start`). An agent that ends otherwise (closed, unloaded idle, its
+hub restarted) starts again as its session is shown.
+
 A hub run as a service is never replaced by a window: its windows wait for its supervisor to
 start it again. To keep agents running without a window, run the hub as a user service:
 

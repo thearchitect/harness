@@ -235,7 +235,7 @@ async function openStart(client: ClientModel, workbench: Workbench, options: Win
   if (model !== undefined && opened !== undefined && start.kind !== "as-left") {
     const told = (error: unknown): void => options.onProblem(`--model ${model}: ${error instanceof Error ? error.message : String(error)}`);
     void workbench
-      .ensureAgent(opened)
+      .ensureAgent(opened, "operator") // the operator's own word: --model
       .then(async () => {
         const agent = workbench.tabs().find((tab) => tab.hub === opened.hub && tab.sessionId === opened.sessionId)?.agent;
         if (agent !== undefined) {

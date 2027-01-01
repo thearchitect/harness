@@ -9,6 +9,8 @@ export const ERROR_CODES = [
   "session_locked",
   "invalid_record",
   "agent_failed",
+  /** A wait on an agent that exited before it answered: the hub answers what it held for it (an attach), the client fails its calls to it. */
+  "agent_gone",
   /** A change made from a value another client changed meanwhile (settings_set ifRevision, workspace_draft_set base). */
   "conflict",
   /** A draft open in a prompt editor: written when the editor closes, by no client meanwhile (workspace_draft_set). */

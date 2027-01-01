@@ -120,7 +120,15 @@ export class HubChildren implements ChildAgents {
         // another agent's, or another event
       }
     });
-    const { snapshot } = await connection.request("agent_attach", { agent: agent.id, level: "full" });
+    let snapshot: SnapshotData | undefined;
+    try {
+      ({ snapshot } = await connection.request("agent_attach", { agent: agent.id, level: "full" }));
+    } catch (error) {
+      // refused, or its agent gone before it answered (agent_gone): nothing of it stays subscribed
+      off();
+      offExit();
+      throw error;
+    }
     if (snapshot === undefined) {
       off();
       offExit();
