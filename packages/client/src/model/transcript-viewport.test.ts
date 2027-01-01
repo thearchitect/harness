@@ -5,7 +5,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TranscriptViewport, type ViewportRow } from "./transcript-viewport.ts";
+import { AgentModel } from "./agent-model.ts";
+import { toldAlready, TranscriptViewport, type ToldSight, type ViewportRow } from "./transcript-viewport.ts";
 
 const rows = (count: number, estimate = 10, prefix = "r"): ViewportRow[] => Array.from({ length: count }, (_, index) => ({ key: `${prefix}${index}`, estimate }));
 
@@ -148,4 +149,18 @@ test("a row that grows at the end (a message being written): the place in it sta
   view.setRows([...rows(20), { key: "live-1", estimate: 5 }]);
   assert.equal(view.top, 227, "the item it became: the same row");
   assert.deepEqual(view.anchor, { key: "live-1", offset: 27 });
+});
+
+test("a view that lives on tells its sight to a model made anew under it, however alike the sight", () => {
+  // a session's view at its end: its agent's model told; the agent crashes, the session read from its
+  // file is a stored model in the same view, at the same sight (its window held only once it is told)
+  const view = viewport(10);
+  const agents = new AgentModel("a1");
+  const stored = new AgentModel("");
+  const sight = view.sight;
+  const told: ToldSight<AgentModel> = { model: agents, sight };
+  assert.ok(toldAlready(told, agents, sight), "the same model, the same sight: told already");
+  assert.ok(!toldAlready(told, agents, { ...sight, from: sight.from - 1 }), "the view moved: told again");
+  assert.ok(!toldAlready(told, stored, { ...sight }), "another model at the same sight: told to it");
+  assert.ok(!toldAlready(undefined, stored, sight), "nothing told yet");
 });

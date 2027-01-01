@@ -38,6 +38,14 @@ export function sameSight(a: Sight | undefined, b: Sight | undefined): boolean {
   return a !== undefined && b !== undefined ? a.from === b.from && a.to === b.to && a.following === b.following && a.wanted === b.wanted && a.origin === b.origin : a === b;
 }
 
+/** A view's sight as last told, and the model it was told of: a view that lives on while its model is made anew tells it to the new one. */
+export type ToldSight<M> = { model: M; sight: Sight };
+
+/** Whether this sight of this model was told already (another model's, however alike, was not). */
+export function toldAlready<M>(told: ToldSight<M> | undefined, model: M, sight: Sight): boolean {
+  return told !== undefined && told.model === model && sameSight(told.sight, sight);
+}
+
 /** Where to take the view: its end (followed), its start, or a row — at the top or in the middle, `offset` units into it. */
 export type ViewportJump = "end" | "start" | { key: string; offset?: number; align?: "top" | "center" };
 

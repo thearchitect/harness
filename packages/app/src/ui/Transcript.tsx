@@ -8,7 +8,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState
 import * as Clipboard from "expo-clipboard";
 import { Platform, Pressable, ScrollView, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { gapText, toolRunning, type AgentModel, type Message, type ToolRun, type TranscriptItem } from "#client/model/agent-model.ts";
-import { sameSight, TranscriptViewport, type Sight } from "#client/model/transcript-viewport.ts";
+import { toldAlready, TranscriptViewport, type Sight, type ToldSight } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import { drawnLive } from "#client/workbench/thinking.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
@@ -695,14 +695,15 @@ export function Transcript({
     onAnchor?.(viewport.anchor);
     redraw();
   };
-  // what the view shows, after each frame that changed it (and the first): its window follows it
-  const told = useRef<Sight | undefined>(undefined);
+  // what the view shows, after each frame that changed it (and the first), told to its model: a
+  // model made anew under this view (a crashed agent's session read from its file) is told it too
+  const told = useRef<ToldSight<AgentModel> | undefined>(undefined);
   useLayoutEffect(() => {
     const sight = viewport.sight;
-    if (sameSight(told.current, sight)) {
+    if (toldAlready(told.current, agent, sight)) {
       // told already
     } else {
-      told.current = sight;
+      told.current = { model: agent, sight };
       onSight?.(sight);
     }
   });

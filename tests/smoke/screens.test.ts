@@ -509,6 +509,8 @@ const STATES: State[] = [
       await tui.submit();
     },
     shows: "its agent crashed",
+    // the transcript under the warning: the web draws a stored session's from its store asynchronously, the warning before it
+    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("run out of memory")), web: (page) => page.getByText("run out of memory").last().waitFor() },
     leave: undefined,
     async after(tui) {
       // a key typed starts it again; the field as it was
