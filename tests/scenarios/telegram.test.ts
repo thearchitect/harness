@@ -10,7 +10,7 @@
  */
 
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -18,8 +18,7 @@ import { ClientModel } from "#client/model/client-model.ts";
 import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { SecretsStore } from "#store/secrets.ts";
-import type { Manifest } from "#extension/manifest.ts";
-import { createStand, MCP_PROBE_PATH, TELEGRAM_MCP_FAKE_PATH, type Stand } from "#testkit/stand/stand.ts";
+import { createStand, quietManifest, TELEGRAM_MCP_FAKE_PATH, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
 
 const place = mkdtempSync(join(tmpdir(), "telegram-scenario-"));
@@ -43,27 +42,9 @@ function executable(name: string, file: string): string {
   return path;
 }
 
-/**
- * The agents' manifest: the development shell's, Telegram's server the stand-in, the other bundled
- * servers the quiet probe (none of them is this test's), no desktop.
- */
+/** The agents' manifest: the quiet one, Telegram's server the stand-in. */
 function testManifest(): string {
-  const devShell = process.env.HARNESS_MANIFEST;
-  assert.ok(devShell !== undefined && devShell !== "", "the development shell's manifest (HARNESS_MANIFEST)");
-  const manifest = JSON.parse(readFileSync(devShell, "utf8")) as Manifest;
-  const quiet = executable("quiet-mcp", MCP_PROBE_PATH);
-  const { "agent-desktop": _desktop, ...bundled } = manifest.bundled ?? {};
-  const path = join(place, "manifest.json");
-  writeFileSync(
-    path,
-    JSON.stringify({
-      ...manifest,
-      versions: { ...manifest.versions, "telegram-mcp": "test" },
-      bin: { ...manifest.bin, lightpanda: quiet, "playwright-mcp": quiet, "chrome-devtools-mcp": quiet, node: quiet, "telegram-mcp": executable("telegram-mcp", TELEGRAM_MCP_FAKE_PATH) },
-      bundled,
-    }),
-  );
-  return path;
+  return quietManifest(place, { versions: { "telegram-mcp": "test" }, bin: { "telegram-mcp": executable("telegram-mcp", TELEGRAM_MCP_FAKE_PATH) } });
 }
 
 /** A codemode script's call. */

@@ -8,18 +8,20 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { CageRoot } from "#store/secrets.ts";
-import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { createStand, quietManifest, type Stand } from "#testkit/stand/stand.ts";
 import { memoryStore } from "#testkit/store.ts";
 import { until } from "#testkit/wait.ts";
 
 const VALUE = "scenario-secret-value-42";
 
+const place = mkdtempSync(join(tmpdir(), "codemode-secrets-"));
 const stands: Stand[] = [];
 const clients: ClientModel[] = [];
 after(async () => {
@@ -29,6 +31,7 @@ after(async () => {
   for (const stand of stands) {
     await stand.down();
   }
+  rmSync(place, { recursive: true, force: true });
 });
 
 /** A project's cage in `root`, the stand user's key its recipient, `file` in its env `dev`. */
@@ -55,7 +58,8 @@ function allText(root: string): string {
 }
 
 test("a secret from one cage into another through the session: its hash told, its value nowhere", async () => {
-  const stand = await createStand({ sshKey: true });
+  // the agents' cage the bundle's, through their manifest, as the product gives it: never one on PATH
+  const stand = await createStand({ sshKey: true, manifest: quietManifest(place) });
   stands.push(stand);
   const source = projectCage(stand, join(stand.project, "a"), "app.env");
   source.set("app.env", "APP_TOKEN", VALUE);
@@ -81,10 +85,13 @@ test("a secret from one cage into another through the session: its hash told, it
     return agent !== undefined && JSON.stringify(client.full.get(`local/${agent.id}`)?.items ?? []).includes("moved it");
   }, "the reply moved it");
 
-  assert.equal(target.value("deploy.env", "DEPLOY_TOKEN"), VALUE, "saved in the other cage");
+  // the script's answer as the model got it: its failure, if any, is what this test tells first
   const sent = JSON.stringify(stand.requests());
-  assert.match(sent, new RegExp(`sha256 ${createHash("sha256").update(VALUE).digest("hex")}`), "the model got its hash");
-  assert.match(sent, /saved to [^"]*\/b/);
+  const last = stand.requests().at(-1) as { context?: { messages?: { role: string; content?: unknown }[] } } | undefined;
+  const answered = JSON.stringify((last?.context?.messages ?? []).filter((message) => message.role === "toolResult").map((message) => message.content));
+  assert.match(answered, new RegExp(`sha256 ${createHash("sha256").update(VALUE).digest("hex")}`), "the model got its hash");
+  assert.match(answered, /saved to [^"]*\/b/);
+  assert.equal(target.value("deploy.env", "DEPLOY_TOKEN"), VALUE, "saved in the other cage");
   assert.ok(!sent.includes(VALUE), "never sent to the model");
   assert.ok(!allText(stand.layout.sessions).includes(VALUE), "never in the session's file");
   assert.ok(!allText(stand.layout.log).includes(VALUE), "never in the hub's or the agents' logs");

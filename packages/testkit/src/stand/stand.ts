@@ -3,7 +3,7 @@
 // directory removed by `down()` unless the test keeps it for its report, the apps registered in it
 // with macOS's LaunchServices unregistered first (launch-services.ts).
 
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,7 @@ import { TEST_IDENTIFIERS_ENV } from "./app-identifiers.ts";
 import type { PermissionState } from "#protocol/hub.ts";
 import { PERMISSIONS_ENV, platformPermissions } from "#hub/macos-permissions.ts";
 import { writeAtomic } from "#store/atomic.ts";
+import type { Manifest } from "#extension/manifest.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
@@ -249,6 +250,35 @@ if (tmpdir().length > STAND_ROOT_WIDTH - 10) {
   process.env.TMPDIR = realpathSync("/tmp");
 } else {
   // short enough
+}
+
+/**
+ * The agents' manifest, written into `dir`: the development shell's (its cage, its tools, as the
+ * bundle gives them to agents), every bundled MCP server the quiet probe (none is the test's), no
+ * desktop; `bin` and `versions` over it (a test's stand-in of one server).
+ */
+export function quietManifest(dir: string, over: { bin?: Record<string, string>; versions?: Record<string, string> } = {}): string {
+  const devShell = process.env.HARNESS_MANIFEST;
+  if (devShell === undefined || devShell === "") {
+    throw new Error("no development shell's manifest (HARNESS_MANIFEST): nix/check.sh gives it");
+  } else {
+    const manifest = JSON.parse(readFileSync(devShell, "utf8")) as Manifest;
+    const quiet = join(dir, "quiet-mcp");
+    writeFileSync(quiet, `#!/bin/sh\nexec '${process.execPath}' '${MCP_PROBE_PATH}' "$@"\n`);
+    chmodSync(quiet, 0o755);
+    const { "agent-desktop": _desktop, ...bundled } = manifest.bundled ?? {};
+    const path = join(dir, "manifest.json");
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...manifest,
+        versions: { ...manifest.versions, ...over.versions },
+        bin: { ...manifest.bin, lightpanda: quiet, "playwright-mcp": quiet, "chrome-devtools-mcp": quiet, node: quiet, ...over.bin },
+        bundled,
+      }),
+    );
+    return path;
+  }
 }
 
 /** A key of the user's without a passphrase, as ssh-keygen would leave it (`~/.ssh/id_ed25519`): what cage finds itself. */
