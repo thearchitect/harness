@@ -135,11 +135,15 @@ update_npm
 update_release lightpanda lightpanda-io/browser "" latest_lightpanda asset_lightpanda
 update_release agent-desktop vercel-labs/agent-desktop v latest_agent_desktop asset_agent_desktop
 
+# lock_input <input> <field>: <field> of flake.lock's node of harness's own input <input>, found through
+# the root's inputs: a node's name is not its input's (`nixpkgs` is cage's nixpkgs; harness's is `nixpkgs_2`).
+lock_input() { jq -r --arg i "$1" ".nodes[.nodes.root.inputs[\$i]]$2 // \"\"" "$ROOT/flake.lock"; }
+
 # update_flake_tag <input> <repo>: flake.nix's input pinned by its release tag (github:<repo>/<tag>)
 # moved to the repository's latest release; flake.lock follows with `nix flake update` below.
 update_flake_tag() {
   local input="$1" repo="$2" old new tmp
-  old="$(jq -r --arg i "$input" '.nodes[$i].original.ref // ""' "$ROOT/flake.lock")"
+  old="$(lock_input "$input" .original.ref)"
   new="$(gh_api "repos/$repo/releases/latest" | jq -r '.tag_name')"
   if [[ -z "$old" ]]; then
     log "$input: no tag in flake.lock"
@@ -164,8 +168,9 @@ update_flake_tag() {
 
 if ((UPDATE_FLAKE)); then
   update_flake_tag telegram-mcp chigwell/telegram-mcp
-  old="$(jq -r '.nodes.nixpkgs.locked.rev // "none"' "$ROOT/flake.lock" 2>/dev/null || echo none)"
+  old="$(lock_input nixpkgs .locked.rev 2>/dev/null || true)"
+  old="${old:-none}"
   nix flake update --flake "$ROOT" >&2
-  new="$(jq -r '.nodes.nixpkgs.locked.rev' "$ROOT/flake.lock")"
+  new="$(lock_input nixpkgs .locked.rev)"
   [[ "$old" == "$new" ]] || changed nixpkgs "${old:0:12}" "${new:0:12}"
 fi
