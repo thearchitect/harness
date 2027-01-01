@@ -5,10 +5,11 @@
 // the child's whole state, so its parent's: before, each went to the hub whole and waited in the
 // parent's socket until its heap was gone. Now a whole value waits as its latest only: the parent's
 // and the hub's memory stay within their budget, sampled at the window's changes (never by time),
-// and the window ends with the command's final counts.
+// and the window ends with the command's final counts. The parent tells its memory itself (the
+// project's extension below: `/probe-memory`, its `process.memoryUsage()`): no tool of the system
+// measures it, which a sandbox may refuse (macOS's `ps -o rss`).
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import type { AgentModel } from "#client/model/agent-model.ts";
@@ -35,9 +36,27 @@ const LONG = 100 * 1024;
 
 const line = (n: number): string => `line ${n} of the flood, as nix store delete prints a store path\n`;
 
-/** A process's resident memory, as the system reports it. */
-function rssOf(pid: number): number {
-  return Number(execFileSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" }).trim()) * 1024;
+/**
+ * The project's extension that tells an agent's memory as the agent measures it: `/probe-memory <n>`
+ * sets the status `probe-memory` to `<n> <rss> <heapUsed>` (bytes).
+ */
+const MEMORY_PROBE = [
+  "export default function (pi) {",
+  '  pi.registerCommand("probe-memory", {',
+  '    description: "Tells this agent\'s memory (the test)",',
+  "    handler: async (args, ctx) => {",
+  "      const usage = process.memoryUsage();",
+  '      ctx.ui.setStatus("probe-memory", `${args.trim()} ${usage.rss} ${usage.heapUsed}`);',
+  "    },",
+  "  });",
+  "}",
+  "",
+].join("\n");
+
+/** What the parent told of its memory last (`/probe-memory`): the probe's number and its resident set. */
+function toldMemory(model: AgentModel): { n: number; rss: number } | undefined {
+  const [n, rss] = (model.status["probe-memory"] ?? "").split(" ").map(Number);
+  return n !== undefined && rss !== undefined && Number.isFinite(n) && Number.isFinite(rss) ? { n, rss } : undefined;
 }
 
 /** The subagent's command, as the parent's state shows it. */
@@ -47,7 +66,7 @@ function floodTask(model: AgentModel): Task | undefined {
 }
 
 test("a subagent's flood of output keeps its parent's and its hub's memory bounded, and its final counts reach the window", async () => {
-  const stand = await createStand();
+  const stand = await createStand({ projectFiles: { ".harness/extensions/memory-probe.ts": MEMORY_PROBE } });
   const client = new ClientModel(memoryStore());
   let letGo = (): void => undefined;
   try {
@@ -82,21 +101,37 @@ test("a subagent's flood of output keeps its parent's and its hub's memory bound
       return task?.kind === "command" ? task.facts.outputLines : 0;
     };
     letGo = watchdog.watch({ name: "the window's flood", progress: shownLines, describe: () => `lines shown: ${shownLines()} of ${LINES}` });
-    const start = { parent: rssOf(pid), hub: process.memoryUsage().heapUsed };
+    // the parent's memory as it tells it: probe `n` asked, its answer the status that names `n`
+    let probes = 0;
+    const probe = (): void => {
+      probes += 1;
+      void api.call(agent.id, { type: "harness_prompt", text: `/probe-memory ${probes}`, mode: "build" });
+    };
+    probe();
+    const first = await untilValue(() => {
+      const told = toldMemory(model);
+      return told?.n === 1 ? told : undefined;
+    }, "the parent's memory at the flood's start");
+    const start = { parent: first.rss, hub: process.memoryUsage().heapUsed };
     console.log(`start: parent rss ${Math.round(start.parent / MB)} MB, hub heap ${Math.round(start.hub / MB)} MB, the parent's state ${Math.round(JSON.stringify(model.state).length / 1024)} KB`);
 
-    // sampled at every 50th change the window sees
+    // sampled at every 50th change the window sees, one probe of the parent's at a time
     let changes = 0;
+    let samples = 0;
+    let asked = false;
     let peak = { ...start };
     let over: string | undefined;
     const off = model.onChange(() => {
       changes += 1;
-      if (changes % 50 !== 0 || over !== undefined) {
-        // not sampled
+      const told = toldMemory(model);
+      if (over !== undefined) {
+        // decided
       } else if (gone(pid)) {
         over = `the parent ${pid} is gone`;
-      } else {
-        const now = { parent: rssOf(pid), hub: process.memoryUsage().heapUsed };
+      } else if (asked && told?.n === probes) {
+        asked = false;
+        samples += 1;
+        const now = { parent: told.rss, hub: process.memoryUsage().heapUsed };
         peak = { parent: Math.max(peak.parent, now.parent), hub: Math.max(peak.hub, now.hub) };
         const task = floodTask(model);
         console.log(`change ${changes}: parent rss ${Math.round(now.parent / MB)} MB, hub heap ${Math.round(now.hub / MB)} MB, lines shown ${task?.kind === "command" ? task.facts.outputLines : "?"}`);
@@ -107,12 +142,18 @@ test("a subagent's flood of output keeps its parent's and its hub's memory bound
         } else {
           // within the budget
         }
+      } else if (!asked && changes % 50 === 0) {
+        asked = true;
+        probe();
+      } else {
+        // not sampled, or its probe's answer still on its way
       }
     });
     await until(() => over !== undefined || floodTask(model)?.endedAt !== undefined, "the flood ended, or a process outgrew its budget");
     off();
-    console.log(`peak: parent rss ${Math.round(peak.parent / MB)} MB, hub heap ${Math.round(peak.hub / MB)} MB; ${changes} changes seen`);
+    console.log(`peak: parent rss ${Math.round(peak.parent / MB)} MB, hub heap ${Math.round(peak.hub / MB)} MB; ${changes} changes seen, ${samples} samples`);
     assert.equal(over, undefined, over);
+    assert.ok(samples > 0, "the parent's memory was sampled during the flood");
 
     const task = floodTask(model);
     const bytes = Array.from({ length: LINES }, (_, i) => line(i + 1).length).reduce((total, length) => total + length, 0);
