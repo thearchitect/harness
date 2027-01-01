@@ -666,7 +666,7 @@ mcp_tools:
         tab: "Your own tab (default), active (the operator's tab in sight: only when the operator points at it), or a tab's id from tabs"
         url: Open this page first
     tabs:
-      description: "The tabs of this machine's browser, from its own list (attached to none): id, whose (operator, yours, another session's), whether you are attached to it, title and address; a tab Memory Saver discarded keeps its id and loads again when a call names it. Only when the operator asks you to work in a browser; never on your own initiative (the browser skill says how). Work in your own tab. The operator's tabs you see in tabs; read or act in one only when the operator points at it, and never navigate or close it unasked. A browser-on-<machine> server is the browser of that machine, lent by a window of harness there: use the one of the machine the operator writes from."
+      description: "The tabs of this machine's browser, from its own list (attached to none): id, whose (operator, yours, another session's), whether a model is attached to it, title and address; a tab Memory Saver discarded keeps its id and loads again when a call names it. Only when the operator asks you to work in a browser; never on your own initiative (the browser skill says how). Work in your own tab. The operator's tabs you see in tabs; read or act in one only when the operator points at it, and never navigate or close it unasked. A browser-on-<machine> server is the browser of that machine, lent by a window of harness there: use the one of the machine the operator writes from."
 skills:
   browser:
     SKILL.md: |
@@ -696,7 +696,7 @@ skills:
         the operator sees it in their tab strip and stays on their own tab. It and the tabs you
         open from it (popups, `context.newPage()`) are yours and stay attached to you: their dialogs are
         dismissed and told in your next result. When your session ends, they close.
-      - `tabs` lists every tab — its id, whose it is, whether you are attached to it, its title and
+      - `tabs` lists every tab — its id, whose it is, whether a model is attached to it, its title and
         address — from the browser's own list, attached to none.
       - The operator's tabs are theirs: read or act in one only when the operator points at it —
         `tab: "<id>"`, or `tab: "active"` for the one in their sight — and never navigate or close it

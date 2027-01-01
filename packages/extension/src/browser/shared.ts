@@ -192,10 +192,10 @@ export class SharedBrowser {
         // not a tab (a worker, an extension's page), or gone
       }
     }
-    // whose: the operator's, yours, or another session's (its id)
+    // whose: the operator's, yours, or another session's (its id); attached: to a model, whichever
     const tabs = [...this.tabsFound].map(([targetId, tab]) => {
       const owner = this.ownerOf(targetId);
-      return { id: this.idOf(targetId), owner: owner === OPERATOR ? "operator" : owner === caller ? "you" : owner, you_are_attached: this.shown.has(targetId), title: tab.title, url: tab.url };
+      return { id: this.idOf(targetId), owner: owner === OPERATOR ? "operator" : owner === caller ? "you" : owner, model_attached: this.shown.has(targetId), title: tab.title, url: tab.url };
     });
     const notes = this.noteTexts(caller);
     return [{ type: "text", text: yamlOr({ tabs, ...(notes.length > 0 ? { notes } : {}) }, "No tabs.") }];

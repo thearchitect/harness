@@ -122,7 +122,7 @@ async function browserServer(stand: Stand, caller: string, texts: McpToolTexts =
 const text = (result: CallToolResult): string => result.content.map((block) => (block.type === "text" ? block.text : `[${block.type}]`)).join("\n");
 
 /** A tab as the `tabs` answer lists it (its YAML). */
-type TabRow = { id: string; owner: string; you_are_attached: boolean; title: string; url: string };
+type TabRow = { id: string; owner: string; model_attached: boolean; title: string; url: string };
 
 /** The tabs a caller's `tabs` lists: none when it answers "No tabs.". */
 async function tabsOf(caller: McpClient): Promise<TabRow[]> {
@@ -280,13 +280,13 @@ describe("the server and the browser host", () => {
 
     test("its own tab stays attached; an operator's tab it named is attached for that call alone; a tab it makes is its own", async () => {
       const operator = await tabTitled(client, "operator");
-      assert.deepEqual([operator?.owner, operator?.you_are_attached], ["operator", false], "the operator's tab, attached for the call that named it, is not any more");
+      assert.deepEqual([operator?.owner, operator?.model_attached], ["operator", false], "the operator's tab, attached for the call that named it, is not any more");
       const made = await client.callTool("run", { script: 'const made = await context.newPage(); await made.goto("data:text/html,<title>made</title>"); return "made";' });
       assert.equal(text(made), "made");
       const own = await tabTitled(client, "made");
-      assert.deepEqual([own?.owner, own?.you_are_attached], ["you", true]);
+      assert.deepEqual([own?.owner, own?.model_attached], ["you", true]);
       const theirs = await tabTitled(other, "made");
-      assert.deepEqual([theirs?.owner, theirs?.you_are_attached], ["test/a1", true], "another caller's");
+      assert.deepEqual([theirs?.owner, theirs?.model_attached], ["test/a1", true], "another caller's: a model is attached to it, not this one");
     });
 
     test("Memory Saver discards an operator's tab while a model works in its own: the tab keeps its id, a call on it loads it again behind the tab in sight", async () => {
