@@ -21,16 +21,13 @@ import { cwdSessionsDir } from "#protocol/layout.ts";
 import { sessionCwd } from "#store/session-files.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { SUBAGENT_NAME, taskEnded, type Task, taskLabel, taskResult, type HarnessEvent, type SubagentTask, type TaskStopper } from "#protocol/tasks.ts";
+import { SUBAGENT_NAME, taskEnded, taskEndText, type Task, taskLabel, type HarnessEvent, type SubagentTask, type TaskStopper } from "#protocol/tasks.ts";
 import type { ChildAgents } from "../host.ts";
 import type { Journal } from "./journal.ts";
 import { ForegroundLane, type LanePublish } from "./lanes.ts";
 import { SubagentSession } from "./subagent-session.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
 import type { TaskBook } from "./tasks.ts";
-import { DEFAULT_CHANNELS } from "#store/command-output.ts";
-import { commandSeconds, formatLine } from "../tools/output-view.ts";
-import type { OutputStores } from "./output-stores.ts";
 
 export type SubagentStartOptions = {
   name: string;
@@ -79,8 +76,6 @@ type Run = {
 };
 
 export type SubagentsDeps = {
-  /** The sessions' stores of output: a subagent's own tasks' last lines are read from its session's. */
-  outputs: OutputStores;
   book: TaskBook;
   journal: Journal;
   children: ChildAgents;
@@ -264,7 +259,7 @@ export class Subagents {
       } else if (ownCwd === undefined) {
         throw new Error(`@${options.name}'s session ${ownFile} names no directory in its header`);
       } else if (resolve(ownCwd) !== cwd) {
-        throw new Error(`@${options.name} works in ${ownCwd}: to go on with its work in ${cwd}, fork it under a new name (fork: "${options.name}")`);
+        throw new Error(`@${options.name} works in ${ownCwd}: to go on with its work in ${cwd}, fork it under a new name (forked_from: "${options.name}")`);
       } else {
         return { at: { sessionFile: ownFile } };
       }
@@ -411,25 +406,10 @@ export class Subagents {
   }
 
   /**
-   * Its work runs past its expected time: an event with how long it has run, its cost, the last line
-   * it said, and its own tasks — the running ones with their last lines, the failed ones — each with
-   * its log. None while it is in the foreground (the call waits for it, the operator watches it).
+   * Its work runs past its expected time: an event with how long it has run, its cost and the last
+   * line it said; its own tasks are rows of its task's facts (output_get t3/t1 reads one). None while
+   * it is in the foreground (the call waits for it, the operator watches it).
    */
-  /** The last lines of a subagent's command, from its session's store (none when it keeps none, or cannot be read). */
-  private lastLines(session: string, id: string, count: number): string[] {
-    try {
-      const opened = this.deps.outputs.open(session);
-      try {
-        const row = opened.reader?.find({ task: id });
-        return row !== undefined && opened.reader !== undefined ? opened.reader.readLines(row.key, { channels: DEFAULT_CHANNELS, last: count }).map((line) => formatLine(line, row.startedAt)) : [];
-      } finally {
-        opened.close();
-      }
-    } catch {
-      return []; // its store is not read: the rows say where its output is
-    }
-  }
-
   private async overrun(run: Run, expectMs: number): Promise<void> {
     const task = run.task;
     if (task.endedAt !== undefined || task.state !== "running" || run.lane !== undefined) {
@@ -437,35 +417,13 @@ export class Subagents {
     } else {
       const now = this.clock.now();
       const said = (task.facts.report ?? "").split("\n").findLast((line) => line.trim() !== "")?.trim();
-      const own: string[] = [];
-      for (const child of task.facts.tasks ?? []) {
-        if (child.kind === "subagent") {
-          // a subagent starts no subagents
-        } else if (child.kind === "timer") {
-          if (!taskEnded(child)) {
-            own.push(`  ${child.id} timer: ends at ${new Date(child.facts.at).toISOString()} · ${taskLabel(child)}`);
-          } else {
-            // ended: nothing to look at
-          }
-        } else if (!taskEnded(child)) {
-          const tail = this.lastLines(task.facts.session, child.id, 3);
-          own.push(`  ${child.id} ${taskLabel(child)}: running · ${commandSeconds(now - child.startedAt)} · output_get ${task.id}/${child.id}`, ...tail.map((line) => `    ${line}`));
-        } else if (child.state === "failed") {
-          own.push(`  ${child.id} ${taskLabel(child)}: ${taskResult(child, "you")} · output_get ${task.id}/${child.id}`);
-        } else {
-          // ended well, or stopped: nothing to look at
-        }
-      }
-      const lines = [
-        `${task.id} ${taskLabel(task)}: running past its expected ${commandSeconds(expectMs)} · ${commandSeconds(now - task.startedAt)} · $${task.facts.costUsd.toFixed(3)}`,
-        `its last line: ${said ?? "(nothing said yet)"}`,
-        ...(own.length > 0 ? ["its tasks:", ...own] : []),
-      ];
-      if (run.task.endedAt === undefined) {
-        this.deps.journal.emit({ source: "task", text: lines.join("\n"), facts: { expectS: Math.round(expectMs / 1000), costUsd: task.facts.costUsd }, task: run.task, mode: run.task.resultMode });
-      } else {
-        // it ended while its tasks' logs were read: its end tells it
-      }
+      const facts = {
+        expected_seconds: Math.round(expectMs / 1000),
+        wall_time_seconds: Math.round((now - task.startedAt) / 1000),
+        cost_usd: task.facts.costUsd,
+        last_line: said ?? "(nothing said yet)",
+      };
+      this.deps.journal.emit({ source: "task", text: `${task.id} ${taskLabel(task)} runs past its expected time`, facts, task: run.task, mode: run.task.resultMode });
     }
   }
 
@@ -482,7 +440,7 @@ export class Subagents {
     run.lane = undefined;
     this.deps.book.record(run.task);
     run.endEvent = this.deps.journal.emit(
-      { source: "task", text: `${run.task.id} ${taskLabel(run.task)}: ${taskResult(run.task, "you")}${error !== undefined ? ` — ${error}` : ""}`, task: run.task, mode: run.task.resultMode },
+      { source: "task", text: taskEndText(run.task), ...(error !== undefined ? { facts: { reason: error } } : {}), task: run.task, mode: run.task.resultMode },
       run.listeners.size > 0 ? { awaitedIn: this.deps.mode() } : {},
     );
     for (const listener of run.listeners) {
@@ -665,6 +623,6 @@ export class Subagents {
   private stopped(task: SubagentTask, why: string | undefined): void {
     const ended: SubagentTask = { ...task, state: "stopped", stoppedBy: "session", endedAt: this.clock.now() };
     this.deps.book.record(ended);
-    this.deps.journal.emit({ source: "task", text: `${ended.id} ${taskLabel(ended)}: ${taskResult(ended, "you")}${why !== undefined ? ` — ${why}` : ""}`, task: ended, mode: ended.resultMode });
+    this.deps.journal.emit({ source: "task", text: taskEndText(ended), ...(why !== undefined ? { facts: { reason: why } } : {}), task: ended, mode: ended.resultMode });
   }
 }

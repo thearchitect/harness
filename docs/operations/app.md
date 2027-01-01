@@ -254,7 +254,7 @@ and the rest go to the shell); pasting goes to it. When the shell exits, enter s
 
 ## A task in a terminal
 
-A task the agent runs in a terminal of its own (`task_start { command: { tty } }`) shows its live
+A task the agent runs in a terminal of its own (`task_start { command: { terminal } }`) shows its live
 screen in the task's view, in the same frame as the session's terminal, at the task's own size (the
 window never changes it; the model does): its title names the task, its size and the key that takes
 it over. ↑ ↓ scroll its history and esc goes back to the session. ctrl+/ or a click on it takes it

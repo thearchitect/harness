@@ -94,22 +94,28 @@ function real(path: string): string {
   }
 }
 
-type From = { secret: string; var: string } | { cage: string; ref: string; var: string } | { file: string; var?: string } | { command: string };
+type From = { secret: string; variable: string } | { cage: string; reference: string; variable: string } | { file: string; variable?: string } | { command: string };
 
-type To = { secret: string; var: string } | { cage: string; ref: string; var: string };
+type To = { secret: string; variable: string } | { cage: string; reference: string; variable: string };
 
-type InfoParams = { name: string; sha256?: true; length?: true; matches?: string; equals?: string; file?: true };
+type InfoParams = { name: string; sha256?: true; character_count?: true; regex?: string; equals_secret?: string; file?: true };
 
 const FromSchema = Type.Union([
-  Type.Object({ secret: Type.String(), var: Type.String() }, { additionalProperties: false }),
-  Type.Object({ cage: Type.String(), ref: Type.String(), var: Type.String() }, { additionalProperties: false }),
-  Type.Object({ file: Type.String(), var: Type.Optional(Type.String()) }, { additionalProperties: false }),
+  Type.Object({ secret: Type.String(), variable: Type.String() }, { additionalProperties: false }),
+  Type.Object({ cage: Type.String(), reference: Type.String(), variable: Type.String() }, { additionalProperties: false }),
+  Type.Object({ file: Type.String(), variable: Type.Optional(Type.String()) }, { additionalProperties: false }),
   Type.Object({ command: Type.String() }, { additionalProperties: false }),
 ]);
 
 const ToSchema = Type.Union([
-  Type.Object({ secret: Type.String(), var: Type.String() }, { additionalProperties: false }),
-  Type.Object({ cage: Type.String(), ref: Type.String(), var: Type.String() }, { additionalProperties: false }),
+  Type.Object({ secret: Type.String(), variable: Type.String() }, { additionalProperties: false }),
+  Type.Object({ cage: Type.String(), reference: Type.String(), variable: Type.String() }, { additionalProperties: false }),
+]);
+
+/** Where secret_set kept a secret, as its answer tells it. */
+const KeptInSchema = Type.Union([
+  Type.Object({ store_root: Type.String(), secret: Type.String(), variable: Type.String() }),
+  Type.Object({ cage: Type.String(), reference: Type.String(), variable: Type.String() }),
 ]);
 
 /** The files `secret_info { file }` made, by the codemode call each goes with; removed when it ends. */
@@ -146,28 +152,28 @@ type LoadCall = { toolCallId: string; signal: AbortSignal | undefined; ctx: Exte
 
 async function loadedValue(from: From, name: string, call: LoadCall): Promise<string> {
   if ("secret" in from) {
-    const value = harnessStore().get(from.secret, from.var);
+    const value = harnessStore().get(from.secret, from.variable);
     if (value === undefined) {
-      throw new Error(`Not loaded: no ${from.var} in ${from.secret}`);
+      throw new Error(`Not loaded: no ${from.variable} in ${from.secret}`);
     } else {
       return value;
     }
   } else if ("cage" in from) {
-    const value = new CageRoot({ root: resolve(call.ctx.cwd, from.cage), env: process.env }).value(from.ref, from.var);
+    const value = new CageRoot({ root: resolve(call.ctx.cwd, from.cage), env: process.env }).value(from.reference, from.variable);
     if (value === undefined) {
-      throw new Error(`Not loaded: no ${from.var} in ${from.ref}`);
+      throw new Error(`Not loaded: no ${from.variable} in ${from.reference}`);
     } else {
       return value;
     }
   } else if ("file" in from) {
     const path = resolve(call.ctx.cwd, from.file);
     const text = readFileSync(path, "utf8");
-    if (from.var === undefined) {
+    if (from.variable === undefined) {
       return withoutLastBreak(text);
     } else {
-      const value = parseEnv(text)[from.var];
+      const value = parseEnv(text)[from.variable];
       if (value === undefined) {
-        throw new Error(`Not loaded: no ${from.var} in ${path}`);
+        throw new Error(`Not loaded: no ${from.variable} in ${path}`);
       } else {
         return value;
       }
@@ -246,35 +252,35 @@ async function commandValue(command: string, name: string, call: LoadCall): Prom
   }
 }
 
-/** A session's secret saved where `to` names; the answer's text and where it went. */
-async function savedTo(to: To, name: string, value: string, deps: SecretToolsDeps, ctx: ExtensionContext): Promise<{ text: string; to: Record<string, string> }> {
+/** A session's secret saved where `to` names: where it went, and what is left to do. */
+async function savedTo(to: To, value: string, deps: SecretToolsDeps, ctx: ExtensionContext): Promise<{ kept_in: Record<string, string>; note: string }> {
   if ("secret" in to) {
     const store = harnessStore();
     const problems: string[] = [];
     const servers = mcpServersOf(join(deps.agentDir, "mcp.json"), problems);
-    store.keep(to.secret, to.var, value, { mcpServers: servers, harnessOwn: false });
+    store.keep(to.secret, to.variable, value, { mcpServers: servers, harnessOwn: false });
     let told = "";
     try {
       await deps.hub.request("secrets_check", {});
     } catch (error) {
-      told = ` The running hub takes it at its next start (${error instanceof Error ? error.message : String(error)}).`;
+      told = `; the running hub takes it at its next start (${error instanceof Error ? error.message : String(error)})`;
     }
     return {
-      text: `Kept $${name} as ${to.secret}:${to.var} in harness's store at ${store.root}; commit its .cage/cage.yaml and .cage/store to carry it to the operator's other machines.${told}`,
-      to: { secret: to.secret, var: to.var, root: store.root },
+      kept_in: { store_root: store.root, secret: to.secret, variable: to.variable },
+      note: `commit the store's .cage/cage.yaml and .cage/store to carry it to the operator's other machines${told}`,
     };
   } else {
     const dir = resolve(ctx.cwd, to.cage);
     const storeRoot = process.env[SECRETS_ROOT_ENV];
     if (storeRoot !== undefined && storeRoot !== "" && real(dir) === real(storeRoot)) {
-      throw new Error(`Not saved: ${dir} is harness's store: save to it with \`secret\` and \`var\``);
+      throw new Error(`Not saved: ${dir} is harness's store: save to it with \`secret\` and \`variable\``);
     } else {
       const cage = new CageRoot({ root: dir, env: process.env });
-      if (cage.envsOf(to.ref).length === 0) {
-        throw new Error(`Not saved: ${to.ref} is in no env of ${join(dir, ".cage", "cage.yaml")}, so cage would keep it unencrypted: it is added to an env there first`);
+      if (cage.envsOf(to.reference).length === 0) {
+        throw new Error(`Not saved: ${to.reference} is in no env of ${join(dir, ".cage", "cage.yaml")}, so cage would keep it unencrypted: it is added to an env there first`);
       } else {
-        cage.set(to.ref, to.var, value);
-        return { text: `Kept $${name} as ${to.ref}:${to.var} in the cage at ${dir}; commit its .cage/cage.yaml and .cage/store.`, to: { cage: dir, ref: to.ref, var: to.var } };
+        cage.set(to.reference, to.variable, value);
+        return { kept_in: { cage: dir, reference: to.reference, variable: to.variable }, note: "commit the cage's .cage/cage.yaml and .cage/store" };
       }
     }
   }
@@ -286,25 +292,21 @@ function parentCall(toolCallId: string): string | undefined {
   return at > 0 ? toolCallId.slice(0, at) : undefined;
 }
 
-/** What `secret_info` tells of a value, a form at a time; its text and its field. */
-async function told(params: InfoParams, value: string, call: { sessionId: string; toolCallId: string; ctx: ExtensionContext; files: HeldFiles }): Promise<{ text: string; field: Record<string, string | number | boolean> }> {
+/** What `secret_info` tells of a value, a form at a time: its fields. */
+async function told(params: InfoParams, value: string, call: { sessionId: string; toolCallId: string; ctx: ExtensionContext; files: HeldFiles }): Promise<Record<string, string | number | boolean>> {
   const name = params.name;
   if (params.sha256 === true) {
-    const sha256 = createHash("sha256").update(value).digest("hex");
-    return { text: `$${name} sha256: ${sha256}`, field: { sha256 } };
-  } else if (params.length === true) {
-    const length = [...value].length;
-    return { text: `$${name} length: ${length} characters`, field: { length } };
-  } else if (params.matches !== undefined) {
-    const matches = new RegExp(params.matches).test(value);
-    return { text: `$${name} matches /${params.matches}/: ${String(matches)}`, field: { matches } };
-  } else if (params.equals !== undefined) {
-    const other = params.equals;
+    return { sha256: createHash("sha256").update(value).digest("hex") };
+  } else if (params.character_count === true) {
+    return { character_count: [...value].length };
+  } else if (params.regex !== undefined) {
+    return { matches_regex: new RegExp(params.regex).test(value) };
+  } else if (params.equals_secret !== undefined) {
+    const other = params.equals_secret;
     if (!sessionSecrets.has(call.sessionId, other)) {
       throw new Error(unknownSecret(other));
     } else {
-      const equals = sessionSecrets.values(call.sessionId, [other])[other] === value;
-      return { text: `$${name} equals $${other}: ${String(equals)}`, field: { equals } };
+      return { values_equal: sessionSecrets.values(call.sessionId, [other])[other] === value };
     }
   } else if (params.file === true) {
     const parent = parentCall(call.toolCallId);
@@ -316,10 +318,10 @@ async function told(params: InfoParams, value: string, call: { sessionId: string
       const file = join(dir, `${name}-${randomUUID()}`);
       writeFileSync(file, value, { mode: 0o600, flag: "wx" });
       call.files.add(parent, file);
-      return { text: `$${name} in ${file} (mode 0600), removed when this codemode call ends`, field: { file } };
+      return { path: file, note: "mode 0600, removed when this codemode call ends" };
     }
   } else {
-    throw new Error("secret_info tells one of sha256, length, matches, equals or file");
+    throw new Error("secret_info tells one of sha256, character_count, regex, equals_secret or file");
   }
 }
 
@@ -369,7 +371,7 @@ export function registerSecretTools(pi: ExtensionAPI, deps: SecretToolsDeps): vo
     name: "secret_set",
     label: "Save secret",
     parameters: Type.Object({ name: Type.String(), to: ToSchema }),
-    outputSchema: Type.Object({ name: Type.String(), to: Type.Record(Type.String(), Type.String()) }),
+    outputSchema: Type.Object({ name: Type.String(), kept_in: KeptInSchema, note: Type.String() }),
     exposure: "codemode",
     namespace: SECRETS_NAMESPACE,
     executionMode: "sequential",
@@ -382,8 +384,8 @@ export function registerSecretTools(pi: ExtensionAPI, deps: SecretToolsDeps): vo
         throw new Error(unknownSecret(params.name));
       } else {
         const value = sessionSecrets.values(sessionId, [params.name])[params.name] ?? "";
-        const saved = await savedTo(params.to, params.name, value, deps, ctx);
-        return { content: [{ type: "text", text: saved.text }], details: undefined, structuredContent: { name: params.name, to: saved.to } as never };
+        const saved = { name: params.name, ...(await savedTo(params.to, value, deps, ctx)) };
+        return { content: [{ type: "text", text: toYaml(saved) }], details: undefined, structuredContent: saved as never };
       }
     },
   });
@@ -394,33 +396,34 @@ export function registerSecretTools(pi: ExtensionAPI, deps: SecretToolsDeps): vo
     parameters: Type.Object({
       name: Type.String(),
       sha256: Type.Optional(Type.Literal(true)),
-      length: Type.Optional(Type.Literal(true)),
-      matches: Type.Optional(Type.String()),
-      equals: Type.Optional(Type.String()),
+      character_count: Type.Optional(Type.Literal(true)),
+      regex: Type.Optional(Type.String()),
+      equals_secret: Type.Optional(Type.String()),
       file: Type.Optional(Type.Literal(true)),
     }),
     outputSchema: Type.Object({
       name: Type.String(),
       sha256: Type.Optional(Type.String()),
-      length: Type.Optional(Type.Number()),
-      matches: Type.Optional(Type.Boolean()),
-      equals: Type.Optional(Type.Boolean()),
-      file: Type.Optional(Type.String()),
+      character_count: Type.Optional(Type.Integer({ minimum: 0 })),
+      matches_regex: Type.Optional(Type.Boolean()),
+      values_equal: Type.Optional(Type.Boolean()),
+      path: Type.Optional(Type.String()),
+      note: Type.Optional(Type.String()),
     }),
     exposure: "codemode",
     namespace: SECRETS_NAMESPACE,
     annotations: { readOnlyHint: true, openWorldHint: false },
     async execute(toolCallId, params: InfoParams, _signal, _onUpdate, ctx) {
       const sessionId = ctx.sessionManager.getSessionId();
-      const forms = (["sha256", "length", "matches", "equals", "file"] as const).filter((form) => params[form] !== undefined);
+      const forms = (["sha256", "character_count", "regex", "equals_secret", "file"] as const).filter((form) => params[form] !== undefined);
       if (forms.length !== 1) {
-        throw new Error(`secret_info tells exactly one of sha256, length, matches, equals or file; this call names ${forms.length === 0 ? "none" : forms.join(", ")}`);
+        throw new Error(`secret_info tells exactly one of sha256, character_count, regex, equals_secret or file; this call names ${forms.length === 0 ? "none" : forms.join(", ")}`);
       } else if (!sessionSecrets.has(sessionId, params.name)) {
         throw new Error(unknownSecret(params.name));
       } else {
         const value = sessionSecrets.values(sessionId, [params.name])[params.name] ?? "";
-        const answer = await told(params, value, { sessionId, toolCallId, ctx, files });
-        return { content: [{ type: "text", text: answer.text }], details: undefined, structuredContent: { name: params.name, ...answer.field } as never };
+        const answer = { name: params.name, ...(await told(params, value, { sessionId, toolCallId, ctx, files })) };
+        return { content: [{ type: "text", text: toYaml(answer) }], details: undefined, structuredContent: answer as never };
       }
     },
   });

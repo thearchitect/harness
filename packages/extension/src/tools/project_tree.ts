@@ -29,6 +29,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { Type } from "typebox";
 import { AGENT_WORKSPACE_DIR } from "#store/session-workspace.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
+import { toYaml } from "../core/yaml.ts";
 
 const DIRINFO = ".dirinfo.md";
 const NEVER_LISTED = new Set([".git", AGENT_WORKSPACE_DIR]);
@@ -60,13 +61,16 @@ export function registerProjectTree(pi: ExtensionAPI): void {
     label: "Project tree",
     parameters: Type.Object({
       path: Type.Optional(Type.String()),
-      files: Type.Optional(Type.Boolean()),
+      with_files: Type.Optional(Type.Boolean()),
     }),
+    outputSchema: Type.Object({ tree: Type.String() }),
     executionMode: "parallel",
     annotations: { readOnlyHint: true, openWorldHint: false },
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      const lines = await projectTree(resolve(ctx.cwd, params.path ?? "."), params.path, { files: params.files ?? false, signal });
-      return { content: [{ type: "text", text: renderProjectTree(lines) }], details: undefined };
+      const lines = await projectTree(resolve(ctx.cwd, params.path ?? "."), params.path, { files: params.with_files ?? false, signal });
+      // the tree is one text: a block literal of its lines
+      const answer = { tree: renderProjectTree(lines) };
+      return { content: [{ type: "text", text: toYaml(answer) }], details: undefined, structuredContent: answer as never };
     },
   });
 }

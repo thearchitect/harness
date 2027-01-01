@@ -93,7 +93,7 @@ export const quick = defineScenario({
         const main = await session(raw, stand);
         const marker = join(stand.root, "ran");
         stand.script([
-          { toolCalls: [{ name: "bash", args: { command: `touch ${marker}`, timeout: 300 } }] },
+          { toolCalls: [{ name: "bash", args: { command: `touch ${marker}`, timeout_seconds: 300 } }] },
           { text: "refused, as it should" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "run it", mode: "build" });
@@ -108,7 +108,7 @@ export const quick = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
         stand.script([
-          { toolCalls: [{ name: "bash", args: { command: "echo started; sleep 600", timeout: 1 } }] },
+          { toolCalls: [{ name: "bash", args: { command: "echo started; sleep 600", timeout_seconds: 1 } }] },
           { text: "it was stopped" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "run it", mode: "build" });
@@ -131,7 +131,7 @@ export const operator = defineScenario({
         const go = join(stand.root, "moved-go");
         const command = gated(go);
         stand.script([
-          { toolCalls: [{ name: "bash", args: { command, timeout: 600 } }] },
+          { toolCalls: [{ name: "bash", args: { command, timeout_seconds: 600 } }] },
           { text: "it runs on as a task" },
           { text: "its end came", on: "event" },
         ]);
@@ -144,15 +144,15 @@ export const operator = defineScenario({
         assert.equal(task?.name, "moved from bash");
         assert.equal(task?.facts.timeoutS, undefined, "no timeout: the operator moved it to go on");
         assert.equal(task?.resultMode, "plan", "its end handled in the mode of the run that called bash");
-        assert.equal(said(stand, `The operator moved this command to task ${task?.id} after`), 1, "the answer names the task");
-        assert.equal(said(stand, "Its end will come as an event: if your next step needs its result, end the run."), 1, "and says what to do");
+        assert.equal(said(stand, `it runs on as task ${task?.id}, without a timeout`), 1, "the answer names the task");
+        assert.equal(said(stand, "its end comes as an event — if your next step needs its result, end the run"), 1, "and says what to do");
 
         writeFileSync(go, "");
         await until(main.model, () => says(main.model, "its end came") && !main.model.running, "its end handled");
         const ended = taskOf(main.model, command);
         assert.equal(ended?.state, "done");
         assert.equal(printed(stand, main.sessionId, ended?.id), "before\nafter\n", "its output whole, before and after the move");
-        assert.equal(said(stand, `${task?.id} moved from bash: done`), 1, "its end told once");
+        assert.equal(said(stand, `${task?.id} moved from bash ended`), 1, "its end told once");
       },
     },
     {
@@ -162,7 +162,7 @@ export const operator = defineScenario({
         const go = join(stand.root, "script-go");
         const command = gated(go);
         stand.script([
-          { toolCalls: [{ name: "codemode", args: { code: `const r = await tools.bash({ command: ${JSON.stringify(command)}, timeout: 600 }); return "task " + r.task.id;` } }] },
+          { toolCalls: [{ name: "codemode", args: { code: `const r = await tools.bash({ command: ${JSON.stringify(command)}, timeout_seconds: 600 }); return "task " + r.task.id;` } }] },
           { text: "moved, as the operator said" },
           { text: "its end came", on: "event" },
         ]);

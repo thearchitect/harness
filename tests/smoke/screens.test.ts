@@ -179,9 +179,9 @@ const STATES: State[] = [
   {
     name: "foreground",
     async setup(tui, home) {
-      home.claude([{ text: "Reading the plan: two files to change.", toolCalls: [{ name: "bash", args: { command: "echo checks pass", timeout: 600 } }] }, { text: "Implemented both parts; the checks pass." }]);
+      home.claude([{ text: "Reading the plan: two files to change.", toolCalls: [{ name: "bash", args: { command: "echo checks pass", timeout_seconds: 600 } }] }, { text: "Implemented both parts; the checks pass." }]);
       home.script([
-        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "builder", prompt: "implement the plan", cwd: ".", model: "claude-code/opus:medium", mode: "build", foreground: true, expect_s: 3600 } } }] },
+        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "builder", prompt: "implement the plan", cwd: ".", model: "claude-code/opus:medium", mode: "build", in_foreground: true, expected_seconds: 3600 } } }] },
         { text: "reviewed the builder's work" },
       ]);
       await tui.type("delegate the plan");
@@ -208,7 +208,7 @@ const STATES: State[] = [
     async setup(tui, home) {
       // the review first, to its end; then the build
       home.script([
-        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "review", prompt: "review the change", cwd: ".", mode: "plan", expect_s: 3600 } } }], on: "operator" },
+        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "review", prompt: "review the change", cwd: ".", mode: "plan", expected_seconds: 3600 } } }], on: "operator" },
         { text: "started the review", on: "operator" },
         // its end after the run that started it ended: an end told during that run joins it (no run of its own answers it)
         { agent: "review", text: "the change looks right", until: "review" },
@@ -221,7 +221,7 @@ const STATES: State[] = [
       // the answer to the review's end, a line of its own: "reviewed the builder's work" of the screen before is on it already
       await tui.waitForText((text) => /(^|│)\s*reviewed\s*$/m.test(text) && agentsSettled(text));
       home.script([
-        { toolCalls: [{ name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command' && \\\n  printf 'warning: step %s of the cache is stale, read again from its start; ' 1 2 3 4 >&2 && echo >&2", timeout_s: 60, expect_s: 60 } } }], on: "operator" },
+        { toolCalls: [{ name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command' && \\\n  printf 'warning: step %s of the cache is stale, read again from its start; ' 1 2 3 4 >&2 && echo >&2", timeout_seconds: 60, expected_seconds: 60 } } }], on: "operator" },
         { text: "started the build", on: "operator" },
         // the build's end, handled in the mode it was started in
         { text: "the build passed", on: "event" },
@@ -241,7 +241,7 @@ const STATES: State[] = [
     name: "tty-task",
     async setup(tui, home) {
       home.script([
-        { toolCalls: [{ name: "task_start", args: { command: { name: "echo", command: "printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\"", timeout_s: null, expect_s: null, tty: { cols: 72, rows: 10 } } } }], on: "operator" },
+        { toolCalls: [{ name: "task_start", args: { command: { name: "echo", command: "printf '\\033[1;32mready\\033[0m \\033[4mto type\\033[0m\\r\\n'; read -r line; printf 'got %s\\r\\n' \"$line\"", timeout_seconds: null, expected_seconds: null, terminal: { columns: 72, rows: 10 } } } }], on: "operator" },
         { text: "started the echo", on: "operator" },
         // its end, once the operator typed into it (the state after this one)
         { text: "the echo ended", on: "event" },
@@ -458,7 +458,7 @@ const STATES: State[] = [
     name: "timer",
     async setup(tui, home) {
       home.script([
-        { toolCalls: [{ name: "task_start", args: { timer: { at: "2099-01-01T09:00", message: "look at CI\nthen tell the operator" } } }], on: "operator" },
+        { toolCalls: [{ name: "task_start", args: { timer: { at_time: "2099-01-01T09:00", message: "look at CI\nthen tell the operator" } } }], on: "operator" },
         { text: "set for the morning", on: "operator" },
       ]);
       await tui.type("come back to CI in the morning");
@@ -477,7 +477,7 @@ const STATES: State[] = [
     name: "subagent-plan",
     async setup(tui, home) {
       home.script([
-        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "audit", prompt: "audit the change", cwd: ".", mode: "plan", expect_s: 3600 } } }], on: "operator" },
+        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "audit", prompt: "audit the change", cwd: ".", mode: "plan", expected_seconds: 3600 } } }], on: "operator" },
         { text: "started the audit", on: "operator" },
         // it works, its message written, until the screens are taken (after)
         { agent: "audit", text: "reading the change", pause: "audit" },
@@ -503,7 +503,7 @@ const STATES: State[] = [
     name: "crashed",
     async setup(tui, home) {
       const stderr = `${home.layout.agentStderr}/$\{HARNESS_CALLER#*/}.stderr`;
-      home.script([{ toolCalls: [{ name: "bash", args: { command: `printf 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\\n' >> "${stderr}"; kill -9 $PPID`, timeout: 600 } }] }]);
+      home.script([{ toolCalls: [{ name: "bash", args: { command: `printf 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\\n' >> "${stderr}"; kill -9 $PPID`, timeout_seconds: 600 } }] }]);
       // in BUILD, as the run before it: the session's last mode stays for the screens after it
       await tui.type("!run out of memory");
       await tui.submit();
@@ -693,7 +693,7 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
       tuis.push(tui);
 
       // a session with a message, a tool's run and an answer; the browser opens on it
-      home.script([{ toolCalls: [{ name: "bash", args: { command: "printf 'line one\\nline two\\n'", timeout: 600 } }] }, { text: "all done here" }]);
+      home.script([{ toolCalls: [{ name: "bash", args: { command: "printf 'line one\\nline two\\n'", timeout_seconds: 600 } }] }, { text: "all done here" }]);
       await tui.type("run a command and answer");
       await tui.submit();
       await tui.waitForText((text) => text.includes("all done here"));

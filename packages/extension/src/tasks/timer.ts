@@ -3,7 +3,7 @@
 // agent alone ends them: while it runs it looks at the wall clock at least once a minute (node's
 // timers run on a monotonic clock, which stands still while the machine sleeps: one timeout set for
 // the morning would end it a night late), and at its start it ends every timer whose time has passed,
-// late (`late by N min` when a minute or more). The session tells its hub the timers that wait at
+// late (its `lateMs`: the model reads `late_minutes` when a minute or more). The session tells its hub the timers that wait at
 // each change, whole (harness_timers): at a timer's time the hub starts the session's agent when
 // none runs (hub/src/schedules.ts). A timer outlives its agent: its record is the session's, and
 // the next agent of the session takes it again (restore).
@@ -11,7 +11,7 @@
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { taskLabel, taskResult, timerEndText, TIMER_LATE_MS, type TaskStopper, type TimerTask } from "#protocol/tasks.ts";
+import { taskEndText, timerEndText, TIMER_LATE_MS, type TaskStopper, type TimerTask } from "#protocol/tasks.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskBook } from "./tasks.ts";
 
@@ -91,7 +91,7 @@ export class Timers {
     this.waiting.delete(task.id);
     this.book.record(ended);
     const tellNobody = by === "model" || by === "agent";
-    this.journal.emit({ source: "task", text: `${ended.id} ${taskLabel(ended)}: ${taskResult(ended, "you")}`, task: ended, mode: ended.resultMode }, tellNobody ? { tellNobody: true } : {});
+    this.journal.emit({ source: "task", text: taskEndText(ended), task: ended, mode: ended.resultMode }, tellNobody ? { tellNobody: true } : {});
     this.changed();
     return ended;
   }
@@ -138,7 +138,7 @@ export class Timers {
         const ended: TimerTask = { ...task, state: "done", endedAt: now, facts: { ...task.facts, ...(late >= TIMER_LATE_MS ? { lateMs: late } : {}) } };
         this.waiting.delete(task.id);
         this.book.record(ended);
-        this.journal.emit({ source: "task", text: timerEndText(task.facts.message, late), task: ended, mode: ended.resultMode });
+        this.journal.emit({ source: "task", text: timerEndText(task.facts.message), task: ended, mode: ended.resultMode });
       } else {
         // its time has not come
       }

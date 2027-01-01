@@ -15,13 +15,14 @@ import { commitChanges, type ChangeSet, type LockPaths, type PathChange } from "
 import type { Facade, SymbolRef } from "./facade.ts";
 import { generatedFiles } from "./generated.ts";
 
+/** An operation as the model writes it (lsp_refactor, a plan file): its names whole words, snake_case. */
 export type Operation =
-  | { rename: SymbolRef & { newName: string } }
+  | { rename: SymbolRef & { new_name: string } }
   | { move: { from: string; to: string } }
-  | { codeAction: { file: string; title: string; startLine?: number; endLine?: number } }
-  | { edit: { file: string; oldText: string; newText: string } };
+  | { code_action: { file: string; title: string; first_line?: number; last_line?: number } }
+  | { edit: { file: string; old_text: string; new_text: string } };
 
-export type OperationKind = "rename" | "move" | "codeAction" | "edit";
+export type OperationKind = "rename" | "move" | "code_action" | "edit";
 
 export type RefactorOutcome = {
   /** How many operations were applied, from the first. */
@@ -38,8 +39,8 @@ export function operationKind(operation: Operation): OperationKind {
     return "rename";
   } else if ("move" in operation) {
     return "move";
-  } else if ("codeAction" in operation) {
-    return "codeAction";
+  } else if ("code_action" in operation) {
+    return "code_action";
   } else if ("edit" in operation) {
     return "edit";
   } else {
@@ -50,15 +51,15 @@ export function operationKind(operation: Operation): OperationKind {
 /** One line per operation, for approval dialogs and errors. */
 export function describeOperation(operation: Operation): string {
   if ("rename" in operation) {
-    const { file, line, name, newName } = operation.rename;
-    return `rename ${name} → ${newName} (${file}:${line})`;
+    const { file, line, name, new_name } = operation.rename;
+    return `rename ${name} → ${new_name} (${file}:${line})`;
   } else if ("move" in operation) {
     return `move ${operation.move.from} → ${operation.move.to}`;
-  } else if ("codeAction" in operation) {
-    const { file, title, startLine, endLine } = operation.codeAction;
-    return `code action ${JSON.stringify(title)} (${file}${startLine !== undefined ? `:${startLine}${endLine !== undefined ? `-${endLine}` : ""}` : ""})`;
+  } else if ("code_action" in operation) {
+    const { file, title, first_line, last_line } = operation.code_action;
+    return `code action ${JSON.stringify(title)} (${file}${first_line !== undefined ? `:${first_line}${last_line !== undefined ? `-${last_line}` : ""}` : ""})`;
   } else if ("edit" in operation) {
-    const firstLine = operation.edit.oldText.split("\n")[0];
+    const firstLine = operation.edit.old_text.split("\n")[0];
     return `edit ${operation.edit.file}: ${JSON.stringify(firstLine.length > 60 ? `${firstLine.slice(0, 60)}…` : firstLine)}`;
   } else {
     throw new Error(`unknown operation: ${JSON.stringify(operation satisfies never)}`);
@@ -102,7 +103,7 @@ export function parseOperation(entry: unknown, where: string): Operation {
   const operation = record(entry, "an operation");
   const keys = Object.keys(operation);
   if (keys.length !== 1) {
-    return fail(`an operation has exactly one of rename, move, codeAction, edit; got ${keys.join(", ") || "none"}`);
+    return fail(`an operation has exactly one of rename, move, code_action, edit; got ${keys.join(", ") || "none"}`);
   } else {
     const [kind] = keys;
     const body = record(operation[kind], kind);
@@ -114,24 +115,24 @@ export function parseOperation(entry: unknown, where: string): Operation {
             line: line(body.line, "rename.line"),
             name: text(body.name, "rename.name"),
             ...(body.occurrence !== undefined ? { occurrence: line(body.occurrence, "rename.occurrence") } : {}),
-            newName: text(body.newName, "rename.newName"),
+            new_name: text(body.new_name, "rename.new_name"),
           },
         };
       case "move":
         return { move: { from: text(body.from, "move.from"), to: text(body.to, "move.to") } };
-      case "codeAction":
+      case "code_action":
         return {
-          codeAction: {
-            file: text(body.file, "codeAction.file"),
-            title: text(body.title, "codeAction.title"),
-            ...(body.startLine !== undefined ? { startLine: line(body.startLine, "codeAction.startLine") } : {}),
-            ...(body.endLine !== undefined ? { endLine: optionalLine(body.endLine, "codeAction.endLine") } : {}),
+          code_action: {
+            file: text(body.file, "code_action.file"),
+            title: text(body.title, "code_action.title"),
+            ...(body.first_line !== undefined ? { first_line: line(body.first_line, "code_action.first_line") } : {}),
+            ...(body.last_line !== undefined ? { last_line: optionalLine(body.last_line, "code_action.last_line") } : {}),
           },
         };
       case "edit":
-        return { edit: { file: text(body.file, "edit.file"), oldText: text(body.oldText, "edit.oldText"), newText: text(body.newText, "edit.newText") } };
+        return { edit: { file: text(body.file, "edit.file"), old_text: text(body.old_text, "edit.old_text"), new_text: text(body.new_text, "edit.new_text") } };
       default:
-        return fail(`unknown operation ${JSON.stringify(kind)}; use rename, move, codeAction or edit`);
+        return fail(`unknown operation ${JSON.stringify(kind)}; use rename, move, code_action or edit`);
     }
   }
 }
@@ -170,7 +171,7 @@ export async function runRefactor(facade: Facade, operations: readonly Operation
 
 async function apply(facade: Facade, operation: Operation, commit: (set: ChangeSet) => Promise<void>, warnings: string[]): Promise<void> {
   if ("rename" in operation) {
-    const { newName, ...ref } = operation.rename;
+    const { new_name: newName, ...ref } = operation.rename;
     const { set, definitions } = await facade.rename(ref, newName);
     await commit(set);
     const generated = await generatedFiles(facade.workspace.root, facade.workspace.inGit, definitions);
@@ -188,17 +189,17 @@ async function apply(facade: Facade, operation: Operation, commit: (set: ChangeS
     } else {
       // the language server updated the references
     }
-  } else if ("codeAction" in operation) {
-    const { file, title, startLine, endLine } = operation.codeAction;
-    const first = startLine ?? 1;
+  } else if ("code_action" in operation) {
+    const { file, title, first_line, last_line } = operation.code_action;
+    const first = first_line ?? 1;
     // without lines the action applies to the whole file (the range is clamped to its end)
-    const last = endLine ?? (startLine !== undefined ? startLine : Number.MAX_SAFE_INTEGER);
+    const last = last_line ?? (first_line !== undefined ? first_line : Number.MAX_SAFE_INTEGER);
     await facade.applyCodeAction(file, first, last, title, async (set) => {
       await commit(set);
       return { applied: true };
     });
   } else if ("edit" in operation) {
-    await commit(await facade.replaceText(operation.edit.file, operation.edit.oldText, operation.edit.newText));
+    await commit(await facade.replaceText(operation.edit.file, operation.edit.old_text, operation.edit.new_text));
   } else {
     throw new Error(`unknown operation: ${JSON.stringify(operation satisfies never)}`);
   }

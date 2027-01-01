@@ -8,11 +8,12 @@ import { highlightCode, type Theme, type ToolRenderers, type ToolRenderResultOpt
 import { Container, Text, type Component } from "@earendil-works/pi-tui";
 import { timeoutLabel } from "#protocol/task-labels.ts";
 
-type SessionArgs = { subagent?: boolean; name?: string; prompt?: string; mode?: string; model?: string; foreground?: boolean };
+/** `foreground`, `timeout_s`: the names of an earlier harness's calls, kept in stored sessions. */
+type SessionArgs = { subagent?: boolean; name?: string; prompt?: string; mode?: string; model?: string; in_foreground?: boolean; foreground?: boolean };
 
 /** `subagent`: the object of an earlier harness's calls, kept in stored sessions: a subagent's start. */
 type TaskStartArgs = {
-  command?: { command?: string; name?: string; timeout_s?: number | null };
+  command?: { command?: string; name?: string; timeout_seconds?: number | null; timeout_s?: number | null };
   session?: SessionArgs;
   subagent?: Omit<SessionArgs, "subagent">;
 };
@@ -56,7 +57,7 @@ export const taskRenderers = {
     // a session: a subagent's `@name`, a session of the workspace's `session <name>`
     const session = args.session ?? (args.subagent !== undefined ? { ...args.subagent, subagent: true } : undefined);
     if (session !== undefined) {
-      const how = [session.mode, session.model, session.foreground === true ? "foreground" : undefined].filter((part): part is string => part !== undefined);
+      const how = [session.mode, session.model, (session.in_foreground ?? session.foreground) === true ? "foreground" : undefined].filter((part): part is string => part !== undefined);
       const named = session.subagent === false ? `session ${session.name ?? ""}` : `@${session.name ?? ""}`;
       return new Text(
         [
@@ -67,7 +68,7 @@ export const taskRenderers = {
         0,
       );
     } else {
-      const notes = [args.command?.name, timeoutLabel(args.command?.timeout_s)].filter((part): part is string => part !== undefined);
+      const notes = [args.command?.name, timeoutLabel(args.command?.timeout_seconds !== undefined ? args.command.timeout_seconds : args.command?.timeout_s)].filter((part): part is string => part !== undefined);
       const said = notes.length > 0 ? theme.fg("muted", ` · ${notes.join(" · ")}`) : "";
       return new Text(`${title}${theme.fg("accent", args.command?.command ?? "")}${said}`, 0, 0);
     }

@@ -136,7 +136,7 @@
   },
   {
     "name": "banner",
-    "description": "Draw a banner — a text in the large letters of a figlet font — into a file. Write its marker with an ordinary edit, on a line of its own where the banner goes: `<comment prefix>@banner <text> [size=small|big] [font=<name>] [box=<design>]` (`// @banner Planner`; in Markdown without a prefix). `banner { path }` puts in place of every marker of the file its banner, each line with the marker line's indent and comment prefix (in Markdown a ```text block), under its source line `<prefix>banner: <text> · size=… · box=…` (in Markdown `<!-- banner: … -->`). `banner { path, line, action }` takes the banner whose source line is `line`: `render` draws it again from the source line, `remove` takes it out with its source line; both first check that the lines below are its drawing. A banner is never retyped or edited by hand: change its text or frame by editing its source line, then `render`; change its size or font by `remove` and a new marker. The answer is a line per banner, never the banner. At most 24 characters of printable ASCII, at most 100 columns wide; small is 3 rows, big 6; other fonts and frames: `harness banner --fonts`, `--boxes`.",
+    "description": "Draw a banner — a text in the large letters of a figlet font — into a file. Write its marker with an ordinary edit, on a line of its own where the banner goes: `<comment prefix>@banner <text> [size=small|big] [font=<name>] [box=<design>]` (`// @banner Planner`; in Markdown without a prefix). `banner { path }` puts in place of every marker of the file its banner, each line with the marker line's indent and comment prefix (in Markdown a ```text block), under its source line `<prefix>banner: <text> · size=… · box=…` (in Markdown `<!-- banner: … -->`). `banner { path, source_line, action }` takes the banner whose source line is `source_line`: `render` draws it again from the source line, `remove` takes it out with its source line; both first check that the lines below are its drawing. A banner is never retyped or edited by hand: change its text or frame by editing its source line, then `render`; change its size or font by `remove` and a new marker. The answer tells each banner — its text, what it is drawn in, its size and lines — never the banner. At most 24 characters of printable ASCII, at most 100 columns wide; small is 3 rows, big 6; other fonts and frames: `harness banner --fonts`, `--boxes`.\n\nCodemode: `tools.banner(args)` resolves to `{ path, drawn } | { path, removed }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -147,7 +147,7 @@
           "type": "string",
           "description": "The file, relative to the cwd or absolute"
         },
-        "line": {
+        "source_line": {
           "type": "integer",
           "minimum": 1,
           "description": "A banner's source line, 1-based (with action)"
@@ -170,21 +170,21 @@
   },
   {
     "name": "bash",
-    "description": "Run a quick command in the session's shell and wait for it.\n- timeout is required, at most 30 seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.\n- Write the command as you need it: your filters and redirects shape only what you are shown; the whole output and the status of every command in it are recorded.\n- The answer: its id (`b57`), the verdict (and which command failed), the lines it printed on each channel, and the last 20 lines of what the command showed (at most 4000 characters), numbered and stamped: output_get reads the rest.\n- The verdict counts every command that ran: nothing after a failure (`; echo …`, `|| true`, `exit 0`) changes it.\n\nCodemode: `tools.bash(args)` resolves to `{ id, state, exit_code?, failed_command?, signal?, statuses_not_recorded?, wall_time_seconds?, line_count, line_count_by_channel, first_line?, last_line?, selected_line_count?, returned_line_count?, match_count?, text?, file?, screen?, styles?, image?, screen_matched?, quiet_seconds?, recent_line_count?, note?, stdout?, stderr? } | { id, task }`.",
+    "description": "Run a quick command in the session's shell and wait for it.\n- timeout_seconds is required, at most 30; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.\n- Write the command as you need it: your filters and redirects shape only what you are shown; the whole output and the status of every command in it are recorded.\n- The answer: its id (`b57`), the verdict (and which command failed), the lines it printed on each channel, and the last 20 lines of what the command showed (at most 4000 characters), numbered and stamped: output_get reads the rest.\n- The verdict counts every command that ran: nothing after a failure (`; echo …`, `|| true`, `exit 0`) changes it.\n\nCodemode: `tools.bash(args)` resolves to `{ id, state, exit_code?, failed_command?, signal?, statuses_not_recorded?, wall_time_seconds?, line_count, line_count_by_channel, first_line?, last_line?, selected_line_count?, returned_line_count?, match_count?, text?, file?, screen?, styles?, image?, screen_matched?, quiet_seconds?, recent_line_count?, note?, stdout?, stderr? } | { id, task, note }`.",
     "parameters": {
       "type": "object",
       "required": [
         "command",
-        "timeout"
+        "timeout_seconds"
       ],
       "properties": {
         "command": {
           "type": "string",
           "description": "Shell command to execute"
         },
-        "timeout": {
+        "timeout_seconds": {
           "type": "number",
-          "description": "Seconds, at most 30. The command is stopped when it reaches it."
+          "description": "At most 30. The command is stopped when it reaches it."
         }
       }
     }
@@ -395,7 +395,7 @@
   },
   {
     "name": "display_file",
-    "description": "Show a file to the operator in the transcript: a text file or an image as it is, any other file as a card; each with open and save actions on the operator's machine. At most 40 MB. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then show the zip. A text file shows at most 2000 lines or 256 KB of it; you get one line back, never its content.",
+    "description": "Show a file to the operator in the transcript: a text file or an image as it is, any other file as a card; each with open and save actions on the operator's machine. At most 40 MB. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then show the zip. A text file shows at most 2000 lines or 256 KB of it; the answer says what was shown, never its content.\n\nCodemode: `tools.display_file(args)` resolves to `{ path, shown: \"text\", file_line_count, first_line?, last_line?, next_first_line? } | { path, shown: \"image\", width_pixels, height_pixels } | { path, shown: \"card\", size_bytes, note }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -406,13 +406,15 @@
           "type": "string",
           "description": "The file, relative to the cwd or absolute"
         },
-        "offset": {
-          "type": "number",
+        "first_line": {
+          "type": "integer",
+          "minimum": 1,
           "description": "Text files: the first line to show, 1-based"
         },
-        "limit": {
-          "type": "number",
-          "description": "Text files: how many lines to show"
+        "last_line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Text files: the last line to show"
         }
       }
     }
@@ -457,7 +459,7 @@
   },
   {
     "name": "event_get",
-    "description": "One event of the session's journal whole, with its task.\n\nCodemode: `tools.event_get(args)` resolves to `{ event: { id, at, source, text, output?, facts?, task? } }`.",
+    "description": "One event of the session's journal whole, with its task.\n\nCodemode: `tools.event_get(args)` resolves to `{ event: { id, time, source, text, output?, facts?, task? } }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -495,7 +497,7 @@
   },
   {
     "name": "output_get",
-    "description": "Read the output of a command: a bash call (b57), a command task (t12), a task in a terminal, another session's (<session>/t12, t3/t1). Every line numbered, stamped and named by its channel: `1183 +00:01:12.406 stderr FAIL tests/a.test.ts`. `{ id }`: its last 50 lines (a terminal: its screen); `lines`: a range of them; `grep`: the lines that match, with `context_lines` around them; `grep` without `id`: the output of every command of the session. `channel` narrows any of them (stdout, stderr and file by default). At most 2000 lines or 50 KB: the answer says how many lines were selected and how many came. `file`: the selection whole into a file of the session workspace, its path in the answer. A subagent's output is its transcript (transcript_list).\n\nCodemode: `tools.output_get(args)` resolves to `{ id, state, exit_code?, failed_command?, signal?, statuses_not_recorded?, wall_time_seconds?, line_count, line_count_by_channel, first_line?, last_line?, selected_line_count?, returned_line_count?, match_count?, text?, file?, screen?, styles?, image?, screen_matched?, quiet_seconds?, recent_line_count?, note? } | { match_count, command_count, selected_line_count, returned_line_count?, matches?, file? }`.",
+    "description": "Read the output of a command: a bash call (b57), a command task (t12), a task in a terminal, another session's (<session>/t12, t3/t1). Every line numbered, stamped and named by its channel: `1183 +00:01:12.406 stderr FAIL tests/a.test.ts`. `{ id }`: its last 50 lines (a terminal: its screen); `lines`: a range of them; `grep`: the lines that match, with `context_line_count` lines around them; `grep` without `id`: the output of every command of the session. `channel` narrows any of them (stdout, stderr and file by default). At most 2000 lines or 50 KB: the answer says how many lines were selected and how many came. `file`: the selection whole into a file of the session workspace, its path in the answer. A subagent's output is its transcript (transcript_list).\n\nCodemode: `tools.output_get(args)` resolves to `{ id, state, exit_code?, failed_command?, signal?, statuses_not_recorded?, wall_time_seconds?, line_count, line_count_by_channel, first_line?, last_line?, selected_line_count?, returned_line_count?, match_count?, text?, file?, screen?, styles?, image?, screen_matched?, quiet_seconds?, recent_line_count?, note? } | { match_count, command_count, selected_line_count, returned_line_count?, matches?, file? }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -511,7 +513,7 @@
           "type": "string",
           "description": "A regular expression: the lines that match, matched on their text"
         },
-        "context_lines": {
+        "context_line_count": {
           "type": "integer",
           "minimum": 0,
           "maximum": 100,
@@ -563,7 +565,7 @@
   },
   {
     "name": "project_tree",
-    "description": "The whole directory tree of a project in one call, as sorted paths, one per line: every directory, ending with /, with the number of files directly in it and the first line of its .dirinfo.md after \" - \", plus the files of the listed directory itself (manifests, entry points). The first line is the listed directory. Use it in two steps: first without arguments, the full tree of the project, to see its modules and decide where to look; then, only where you need the files, path with files: true for each such directory, which lists every file of that subtree. Paths start with path as given (relative to the cwd when path is omitted), so they go straight to read. Leaves out what .ignore, .gitignore and the repository's info/exclude ignore (global git excludes are not read), plus .git and session workspaces; hidden entries are listed, symlinks are not. Unreadable directories and rule files are marked in place, never skipped silently.",
+    "description": "The whole directory tree of a project in one call, as sorted paths, one per line: every directory, ending with /, with the number of files directly in it and the first line of its .dirinfo.md after \" - \", plus the files of the listed directory itself (manifests, entry points). The first line is the listed directory. Use it in two steps: first without arguments, the full tree of the project, to see its modules and decide where to look; then, only where you need the files, path with with_files: true for each such directory, which lists every file of that subtree. Paths start with path as given (relative to the cwd when path is omitted), so they go straight to read. Leaves out what .ignore, .gitignore and the repository's info/exclude ignore (global git excludes are not read), plus .git and session workspaces; hidden entries are listed, symlinks are not. Unreadable directories and rule files are marked in place, never skipped silently.\n\nCodemode: `tools.project_tree(args)` resolves to `{ tree }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -571,7 +573,7 @@
           "type": "string",
           "description": "Directory to list, relative to the cwd or absolute (default: the cwd, the whole project)"
         },
-        "files": {
+        "with_files": {
           "type": "boolean",
           "description": "List every file of the tree (default: directories with file counts, plus the files of the listed directory itself)"
         }
@@ -604,7 +606,7 @@
   },
   {
     "name": "session_list",
-    "description": "The sessions of this hub, the newest first: a row each, its id, name, folder, last change, whether it works now, and the session that started it (a subagent's). `grep`: a regular expression over the name, the first message and the folder; `from`: how many rows to skip (`next` continues).\n\nCodemode: `tools.session_list(args)` resolves to `{ sessions, next? }`.",
+    "description": "The sessions of this hub, the newest first: a row each, its id, name, folder, last change, whether it works now, and the session that started it (a subagent's). `grep`: a regular expression over the name, the first message and the folder; `first_row`: the row to start at (`next_first_row` continues).\n\nCodemode: `tools.session_list(args)` resolves to `{ sessions, next_first_row? }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -615,13 +617,13 @@
         "grep": {
           "type": "string"
         },
-        "from": {
-          "type": "number",
-          "minimum": 0,
-          "description": "Rows to skip: the `next` of the previous list continues"
+        "first_row": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The row to start at, 1-based: the `next_first_row` of the previous list continues"
         },
-        "limit": {
-          "type": "number",
+        "row_limit": {
+          "type": "integer",
           "minimum": 1,
           "description": "Rows at most (50 when absent, 200 at most)"
         }
@@ -630,7 +632,7 @@
   },
   {
     "name": "task_get",
-    "description": "One task of the session whole, with its events.\n\nCodemode: `tools.task_get(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, events }`.",
+    "description": "One task of the session whole, with its events.\n\nCodemode: `tools.task_get(args)` resolves to `{ task: { id, kind, name?, title, state, stopped_by?, note?, start_time, wall_time_seconds, result_mode, facts }, events }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -646,7 +648,7 @@
   },
   {
     "name": "task_handle_result_in_plan",
-    "description": "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in.\n\nCodemode: `tools.task_handle_result_in_plan(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
+    "description": "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in.\n\nCodemode: `tools.task_handle_result_in_plan(args)` resolves to `{ task: { id, kind, name?, title, state, stopped_by?, note?, start_time, wall_time_seconds, result_mode, facts }, note? }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -674,7 +676,7 @@
   },
   {
     "name": "task_send",
-    "description": "Input for a running task: a command's stdin as given (`text`; add \\n for a line) — a terminal task's also `resize`, `keys` and `mouse`, applied in the order resize, text, keys, mouse —, a subagent's next message. Or for any other session of this hub, by its id: a message as from the operator, marked with your session — it steers a run going on, or starts one.\n\nCodemode: `tools.task_send(args)` resolves to `{ task?: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, session?: { id, name?, cwd? }, delivered? }`.",
+    "description": "Input for a running task: a command's stdin as given (`text`; add \\n for a line) — a terminal task's also `resize`, `keys` and `mouse`, applied in the order resize, text, keys, mouse —, a subagent's next message. Or for any other session of this hub, by its id: a message as from the operator, marked with your session — it steers a run going on, or starts one.\n\nCodemode: `tools.task_send(args)` resolves to `{ task?: { id, kind, name?, title, state, stopped_by?, note?, start_time, wall_time_seconds, result_mode, facts }, session?: { id, name?, cwd? }, delivered? }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -700,7 +702,7 @@
           "type": "object",
           "required": [
             "action",
-            "at"
+            "cell"
           ],
           "properties": {
             "action": {
@@ -727,7 +729,7 @@
                 }
               ]
             },
-            "at": {
+            "cell": {
               "type": "array",
               "items": {
                 "type": "integer",
@@ -760,7 +762,7 @@
                 }
               ]
             },
-            "mods": {
+            "modifier_keys": {
               "type": "array",
               "items": {
                 "anyOf": [
@@ -780,16 +782,16 @@
               }
             }
           },
-          "description": "A terminal task's: one `action` of the pointer `at` a cell `[col, row]`, from 1 as output_get numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `mods` shift, alt, ctrl. Only when the program asked for the mouse"
+          "description": "A terminal task's: one `action` of the pointer at a `cell` `[column, row]`, from 1 as output_get numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `modifier_keys` shift, alt, ctrl. Only when the program asked for the mouse"
         },
         "resize": {
           "type": "object",
           "required": [
-            "cols",
+            "columns",
             "rows"
           ],
           "properties": {
-            "cols": {
+            "columns": {
               "type": "integer",
               "minimum": 2,
               "maximum": 1000
@@ -800,14 +802,14 @@
               "maximum": 1000
             }
           },
-          "description": "A terminal task's new size `{ cols, rows }`: the program is told, as by a terminal's window resized"
+          "description": "A terminal task's new size `{ columns, rows }`: the program is told, as by a terminal's window resized"
         }
       }
     }
   },
   {
     "name": "task_start",
-    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its end event gives the same output as bash's answer — the verdict, the lines it printed on each channel, its last lines; with `tty`, in a terminal of its own: its output a screen, its end its last screen), `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task) or `timer` (a task that ends at a time you set and wakes you with its message). Exactly one of the three. Returns the task at once (a subagent in the `foreground`: after its end), or the session of the workspace; a task's end comes as an event.\n\nCodemode: `tools.task_start(args)` resolves to `{ task?: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, ended?, event?: { id, at, source, text, output?, facts?, task? }, session?: { id, name?, cwd? } }`.",
+    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its end event gives the same output as bash's answer — the verdict, the lines it printed on each channel, its last lines; with `terminal`, in a terminal of its own: its output a screen, its end its last screen), `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task) or `timer` (a task that ends at a time you set and wakes you with its message). Exactly one of the three. Returns the task at once (a subagent `in_foreground`: after its end), or the session of the workspace; a task's end comes as an event, how it ended in its task's `state`.\n\nCodemode: `tools.task_start(args)` resolves to `{ task?: { id, kind, name?, title, state, stopped_by?, note?, start_time, wall_time_seconds, result_mode, facts }, foreground_end?, event?: { id, time, source, text, output?, facts?, task? }, session?: { id, name?, cwd? } }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -815,8 +817,8 @@
           "type": "object",
           "required": [
             "command",
-            "timeout_s",
-            "expect_s"
+            "timeout_seconds",
+            "expected_seconds"
           ],
           "properties": {
             "command": {
@@ -831,14 +833,14 @@
               "type": "string",
               "description": "A short name shown to the operator"
             },
-            "watch": {
+            "watch_regexes": {
               "type": "array",
               "items": {
                 "type": "string"
               },
               "description": "Regular expressions: a matching output line is an event, once each"
             },
-            "timeout_s": {
+            "timeout_seconds": {
               "anyOf": [
                 {
                   "type": "number",
@@ -850,7 +852,7 @@
               ],
               "description": "A number for a task with a result (a build, tests, a deploy, an install): it runs no longer than this, then it is stopped and its end comes as an event. null for a background process (a server, a watcher) that runs until it is stopped."
             },
-            "expect_s": {
+            "expected_seconds": {
               "anyOf": [
                 {
                   "type": "number",
@@ -860,12 +862,12 @@
                   "type": "null"
                 }
               ],
-              "description": "How long its work should take, in seconds: past it, and each time the time doubles, an event says it runs longer than expected. null for a background process."
+              "description": "How long its work should take: past it, and each time the time doubles, an event says it runs longer than expected. null for a background process."
             },
-            "tty": {
+            "terminal": {
               "type": "object",
               "properties": {
-                "cols": {
+                "columns": {
                   "type": "integer",
                   "minimum": 2,
                   "maximum": 1000
@@ -876,7 +878,7 @@
                   "maximum": 1000
                 }
               },
-              "description": "Run it in a terminal of its own (a TUI, a REPL, anything that draws a screen): its output is that screen — read with output_get, driven with task_send. `cols` and `rows`: its size, 120×40 when absent; task_send `resize` changes it"
+              "description": "Run it in a terminal of its own (a TUI, a REPL, anything that draws a screen): its output is that screen — read with output_get, driven with task_send. `columns` and `rows`: its size, 120×40 when absent; task_send `resize` changes it"
             }
           }
         },
@@ -923,20 +925,20 @@
               "type": "string",
               "description": "A model reference (provider/family[:thinking]); when absent, yours for a subagent, the defaults of new sessions for a session of the workspace"
             },
-            "fork": {
+            "forked_from": {
               "type": "string",
               "description": "A subagent's only: the name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged"
             },
-            "foreground": {
+            "in_foreground": {
               "type": "boolean",
               "description": "A subagent's only, and only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
             },
-            "expect_s": {
+            "expected_seconds": {
               "type": "number",
               "minimum": 1,
-              "description": "A subagent's, required: how long its work should take, in seconds. Past it, and each time the time doubles, an event says it runs longer than expected: how long, its cost, its last line, its own tasks with their last lines"
+              "description": "A subagent's, required: how long its work should take. Past it, and each time the time doubles, an event says it runs longer than expected: how long, its cost, its last line; its own tasks are rows of its task"
             },
-            "timeout_s": {
+            "timeout_seconds": {
               "type": "number",
               "minimum": 1,
               "description": "A subagent's: its work is stopped past this many seconds, and its end comes as an event"
@@ -949,28 +951,28 @@
             "message"
           ],
           "properties": {
-            "at": {
+            "at_time": {
               "type": "string",
               "description": "A date and time, ISO 8601 (`2027-01-02T09:00`, or with its offset `…+01:00`); without an offset, the hub machine's time zone. It must be in the future"
             },
-            "in_s": {
+            "in_seconds": {
               "type": "number",
               "minimum": 1,
-              "description": "Seconds from now, instead of `at` (1 or more)"
+              "description": "From now, instead of `at_time` (1 or more)"
             },
             "message": {
               "type": "string",
               "description": "What you are to do when it ends: it comes back to you with its end"
             }
           },
-          "description": "A timer: a task that ends at a time you set — `at` (a date and time, ISO 8601; without an offset, the hub machine's time zone) or `in_s` (seconds from now) — and its end wakes you as any task's end does, in the mode you started it in, with `message`: what you are to do then. It outlives your process and the hub's restarts; a machine that sleeps wakes you late, and the end says by how much. Cancel it with `task_stop`."
+          "description": "A timer: a task that ends at a time you set — `at_time` (a date and time, ISO 8601; without an offset, the hub machine's time zone) or `in_seconds` (from now) — and its end wakes you as any task's end does, in the mode you started it in, with `message`: what you are to do then. It outlives your process and the hub's restarts; a machine that sleeps wakes you late, and its task's `late_minutes` says by how much. Cancel it with `task_stop`."
         }
       }
     }
   },
   {
     "name": "task_stop",
-    "description": "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's work (its run and all its tasks), a timer. Its end comes as its event; a timer you stop wakes nobody.\n\nCodemode: `tools.task_stop(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
+    "description": "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's work (its run and all its tasks), a timer. Its end comes as its event; a timer you stop wakes nobody.\n\nCodemode: `tools.task_stop(args)` resolves to `{ task: { id, kind, name?, title, state, stopped_by?, note?, start_time, wall_time_seconds, result_mode, facts } }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -985,20 +987,20 @@
   },
   {
     "name": "transcript_get",
-    "description": "One entry of a session's journal whole, by its number (transcript_list's `n`): images named by their type and size.",
+    "description": "One entry of a session's journal whole, by its number (transcript_list's `entry_number`): images named by their type and size.",
     "parameters": {
       "type": "object",
       "required": [
         "session",
-        "n"
+        "entry_number"
       ],
       "properties": {
         "session": {
           "type": "string",
           "description": "A session of this hub: its id, or its first 8 characters or more, or your subagent's task (t3)"
         },
-        "n": {
-          "type": "number",
+        "entry_number": {
+          "type": "integer",
           "minimum": 1,
           "description": "The entry's number"
         }
@@ -1007,7 +1009,7 @@
   },
   {
     "name": "transcript_list",
-    "description": "A session's journal in compact rows, one line each: `n` (the entry's number, transcript_get takes it), its time, its kind (user, assistant, call, result, bash, task, event, custom, other) and its text — a message's first line, a call's name with its arguments, a result's first line and its size. A message of another session is a user row `from <name>: …`. `from`: an entry's number, negative from the end; the last entries when absent; `next` continues.\n\nCodemode: `tools.transcript_list(args)` resolves to `{ session, count, rows, next? }`.",
+    "description": "A session's journal in compact rows, one line each: `entry_number` (transcript_get takes it), its time, its kind (user, assistant, call, result, bash, task, event, custom, other) and its text — a message's first line, a call's name with its arguments, a result's first line and its size. A message of another session is a user row `from <name>: …`. `first_entry_number`: an entry's number, negative from the end; the last entries when absent; `next_first_entry_number` continues.\n\nCodemode: `tools.transcript_list(args)` resolves to `{ session, entry_count, rows, next_first_entry_number? }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1018,12 +1020,12 @@
           "type": "string",
           "description": "A session of this hub (yours too): its id, or its first 8 characters or more, or your subagent's task (t3)"
         },
-        "from": {
-          "type": "number",
+        "first_entry_number": {
+          "type": "integer",
           "description": "The entry to start at: its number, or negative from the end (-20: the last twenty)"
         },
-        "limit": {
-          "type": "number",
+        "row_limit": {
+          "type": "integer",
           "minimum": 1,
           "description": "Rows at most (50 when absent, 200 at most)"
         },

@@ -38,7 +38,19 @@ export type DisplayDetails =
       file?: ShownFile;
     };
 
-type DisplayArgs = { path?: string; offset?: number; limit?: number };
+/** Its call's arguments: `first_line` and `last_line`, or `offset` and `limit` in a call of an earlier harness (its journal's). */
+type DisplayArgs = { path?: string; first_line?: number; last_line?: number; offset?: number; limit?: number };
+
+/** The lines a call asks for, as its row names them: `:12-40`, `:12-`, `:-40`; a call of an earlier harness `:12+30`. */
+function callRange(args: DisplayArgs): string {
+  if (args.first_line !== undefined || args.last_line !== undefined) {
+    return `:${args.first_line ?? ""}-${args.last_line ?? ""}`;
+  } else if (args.offset !== undefined || args.limit !== undefined) {
+    return `:${args.offset ?? 1}${args.limit !== undefined ? `+${args.limit}` : ""}`;
+  } else {
+    return ""; // the whole file
+  }
+}
 
 type ResultLike = { content: { type: string; text?: string }[]; details?: unknown };
 
@@ -78,9 +90,7 @@ export const sendFileRenderers = {
 
 export const displayFileRenderers = {
   renderCall(args: DisplayArgs, theme: Theme): Component {
-    const range =
-      args.offset !== undefined || args.limit !== undefined ? `:${args.offset ?? 1}${args.limit !== undefined ? `+${args.limit}` : ""}` : "";
-    return new Text(`${theme.fg("toolTitle", theme.bold("display_file "))}${theme.fg("accent", `${args.path ?? ""}${range}`)}`, 0, 0);
+    return new Text(`${theme.fg("toolTitle", theme.bold("display_file "))}${theme.fg("accent", `${args.path ?? ""}${callRange(args)}`)}`, 0, 0);
   },
 
   // Always shown whole: showing the file is the point of the call.

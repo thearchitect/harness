@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import type { BrowserRunning } from "#protocol/browsers.ts";
+import YAML from "yaml";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import type { Runtime } from "./browser.ts";
@@ -59,7 +60,9 @@ test("open once Chrome's own first window is there: nothing is asked of it befor
   await turn();
   assert.deepEqual([asked, running], [["Target.setDiscoverTargets"], []]);
   show();
-  assert.match(JSON.stringify(await watched(tabs, "the call")), /t1 {2}operator {2}New Tab/);
+  const listed = ((await watched(tabs, "the call")) as { text?: string }[]).map((block) => block.text ?? "").join("\n");
+  const [tab] = (YAML.parse(listed) as { tabs: { id: string; owner: string; title: string }[] }).tabs;
+  assert.deepEqual([tab?.id, tab?.owner, tab?.title], ["t1", "operator", "New Tab"]);
   assert.deepEqual(running, [{}], "running, its proxy not connected to (no holder here)");
 });
 

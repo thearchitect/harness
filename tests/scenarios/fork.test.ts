@@ -228,7 +228,7 @@ describe("subagents' folders", () => {
     const main = workbench.activeTab();
     const model = () => client.full.get(`local/${main?.agent?.id ?? ""}`);
     const answered = (text: string) => () => JSON.stringify(model()?.items ?? []).includes(text) && model()?.running === false;
-    const task = (name: string, args: Record<string, unknown>) => ({ name: "task_start", args: { session: { subagent: true, name, prompt: "Map it.", mode: "build", expect_s: 3600, ...args } } });
+    const task = (name: string, args: Record<string, unknown>) => ({ name: "task_start", args: { session: { subagent: true, name, prompt: "Map it.", mode: "build", expected_seconds: 3600, ...args } } });
     stand.script([
       { toolCalls: [task("mapper", { cwd: tree })] },
       { text: "delegated" },
@@ -241,7 +241,7 @@ describe("subagents' folders", () => {
     stand.open("mapper delegated");
     await until(answered("mapper reported"), "mapper's report read");
     stand.script([
-      { toolCalls: [task("surveyor", { cwd: forkedTree, fork: "mapper" })] },
+      { toolCalls: [task("surveyor", { cwd: forkedTree, forked_from: "mapper" })] },
       { text: "forking" },
       { agent: "surveyor", text: "surveyed the tree", until: "surveyor forked" },
       { text: "surveyor reported", on: "event" },

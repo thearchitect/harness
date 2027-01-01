@@ -115,7 +115,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
         const go = join(stand.root, "tool-go");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: waitFor(go), timeout: 600 } }] }, { text: "read it" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: waitFor(go), timeout_seconds: 600 } }] }, { text: "read it" }]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start", mode: "build" });
         await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes("tool-go")), "the call running");
         await raw.api.call(main.id, { type: "harness_prompt", text: "steer: while the tool runs", mode: "build" });
@@ -129,7 +129,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
         const go = join(stand.root, "script-go");
-        stand.script([{ toolCalls: [{ name: "codemode", args: { code: `const r = await tools.bash({ command: ${JSON.stringify(waitFor(go))}, timeout: 600 }); return r.exit_code;` } }] }, { text: "read it" }]);
+        stand.script([{ toolCalls: [{ name: "codemode", args: { code: `const r = await tools.bash({ command: ${JSON.stringify(waitFor(go))}, timeout_seconds: 600 }); return r.exit_code;` } }] }, { text: "read it" }]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start", mode: "build" });
         await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes("script-go")), "the script running");
         await raw.api.call(main.id, { type: "harness_prompt", text: "steer: while the script runs", mode: "build" });
@@ -158,7 +158,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null, expect_s: null } } }], on: "operator" },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_seconds: null, expected_seconds: null } } }], on: "operator" },
           { text: "started", on: "operator" },
           { text: "read it", on: "operator" },
           { text: "the server stopped", on: "event" },
@@ -178,7 +178,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "job", timeout_s: null, expect_s: null } } }], on: "operator" },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "job", timeout_seconds: null, expected_seconds: null } } }], on: "operator" },
           { text: "started", on: "operator" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start the job", mode: "build" });
@@ -190,18 +190,18 @@ export const scenario = defineScenario({
         const task = main.model.state.tasks.find((candidate) => candidate.name === "job");
         await raw.api.call(main.id, { type: "harness_task_stop", taskId: task?.id ?? "" });
         await until(main.model, () => main.model.state.tasks.some((candidate) => candidate.name === "job" && candidate.endedAt !== undefined), "its end");
-        await until(main.model, () => main.model.items.some((item) => item.kind === "custom" && JSON.stringify(item).includes("job: stopped")), "its end told in the run");
+        await until(main.model, () => main.model.items.some((item) => item.kind === "custom" && JSON.stringify(item).includes("job ended")), "its end told in the run");
         await raw.api.call(main.id, { type: "harness_prompt", text: "steer: after the end", mode: "build" });
         await until(main.model, () => (main.model.session?.queue.steering.length ?? 0) > 0, "queued");
         stand.open("both came");
-        await deliveredAt(stand, main.model, before + 1, ["job: stopped", "steer: after the end"]);
+        await deliveredAt(stand, main.model, before + 1, ["job ended", "steer: after the end"]);
       },
     },
     {
       name: "/- stops a long call: the reason in the next request, the call's result says it",
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: "sleep 600", timeout: 600 } }] }, { text: "stopped it" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: "sleep 600", timeout_seconds: 600 } }] }, { text: "stopped it" }]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start", mode: "build" });
         await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes("sleep 600")), "the call running");
         await raw.api.call(main.id, { type: "harness_interrupt", reason: "steer: stop that" });

@@ -163,8 +163,8 @@ export const EVENT_REJECTED_CHANNEL = "harness:event-rejected";
 /** A shell's exit when SIGPIPE ended it: under pipefail, a pipeline whose reader (`head`) closed early. */
 const SIGPIPE_EXIT = 141;
 
-/** How a task ended, or that it runs: `running`, `done`, `failed (exit 2)`, `stopped by the operator (SIGTERM)`. */
-export function taskResult(task: Task, you: "you" | "the model" = "the model"): string {
+/** How a task ended, or that it runs, as the operator reads it: `running`, `done`, `failed (exit 2)`, `stopped by the operator (SIGTERM)`. */
+export function taskResult(task: Task): string {
   switch (task.state) {
     case "running":
       return "running";
@@ -179,7 +179,7 @@ export function taskResult(task: Task, you: "you" | "the model" = "the model"): 
       if (task.stoppedBy === "timeout") {
         return `stopped by its timeout (${(task.kind !== "timer" ? task.facts.timeoutS : undefined) ?? "?"} s)${how}`;
       } else {
-        const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : task.stoppedBy === "agent" ? "the agent that gave the work" : "the session's end";
+        const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? "the model" : task.stoppedBy === "agent" ? "the agent that gave the work" : "the session's end";
         return `stopped by ${by}${how}`;
       }
     }
@@ -215,7 +215,7 @@ export function taskEnded(task: Task): boolean {
   }
 }
 
-/** A background process: a command started without a timeout (`timeout_s: null`), not a task with a result. */
+/** A background process: a command started without a timeout (`timeout_seconds: null`), not a task with a result. */
 export function isBackground(task: Task): boolean {
   return task.kind === "command" && task.facts.timeoutS === undefined;
 }
@@ -251,64 +251,152 @@ export function taskLabel(task: Task): string {
   }
 }
 
-/** A timer's end as the model is told it: its message, and how late it came when a minute or more. */
-export function timerEndText(message: string, lateMs: number): string {
-  return lateMs >= TIMER_LATE_MS ? `timer: ${message} (late by ${Math.floor(lateMs / 60_000)} min)` : `timer: ${message}`;
+/** A task's end as its event's text tells it: a sentence; how it ended is its task's `state`, its output the event's. */
+export function taskEndText(task: Task): string {
+  return `${task.id} ${taskLabel(task)} ended`;
+}
+
+/** A timer's end as the model is told it: its message (how late it came is its task's `late_minutes`). */
+export function timerEndText(message: string): string {
+  return `timer: ${message}`;
 }
 
 /** A timer that ends this late or later says so. */
 export const TIMER_LATE_MS = 60_000;
 
-/** A task as the model reads it: its times in ISO and seconds, without what only clients use. */
+/** A task's state as the model reads it: a command its timeout stopped is `timed-out`, as its output says. */
+export type ModelTaskState = TaskState | "timed-out";
+
+export function modelState(task: Task): ModelTaskState {
+  return task.state === "stopped" && task.stoppedBy === "timeout" ? "timed-out" : task.state;
+}
+
+/** Who stopped a task, as the model reads it (`you`: the model itself). */
+export type ModelStopper = "operator" | "you" | "session-end" | "agent-that-gave-the-work";
+
+function modelStopper(task: Task): ModelStopper | undefined {
+  if (task.state !== "stopped") {
+    return undefined; // not stopped: nobody to name
+  } else {
+    switch (task.stoppedBy) {
+      case "operator":
+        return "operator";
+      case "model":
+        return "you";
+      case "session":
+        return "session-end";
+      case "agent":
+        return "agent-that-gave-the-work";
+      case "timeout":
+      case undefined:
+        return undefined; // its timeout: `timed-out` says it; a stop not recorded names nobody
+      default:
+        throw new Error(`unknown stopper: ${String(task.stoppedBy satisfies never)}`);
+    }
+  }
+}
+
+/** What a command's state alone does not tell: it never started, or its exit is SIGPIPE's. */
+function commandNote(task: CommandTask): string | undefined {
+  if (task.state === "failed" && task.facts.signal === undefined && task.facts.exitCode === undefined) {
+    return "it failed to start";
+  } else if (task.state === "failed" && task.facts.exitCode === SIGPIPE_EXIT) {
+    return "exit 141 is SIGPIPE: a reader of its pipeline closed early";
+  } else {
+    return undefined; // its state and facts say it all
+  }
+}
+
+/** A command's facts as the model reads them: whole words, units as suffixes (the protocol's own names stay the clients'). */
+function commandFactsForModel(task: CommandTask): Record<string, unknown> {
+  const facts = task.facts;
+  return {
+    // a one-line command is its title: told once
+    ...(facts.command !== task.title ? { command: facts.command } : {}),
+    cwd: facts.cwd,
+    output_size_bytes: facts.outputBytes,
+    output_line_count: facts.outputLines,
+    ...(facts.stdoutBytes !== undefined ? { stdout_size_bytes: facts.stdoutBytes } : {}),
+    ...(facts.stdoutLines !== undefined ? { stdout_line_count: facts.stdoutLines } : {}),
+    ...(facts.stderrBytes !== undefined ? { stderr_size_bytes: facts.stderrBytes } : {}),
+    ...(facts.stderrLines !== undefined ? { stderr_line_count: facts.stderrLines } : {}),
+    ...(facts.exitCode !== undefined ? { exit_code: facts.exitCode } : {}),
+    ...(facts.failedCommand !== undefined ? { failed_command: facts.failedCommand } : {}),
+    ...(facts.signal !== undefined ? { signal: facts.signal } : {}),
+    ...(facts.expectS !== undefined ? { expected_seconds: facts.expectS } : {}),
+    ...(facts.timeoutS !== undefined ? { timeout_seconds: facts.timeoutS } : {}),
+    ...(facts.tty !== undefined ? { terminal: { columns: facts.tty.cols, rows: facts.tty.rows } } : {}),
+  };
+}
+
+/** A task of a subagent's own, as a row of its facts. */
+function childRow(child: Task): Record<string, unknown> {
+  const stopper = modelStopper(child);
+  return { id: child.id, ...(child.name !== undefined ? { name: child.name } : {}), title: child.title, state: modelState(child), ...(stopper !== undefined ? { stopped_by: stopper } : {}) };
+}
+
+function subagentFactsForModel(facts: SubagentFacts): Record<string, unknown> {
+  const own = (facts.tasks ?? []).map(childRow);
+  return {
+    session: facts.session,
+    ...(facts.model !== undefined ? { model: facts.model } : {}),
+    mode: facts.mode,
+    cost_usd: facts.costUsd,
+    changed_files: facts.files,
+    ...(facts.report !== undefined ? { report: facts.report } : {}),
+    ...(own.length > 0 ? { tasks: own } : {}),
+    ...(facts.expectS !== undefined ? { expected_seconds: facts.expectS } : {}),
+    ...(facts.timeoutS !== undefined ? { timeout_seconds: facts.timeoutS } : {}),
+  };
+}
+
+function timerFactsForModel(facts: TimerFacts): Record<string, unknown> {
+  return { at_time: new Date(facts.at).toISOString(), message: facts.message, ...(facts.lateMs !== undefined ? { late_minutes: Math.floor(facts.lateMs / 60_000) } : {}) };
+}
+
+/** A task as the model reads it: its times in ISO and seconds, its names whole words, without what only clients use. */
 export function taskForModel(task: Task, now: number): Record<string, unknown> {
-  const seconds = Math.round(((task.endedAt ?? now) - task.startedAt) / 1000);
+  const stopper = modelStopper(task);
+  const note = task.kind === "command" ? commandNote(task) : undefined;
   const common = {
     id: task.id,
     kind: task.kind,
     ...(task.name !== undefined ? { name: task.name } : {}),
     title: task.title,
-    state: task.state,
-    result: taskResult(task, "you"),
-    started: new Date(task.startedAt).toISOString(),
-    seconds,
-    resultMode: task.resultMode,
+    state: modelState(task),
+    ...(stopper !== undefined ? { stopped_by: stopper } : {}),
+    ...(note !== undefined ? { note } : {}),
+    start_time: new Date(task.startedAt).toISOString(),
+    wall_time_seconds: Math.round(((task.endedAt ?? now) - task.startedAt) / 1000),
+    result_mode: task.resultMode,
   };
   switch (task.kind) {
-    case "command": {
-      // a one-line command is its title: told once
-      const { command, ...facts } = task.facts;
-      return { ...common, facts: command !== task.title ? { command, ...facts } : facts };
-    }
-    case "subagent": {
-      const { agentId: _agent, foreground: _foreground, tasks, ...facts } = task.facts;
-      // its own tasks, as the model reads a list of them
-      const own = (tasks ?? []).map((child) => ({ id: child.id, ...(child.name !== undefined ? { name: child.name } : {}), title: child.title, result: taskResult(child, "you") }));
-      return { ...common, facts: { ...facts, ...(own.length > 0 ? { tasks: own } : {}) } };
-    }
-    case "timer": {
-      const { at, lateMs, ...facts } = task.facts;
-      return { ...common, facts: { at: new Date(at).toISOString(), ...facts, ...(lateMs !== undefined ? { lateMin: Math.floor(lateMs / 60_000) } : {}) } };
-    }
+    case "command":
+      return { ...common, facts: commandFactsForModel(task) };
+    case "subagent":
+      return { ...common, facts: subagentFactsForModel(task.facts) };
+    case "timer":
+      return { ...common, facts: timerFactsForModel(task.facts) };
     default:
       throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
   }
 }
 
-/** An event as the model reads it: its time in ISO, its task as the model reads it. */
 /** A task as a row of the model's list: enough to choose one and ask for it whole (task_get). */
 export function taskRow(task: Task): Record<string, unknown> {
-  return { id: task.id, ...(task.name !== undefined ? { name: task.name } : {}), state: task.state };
+  return { id: task.id, ...(task.name !== undefined ? { name: task.name } : {}), state: modelState(task) };
 }
 
 /** An event as a row of the model's list: enough to choose one and ask for it whole (event_get). */
 export function eventRow(event: HarnessEvent): Record<string, unknown> {
-  return { id: event.id, at: new Date(event.at).toISOString(), source: event.source, ...(event.task !== undefined ? { task: event.task.id } : {}) };
+  return { id: event.id, time: new Date(event.at).toISOString(), source: event.source, ...(event.task !== undefined ? { task: event.task.id } : {}) };
 }
 
+/** An event as the model reads it: its time in ISO, its task as the model reads it. */
 export function eventForModel(event: HarnessEvent, now: number): Record<string, unknown> {
   return {
     id: event.id,
-    at: new Date(event.at).toISOString(),
+    time: new Date(event.at).toISOString(),
     source: event.source,
     text: event.text,
     ...(event.output !== undefined ? { output: event.output } : {}),

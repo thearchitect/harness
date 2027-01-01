@@ -47,7 +47,7 @@ describe("reaching a hub", () => {
   test("a paired device runs a turn on the hub; revoking it closes its connection; other tokens are refused", async () => {
     const stand = await createStand({ name: "work" });
     stands.push(stand);
-    stand.script([{ toolCalls: [{ name: "bash", args: { command: "echo on-work", timeout: 600 } }] }, { text: "done" }]);
+    stand.script([{ toolCalls: [{ name: "bash", args: { command: "echo on-work", timeout_seconds: 600 } }] }, { text: "done" }]);
     const local = await stand.connect();
     const base = await networkOn(stand, local);
 

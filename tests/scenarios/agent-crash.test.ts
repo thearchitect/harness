@@ -41,7 +41,7 @@ export const scenario = defineScenario({
 
         // its stderr says what V8 says as the heap runs out; then its process dies under its own command
         appendFileSync(join(stand.layout.agentStderr, `${agent}.stderr`), "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID", timeout: 600 } }] }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID", timeout_seconds: 600 } }] }]);
         await tui.workbench.prompt("die", "build");
         await tui.waitForText(() => lines(tui).includes(CRASHED));
         assert.ok(!lines(tui).includes("starting..."), "nothing starts it");

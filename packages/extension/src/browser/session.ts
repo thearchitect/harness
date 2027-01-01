@@ -15,6 +15,7 @@
 
 import { resolve } from "node:path";
 import type { BrowserContext, Page } from "patchright";
+import { toYaml } from "../core/yaml.ts";
 import { BLANK, describe, reopenedNote, runScript, targetOf, userAgentOf, withinCallLimit, type Content, type Runtime, type ScriptSecrets } from "./browser.ts";
 import { closeBrowser, launchProfile, type Chrome } from "./chrome.ts";
 import { PatchrightLink } from "./attach.ts";
@@ -85,12 +86,12 @@ export class SessionBrowser {
         } else {
           // the window stays where the operator is
         }
-        return describe(page);
+        return toYaml(await describe(page));
       });
     } else {
       const target = url ?? (previous !== undefined && previous.profile === dir ? previous.lastUrl : BLANK);
       const open = await this.open(dir, true, target);
-      return this.attached(open, async (_context, page) => describe(page));
+      return this.attached(open, async (_context, page) => toYaml(await describe(page)));
     }
   }
 

@@ -35,7 +35,7 @@ async function reviewing(review: ScriptedTurn, more: ScriptedTurn[]): Promise<{ 
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
   stand.script([
-    { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "review", prompt: "review the change", cwd: ".", mode: "plan", expect_s: 3600 } } }], on: "operator" },
+    { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "review", prompt: "review the change", cwd: ".", mode: "plan", expected_seconds: 3600 } } }], on: "operator" },
     { text: "started the review", on: "operator" },
     review,
     ...more,
@@ -85,7 +85,7 @@ test("a subagent shown: its PLANNING, mode and footer; typing steers it through 
 
 test("esc with a subagent shown stops it through its parent; the parent is not aborted", async () => {
   // its command reads a pipe nobody writes: it works until it is stopped
-  const { workbench, parent } = await reviewing({ agent: "review", toolCalls: [{ name: "bash", args: { command: "mkfifo held && cat held", timeout: 600 } }] }, [{ text: "the review was stopped", on: "event" }]);
+  const { workbench, parent } = await reviewing({ agent: "review", toolCalls: [{ name: "bash", args: { command: "mkfifo held && cat held", timeout_seconds: 600 } }] }, [{ text: "the review was stopped", on: "event" }]);
   const tab = workbench.activeTab() ?? assert.fail("the tab");
   const task = reviewTask(parent);
   workbench.select(tab, task.id);

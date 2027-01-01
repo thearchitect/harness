@@ -597,7 +597,7 @@ export const scenario = defineScenario({
         };
 
         const first = gate("queue-first");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: first.command, timeout: 600 } }] }, { text: "after the wait" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: first.command, timeout_seconds: 600 } }] }, { text: "after the wait" }]);
         await tui.type("wait for me");
         await tui.submit();
         await tui.waitForText(() => tui.screen().agent?.running === true);
@@ -615,7 +615,7 @@ export const scenario = defineScenario({
 
         // Esc: the run stops, the queued message is in the field
         const second = gate("queue-second");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: second.command, timeout: 600 } }] }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: second.command, timeout_seconds: 600 } }] }]);
         await tui.type("wait again");
         await tui.submit();
         await tui.waitForText(() => tui.screen().agent?.running === true);
@@ -632,7 +632,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { tui } }) {
         const started = Array.from({ length: 24 }, (_, index) => `echo t${index}`);
         // the background process is started first: the oldest, and still on top while it lives
-        stand.script([{ toolCalls: ["sleep 600", ...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command, timeout_s: null, expect_s: null } } })) }, { text: "started them" }]);
+        stand.script([{ toolCalls: ["sleep 600", ...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command, timeout_seconds: null, expected_seconds: null } } })) }, { text: "started them" }]);
         await tui.type("start the tasks");
         await tui.submit();
         const tasks = () => tui.screen().items.filter((item) => item.kind === "task");
@@ -691,7 +691,7 @@ export const scenario = defineScenario({
         };
         const shown = async (command: string, text: string): Promise<void> => {
           // the runs a task's end starts take none of these: they are the operator's message's
-          stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: null, expect_s: null } } }], on: "operator" }, { text: "started", on: "operator" }]);
+          stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_seconds: null, expected_seconds: null } } }], on: "operator" }, { text: "started", on: "operator" }]);
           await tui.type("start it");
           await tui.submit();
           await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
@@ -727,7 +727,7 @@ export const scenario = defineScenario({
           return main.kind === "task" ? outputText(main.output) : "";
         };
         await tui.workbench.newTab(tui.client.home ?? "", stand.project);
-        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo gamma-output", timeout_s: 30, expect_s: 30 } } }], on: "operator" }, { text: "started", on: "operator" }]);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo gamma-output", timeout_seconds: 30, expected_seconds: 30 } } }], on: "operator" }, { text: "started", on: "operator" }]);
         await tui.type("start it");
         await tui.submit();
         await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
@@ -754,7 +754,7 @@ export const scenario = defineScenario({
         // what nix, curl and colored tools write for a terminal
         const command = "printf 'fetch 10%%\\rfetch 100%%\\n\\rshutting down\\033[Kerror: interrupted by the user\\n\\033[33mWARN\\033[0m colored\\n\\033]0;a title\\007a\\ttab\\n'";
         const lines = ["fetch 100%", "shutting downerror: interrupted by the user", "WARN colored", "a       tab"];
-        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: 30, expect_s: 30 } } }], on: "operator" }, { text: "started", on: "operator" }]);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_seconds: 30, expected_seconds: 30 } } }], on: "operator" }, { text: "started", on: "operator" }]);
         await tui.type("start it");
         await tui.submit();
         await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
@@ -804,7 +804,7 @@ export const scenario = defineScenario({
       name: "a command's view has no chat bottom: its output down to the window's bottom, PgUp/PgDn scroll it, typing goes nowhere, Esc back with the draft intact; a question of the session takes the editor's place over it",
       async run({ stand, clients: { tui } }) {
         // the command line names no line of its output: the output alone shows them
-        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "for i in $(seq 1 200); do echo line-$i; done", timeout_s: 60, expect_s: 60 } } }], on: "operator" }, { text: "started", on: "operator" }]);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "for i in $(seq 1 200); do echo line-$i; done", timeout_seconds: 60, expected_seconds: 60 } } }], on: "operator" }, { text: "started", on: "operator" }]);
         await tui.type("start it");
         await tui.submit();
         await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));

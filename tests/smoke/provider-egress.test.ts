@@ -135,7 +135,7 @@ describe("the bundle's way to the providers", { skip }, () => {
     };
     const read = { name: "codemode", args: { code: 'const page = await tools.mcp__lightpanda__markdown({ url: "http://site.test/" }); return page.content.map((block) => block.text).join("");' } };
 
-    stand.script([{ toolCalls: [read, { name: "bash", args: { command: "env | grep -i -E 'proxy|harness_provider' ; echo looked", timeout: 20 } }] }, { text: "done" }]);
+    stand.script([{ toolCalls: [read, { name: "bash", args: { command: "env | grep -i -E 'proxy|harness_provider' ; echo looked", timeout_seconds: 20 } }] }, { text: "done" }]);
     const seen = await prompt("read the page");
     assert.match(seen, /read through the proxy/);
     assert.ok(proxy.asked.some((target) => target.startsWith("site.test:")), proxy.asked.join(" "));

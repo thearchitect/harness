@@ -53,7 +53,9 @@ export function toolTitle(name: string, args: Args): ToolTitle {
     case "ls":
       return { head: "ls", rest: `${str(args.path) || "."}${args.limit !== undefined ? ` (limit ${String(args.limit)})` : ""}` };
     case "bash": {
-      const timeout = typeof args.timeout === "number" && args.timeout > 0 ? ` (timeout ${args.timeout}s)` : "";
+      // `timeout`: an earlier harness's calls, kept in stored sessions
+      const seconds = args.timeout_seconds ?? args.timeout;
+      const timeout = typeof seconds === "number" && seconds > 0 ? ` (timeout ${seconds}s)` : "";
       return { head: `$ ${str(args.command) ?? ""}`, rest: timeout.trim() };
     }
     case "grep":
@@ -64,7 +66,13 @@ export function toolTitle(name: string, args: Args): ToolTitle {
     case "find":
       return { head: "find", rest: `${str(args.pattern) ?? ""} in ${str(args.path) || "."}${args.limit !== undefined ? ` (limit ${String(args.limit)})` : ""}` };
     case "display_file": {
-      const range = args.offset !== undefined || args.limit !== undefined ? `:${String(args.offset ?? 1)}${args.limit !== undefined ? `+${String(args.limit)}` : ""}` : "";
+      // `offset` and `limit`: an earlier harness's calls, kept in stored sessions
+      const range =
+        args.first_line !== undefined || args.last_line !== undefined
+          ? `:${String(args.first_line ?? "")}-${String(args.last_line ?? "")}`
+          : args.offset !== undefined || args.limit !== undefined
+            ? `:${String(args.offset ?? 1)}${args.limit !== undefined ? `+${String(args.limit)}` : ""}`
+            : "";
       return { head: "display_file", rest: `${str(args.path) ?? ""}${range}` };
     }
     case "task_start": {
@@ -77,11 +85,12 @@ export function toolTitle(name: string, args: Args): ToolTitle {
             : undefined;
       const command = typeof args.command === "object" && args.command !== null ? (args.command as Args) : undefined;
       if (session !== undefined) {
-        const how = [str(session.mode), str(session.model), session.foreground === true ? "foreground" : undefined].filter((part): part is string => part !== undefined);
+        const how = [str(session.mode), str(session.model), (session.in_foreground ?? session.foreground) === true ? "foreground" : undefined].filter((part): part is string => part !== undefined);
         const named = session.subagent === false ? `session ${str(session.name) ?? ""}` : `@${str(session.name) ?? ""}`;
         return { head: "task_start", rest: `${named}${how.length > 0 ? ` · ${how.join(" · ")}` : ""}` };
       } else {
-        const notes = [str(command?.name), timeoutLabel(command?.timeout_s as number | null | undefined)].filter((part): part is string => part !== undefined);
+        // `timeout_s`: an earlier harness's calls
+        const notes = [str(command?.name), timeoutLabel((command?.timeout_seconds !== undefined ? command.timeout_seconds : command?.timeout_s) as number | null | undefined)].filter((part): part is string => part !== undefined);
         return { head: "task_start", rest: `${str(command?.command)?.split("\n")[0] ?? ""}${notes.length > 0 ? ` · ${notes.join(" · ")}` : ""}` };
       }
     }
@@ -109,7 +118,8 @@ export const TASK_TOOLS: ReadonlySet<string> = new Set([
   "transcript_get",
 ]);
 
-type TaskFacts = { id?: unknown; state?: unknown; result?: unknown; seconds?: unknown; facts?: { exitCode?: unknown; log?: unknown } };
+/** A task as a result's details give it: this harness's names, or an earlier one's (`result`, `seconds`, `exitCode`) in stored sessions. */
+type TaskFacts = { id?: unknown; state?: unknown; result?: unknown; wall_time_seconds?: unknown; seconds?: unknown; facts?: { exit_code?: unknown; exitCode?: unknown } };
 
 type EventFacts = { id?: unknown; source?: unknown; task?: { id?: unknown } };
 
@@ -132,8 +142,8 @@ export function taskSummary(details: unknown): string {
       ? [
           str(task.id),
           str(task.result) ?? str(task.state),
-          typeof task.seconds === "number" ? `${task.seconds}s` : undefined,
-          task.facts?.exitCode !== undefined ? `exit ${String(task.facts.exitCode)}` : undefined,
+          typeof (task.wall_time_seconds ?? task.seconds) === "number" ? `${String(task.wall_time_seconds ?? task.seconds)}s` : undefined,
+          (task.facts?.exit_code ?? task.facts?.exitCode) !== undefined ? `exit ${String(task.facts?.exit_code ?? task.facts?.exitCode)}` : undefined,
         ]
       : []),
     Array.isArray(value.tasks) ? `${value.tasks.length} task${value.tasks.length === 1 ? "" : "s"}` : undefined,

@@ -61,7 +61,7 @@ function bash(parts?: { commands: Commands; calls: BashCalls; outputs: OutputSto
   if (tool === undefined) {
     throw new Error("bash is not registered");
   } else {
-    return (command, timeout = 30) => tool.execute(`call-${++n}`, { command, timeout }, undefined, undefined, ctx);
+    return (command, timeout = 30) => tool.execute(`call-${++n}`, { command, timeout_seconds: timeout }, undefined, undefined, ctx);
   }
 }
 
@@ -136,7 +136,7 @@ test("bash: the timeout is required", async () => {
   const tools = new Map<string, Tool>();
   const { commands, outputs } = handing();
   registerBuiltins({ registerTool: (tool: Tool) => tools.set(tool.name, tool) } as unknown as ExtensionAPI, { interrupts: new Interrupts(), agentDir: dir, commands, mode: () => "build", calls: new BashCalls(), outputs });
-  await assert.rejects(tools.get("bash")!.execute("call-x", { command: "true" }, undefined, undefined, {} as ExtensionContext), /^Error: Not run: timeout is required/);
+  await assert.rejects(tools.get("bash")!.execute("call-x", { command: "true" }, undefined, undefined, {} as ExtensionContext), /^Error: Not run: timeout_seconds is required/);
 });
 
 test("bash: a timeout over 30 seconds is refused before anything runs; the answer says to start the command with task_start", async () => {
@@ -154,13 +154,13 @@ test("bash: a call the operator moves runs on as a task without a timeout, nothi
   const answer = await call;
   assert.equal(moved.length, 1, "the one call");
   const id = moved[0] ?? "";
-  assert.match(text(answer), new RegExp(`^The operator moved this command to task ${id} after \\d+\\.\\d s\\. It keeps running, now without a timeout\\..* output_get reads its output \\(b1 and ${id} name it alike\\)`));
+  assert.match(text(answer), new RegExp(`^id: b1\ntask:\n  id: ${id}\n[^]*\nnote: "?moved by the operator \\(/background\\): it runs on as task ${id}, without a timeout;[^]*output_get reads its output by either id`));
   assert.equal(answer.isError, undefined);
-  const handed = answer.structuredContent as unknown as { id: string; task: { id: string; name?: string; facts: { timeoutS?: number } } };
+  const handed = answer.structuredContent as unknown as { id: string; task: { id: string; name?: string; facts: { timeout_seconds?: number } } };
   assert.equal(handed.id, "b1");
   assert.equal(handed.task.id, id);
   assert.equal(handed.task.name, "moved from bash");
-  assert.equal(handed.task.facts.timeoutS, undefined, "no timeout");
+  assert.equal(handed.task.facts.timeout_seconds, undefined, "no timeout");
   assert.match(answer.details.shown, new RegExp(`→ ${id}`));
 
   open();

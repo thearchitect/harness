@@ -56,7 +56,7 @@ test("a secret as $NAME in an MCP tool's argument: the server gets it whole, the
     "await tools.secret_get({ name: 'PROBE_TOKEN', from: { file: 'token.txt' } });",
     "const echoed = await tools.mcp__probe__echo({ text: '$PROBE_TOKEN' });",
     "text(`probe said ${echoed.content[0].text}`);",
-    "const printed = await tools.bash({ command: 'printf \"printed %s\\\\n\" \"$PROBE_TOKEN\"', timeout: 10 });",
+    "const printed = await tools.bash({ command: 'printf \"printed %s\\\\n\" \"$PROBE_TOKEN\"', timeout_seconds: 10 });",
     "text(`bash said ${JSON.stringify(printed)}`);",
   ].join("\n");
   stand.script([{ toolCalls: [{ name: "codemode", args: { code } }] }, { text: "sent it" }]);

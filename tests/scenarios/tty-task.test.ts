@@ -60,14 +60,14 @@ describe("a task in a terminal", { skip }, () => {
     stands.push(inner);
     const script = innerWindow(inner, join(outer.root, "inner-window.sh"));
     outer.script([
-      { toolCalls: [{ name: "task_start", args: { command: { command: script, name: "inner", timeout_s: null, expect_s: null, tty: { cols: 100, rows: 30 } } } }], on: "operator" },
+      { toolCalls: [{ name: "task_start", args: { command: { command: script, name: "inner", timeout_seconds: null, expected_seconds: null, terminal: { columns: 100, rows: 30 } } } }], on: "operator" },
       { toolCalls: [{ name: "output_get", args: { id: "t1", wait_until_screen_matches: "\\+ add" } }], on: "operator" },
       // the operator types while this turn waits for the screen to show it
       { toolCalls: [{ name: "output_get", args: { id: "t1", wait_until_screen_matches: "hello-operator" } }], on: "operator" },
-      { toolCalls: [{ name: "task_send", args: { id: "t1", mouse: { action: "click", at: [3, 3] } } }], on: "operator" },
+      { toolCalls: [{ name: "task_send", args: { id: "t1", mouse: { action: "click", cell: [3, 3] } } }], on: "operator" },
       { toolCalls: [{ name: "output_get", args: { id: "t1", wait_until_settled: true } }], on: "operator" },
       { toolCalls: [{ name: "output_get", args: { id: "t1", as_image: true, file: true } }], on: "operator" },
-      { toolCalls: [{ name: "task_send", args: { id: "t1", resize: { cols: 90, rows: 28 } } }], on: "operator" },
+      { toolCalls: [{ name: "task_send", args: { id: "t1", resize: { columns: 90, rows: 28 } } }], on: "operator" },
       { toolCalls: [{ name: "output_get", args: { id: "t1", wait_until_settled: true } }], on: "operator" },
       { toolCalls: [{ name: "task_stop", args: { id: "t1" } }], on: "operator" },
       { text: "done driving it", on: "operator" },

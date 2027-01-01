@@ -50,7 +50,7 @@ describe("markers", () => {
     const source = lines(["export class A {", "  // @banner Planner", "  run() {}", "}"].join("\n"));
     const placed = await placeMarkers(source, "src/planner.ts", drawer);
     assert.deepEqual(placed.lines, ["export class A {", "  // banner: Planner · size=small", "  // ████████████████████████████", "  // ████████████████████████████", "  // ████████████████████████████", "  run() {}", "}"]);
-    assert.equal(placed.answer, 'Banner "Planner" (small, 3 rows, 28 columns) at lines 2–5 of src/planner.ts.');
+    assert.deepEqual(placed.answer, { path: "src/planner.ts", drawn: [{ text: "Planner", drawn_in: "small", row_count: 3, column_count: 28, first_line: 2, last_line: 5 }] });
     assert.deepEqual(placed.gate, ["banner: src/planner.ts", '"Planner" (small) at line 2']);
 
     for (const [path, marker, prefix] of [
@@ -72,7 +72,13 @@ describe("markers", () => {
     assert.equal(placed.lines.length, 1 + 3 + 1 + 1 + 7);
     assert.equal(placed.lines[5], "# banner: B · size=big · box=stone");
     assert.equal(placed.lines[6], "# +-----+");
-    assert.equal(placed.answer, ['Banner "A" (small, 3 rows, 4 columns) at lines 1–4 of a.py.', 'Banner "B" (big, box stone, 7 rows, 7 columns) at lines 6–13 of a.py.'].join("\n"));
+    assert.deepEqual(placed.answer, {
+      path: "a.py",
+      drawn: [
+        { text: "A", drawn_in: "small", row_count: 3, column_count: 4, first_line: 1, last_line: 4 },
+        { text: "B", drawn_in: "big", box: "stone", row_count: 7, column_count: 7, first_line: 6, last_line: 13 },
+      ],
+    });
   });
 
   test("Markdown: a ```text block under an HTML comment; markers in its fenced blocks are text", async () => {
@@ -104,7 +110,7 @@ describe("markers", () => {
     const edited = placed.map((line) => (line === "// banner: Ab · size=small" ? "// banner: Abc · size=small" : line));
     const rendered = await changeBanner(edited, "a.ts", 2, "render", drawer);
     assert.deepEqual(rendered.lines, ["a()", "// banner: Abc · size=small", ...Array<string>(3).fill(`// ${"█".repeat(12)}`), "b()"]);
-    assert.equal(rendered.answer, 'Banner "Abc" (small, 3 rows, 12 columns) at lines 2–5 of a.ts.');
+    assert.deepEqual(rendered.answer, { path: "a.ts", drawn: [{ text: "Abc", drawn_in: "small", row_count: 3, column_count: 12, first_line: 2, last_line: 5 }] });
 
     const framed = await changeBanner(rendered.lines.map((line) => (line.startsWith("// banner:") ? "// banner: Abc · size=small · box=stone" : line)), "a.ts", 2, "render", drawer);
     assert.equal(framed.lines.length, 1 + 1 + 5 + 1, "the old banner's lines found without the frame its source line now names");
@@ -113,7 +119,7 @@ describe("markers", () => {
 
     const removed = await changeBanner(rendered.lines, "a.ts", 2, "remove", drawer);
     assert.deepEqual(removed.lines, ["a()", "b()"]);
-    assert.equal(removed.answer, 'Banner "Abc" removed from lines 2–5 of a.ts.');
+    assert.deepEqual(removed.answer, { path: "a.ts", removed: { text: "Abc", first_line: 2, last_line: 5 } });
 
     const markdown = (await placeMarkers(["@banner Hi"], "a.md", drawer)).lines;
     assert.deepEqual((await changeBanner([...markdown, "text"], "a.md", 1, "remove", drawer)).lines, ["text"]);

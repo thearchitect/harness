@@ -54,10 +54,20 @@ where the banner goes,
 the file becomes its banner, each line behind the marker line's indent and comment prefix, under
 its source line `<prefix>banner: <text> · size=… · box=…`. In Markdown the banner is a
 ```` ```text ```` block under `<!-- banner: … -->`, and markers inside fenced blocks are left as
-text. The model gets a line per banner, never the banner:
-`Banner "Planner" (small, 3 rows, 34 columns) at lines 12–15 of src/planner.ts.`
+text. The model gets each banner's fields in YAML, never the banner:
 
-`banner { path, line, action }` takes the banner whose source line is `line`: `render` draws it
+```yaml
+path: src/planner.ts
+drawn:
+  - text: Planner
+    drawn_in: small
+    row_count: 3
+    column_count: 34
+    first_line: 12
+    last_line: 15
+```
+
+`banner { path, source_line, action }` takes the banner whose source line is `source_line`: `render` draws it
 again from the source line, `remove` takes it out with its source line. Both first check that the
 lines under it are its drawing: the font's height (in the source line's frame or in another), every
 line with the indent and prefix (or the fences), only the font's and the frame's characters. A text

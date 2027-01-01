@@ -19,6 +19,7 @@ import { layoutOf } from "#protocol/layout.ts";
 import type { LogRecord } from "#protocol/log.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { bundledBin } from "#testkit/capture/rasterize.ts";
+import YAML from "yaml";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { Chrome, closeBrowser } from "./chrome.ts";
@@ -99,15 +100,20 @@ function alive(pid: number): boolean {
 
 const page = (title: string): string => `data:text/html,<title>${title}</title>`;
 const tabsOf = async (host: Host): Promise<string> => JSON.stringify(await host.request({ op: "call", args: { caller: "test/a1", op: "tabs" } }));
+/** The tabs as the answer lists them (its YAML). */
+const tabRows = async (host: Host): Promise<{ id: string; owner: string; title: string }[]> => {
+  const answer = ((await host.request({ op: "call", args: { caller: "test/a1", op: "tabs" } })) as { content: { text?: string }[] }).content;
+  const parsed = YAML.parse(answer.map((block) => block.text ?? "").join("\n")) as { tabs?: { id: string; owner: string; title: string }[] } | string;
+  return typeof parsed === "object" && parsed !== null ? (parsed.tabs ?? []) : [];
+};
 /** The operator's tab of that title, once its page has told its title. */
 const operatorTab = async (host: Host, title: string): Promise<string> => {
-  const pattern = new RegExp(`(t\\d+) {2}operator {2}${title} `);
-  let listed = "";
+  let found: string | undefined;
   await until(async () => {
-    listed = await tabsOf(host);
-    return pattern.test(listed);
+    found = (await tabRows(host)).find((tab) => tab.owner === "operator" && tab.title === title)?.id;
+    return found !== undefined;
   }, `the operator's tab ${title}`);
-  return pattern.exec(listed)?.[1] as string;
+  return found as string;
 };
 
 const ENDS: Record<string, (host: Host) => void> = {

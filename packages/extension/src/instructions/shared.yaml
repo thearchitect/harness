@@ -136,7 +136,7 @@ prompt:
     wait_on_completion: |-
       Long work:
         - bash is for quick commands only: its timeout is required, and at most 30 seconds.
-        - Start anything that may take longer with task_start: builds, test suites, installs, deploys, network calls that may hang, servers, watchers. Give it a name, timeout_s and expect_s: numbers for a task with a result, null for a process that runs until stopped.
+        - Start anything that may take longer with task_start: builds, test suites, installs, deploys, network calls that may hang, servers, watchers. Give it a name, timeout_seconds and expected_seconds: numbers for a task with a result, null for a process that runs until stopped.
         - Why: the operator sees a task and can stop it, and you go on with your work meanwhile.
         - A task's output is what you and the operator watch while it runs: its overrun event and `output_get` give you its last lines, and the operator sees every line as it comes.
         - So a command you start as a task prints its progress as it goes. Before you start it, choose its form that does: a flag of progress or of verbose output, a line per file or step, a build's own log. A program quiet by default is started in its form that prints; no flag that makes a command quieter is added.
@@ -163,6 +163,7 @@ prompt:
         - The same comment may come both in a tool result and in a steering message. It is one correction, not two requests.
         - Do not end the run only to say that you got a correction, or only to wait for a new request, unless the operator explicitly asks you to stop, pause or wait.
         - `Stop` in a dialog, and `esc`, stop the run: the operator does that, not you.
+        - A call that `/-`, `esc` or `Stop` stopped keeps its result: what the tool had given so far, then the line that tells it — `Stopped by the operator with /-: <comment>. The run goes on.` or `Stopped by the operator: the run stopped.` A call the agent stopped in the middle of gives `The agent stopped before the call ended.`, with what its command had printed.
     operator_questions: |-
       Questions to the operator:
         - Put your questions at the end of your final reply, unless the operator asks for another way.
@@ -200,7 +201,7 @@ tools:
   bash:
     description: |-
       Run a quick command in the session's shell and wait for it.
-      - timeout is required, at most {{BASH_MAX_S}} seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.
+      - timeout_seconds is required, at most {{BASH_MAX_S}}; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.
       - Write the command as you need it: your filters and redirects shape only what you are shown; the whole output and the status of every command in it are recorded.
       - The answer: its id (`b57`), the verdict (and which command failed), the lines it printed on each channel, and the last {{ANSWER_LINES}} lines of what the command showed (at most {{ANSWER_CHARS}} characters), numbered and stamped: output_get reads the rest.
       - The verdict counts every command that ran: nothing after a failure (`; echo …`, `|| true`, `exit 0`) changes it.
@@ -209,27 +210,28 @@ tools:
       - You can inspect PI_* environment variables for current model and session details.
     parameters:
       command: Shell command to execute
-      timeout: Seconds, at most {{BASH_MAX_S}}. The command is stopped when it reaches it.
+      timeout_seconds: At most {{BASH_MAX_S}}. The command is stopped when it reaches it.
     output:
       "|0.id": "Its output's id: output_get reads it"
       "|0.stdout": "What the command showed on stdout, exactly as printed, when at most {{STREAM_MAX_MB}} MB (else only its id: output_get)"
       "|0.stderr": "What the command showed on stderr, exactly as printed, when at most {{STREAM_MAX_MB}} MB (else only its id: output_get)"
       "|1.task": "Moved by the operator (/background) while it ran: the task it runs on as, without a timeout; its end comes as an event. `id` still names its output"
+      "|1.note": "What the move means for your work"
   task_start:
-    description: "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its end event gives the same output as bash's answer — the verdict, the lines it printed on each channel, its last lines; with `tty`, in a terminal of its own: its output a screen, its end its last screen), `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task) or `timer` (a task that ends at a time you set and wakes you with its message). Exactly one of the three. Returns the task at once (a subagent in the `foreground`: after its end), or the session of the workspace; a task's end comes as an event."
+    description: "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its end event gives the same output as bash's answer — the verdict, the lines it printed on each channel, its last lines; with `terminal`, in a terminal of its own: its output a screen, its end its last screen), `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task) or `timer` (a task that ends at a time you set and wakes you with its message). Exactly one of the three. Returns the task at once (a subagent `in_foreground`: after its end), or the session of the workspace; a task's end comes as an event, how it ended in its task's `state`."
     snippet: "Start a task: a command (builds, test suites, installs, deploys, servers, watchers, a program in a terminal), a subagent or a timer; or a session of the workspace"
     guidelines:
       - |-
         Tasks:
           - A task is a command, a subagent or a timer, started with task_start. Each task ends with an event. You get each event once.
-          - A command with a result (a build, tests, an install, a deploy) gets `timeout_s`: the longest it may take. It is stopped after that. Choose it from what the work needs, with room for a slow machine.
-          - It also gets `expect_s`: how long its work should take. When it runs longer, an event says so, with its latest lines and how long it has been quiet; decide then whether to wait or stop it. Another follows each time the time doubles.
-          - A background process (a server, a watcher) gets `timeout_s: null` and `expect_s: null`. It runs until it is stopped.
+          - A command with a result (a build, tests, an install, a deploy) gets `timeout_seconds`: the longest it may take. It is stopped after that. Choose it from what the work needs, with room for a slow machine.
+          - It also gets `expected_seconds`: how long its work should take. When it runs longer, an event says so, with its latest lines and how long it has been quiet; decide then whether to wait or stop it. Another follows each time the time doubles.
+          - A background process (a server, a watcher) gets `timeout_seconds: null` and `expected_seconds: null`. It runs until it is stopped.
           - Give every command a short `name`: the operator sees it in the list of tasks.
           - Start a task your next step does not need, and go on with your work. Start several tasks at once when they do not depend on each other.
           - When your next step needs a task's result, end the run. The task's end starts a new run.
           - To come back to something later — a check, a reply, a step that waits for time — start a timer (`task_start { timer }`) with the message of what to do then, never a command that sleeps.
-          - A program that draws a screen (a TUI, a REPL) runs as a command in a terminal of its own (`command.tty`): `output_get` shows its screen, `task_send` types, presses keys and clicks into it. Wait for its answer with `output_get`'s `wait_until_screen_matches` or `wait_until_settled`, never with a pause.
+          - A program that draws a screen (a TUI, a REPL) runs as a command in a terminal of its own (`command.terminal`): `output_get` shows its screen, `task_send` types, presses keys and clicks into it. Wait for its answer with `output_get`'s `wait_until_screen_matches` or `wait_until_settled`, never with a pause.
           - While a task runs, `output_get` gives its output as it is now. Do not check it in a loop: its end comes to you by itself.
           - `task_list` lists the tasks, one row each. `task_get` shows one task whole, with its events.
           - `event_list` lists the journal's events, extensions' events too, one row each. `event_get` shows one event whole.
@@ -243,8 +245,8 @@ tools:
           - If a run in another mode is going, the event waits for that run to end, then starts its own run.
           - So the end of a task started in Build Mode starts a Build Mode run, even if you have just talked with the operator in Plan Mode.
           - That run does the work the task belongs to as it stands now: what was agreed when you started it, and what the operator agreed later, in any mode (see "The operator's messages").
-          - A run that handles a task's end has `result-of="tN"` on its selector.
-          - An extension's event is handled in the mode the extension gave it (`event-of="<source>"`).
+          - A run that handles a task's end has `result_of="tN"` on its selector.
+          - An extension's event is handled in the mode the extension gave it (`event_of="<source>"`).
 
         Subagents:
           - Start a subagent only when the operator asks for it. Never on your own initiative.
@@ -253,36 +255,36 @@ tools:
           - Set its `mode` by its work, whatever your own mode: `build` to make changes (they still ask the operator), `plan` to investigate, review or plan.
           - A subagent is a session like yours, and it sees nothing of this conversation. Its `prompt` is the whole task: what to do, the files it owns while you work on others, the checks, the report. An agreed plan goes as the path of its file.
           - Its task lasts as long as its work, including the tasks it starts and the runs their ends start.
-          - Give it `expect_s`: how long its work should take. When it runs longer, an event says so, with its cost, its last line and its own tasks: look into its session then (`transcript_list`, `output_get`), and decide whether to steer it (`task_send`), stop it, or let it go on.
+          - Give it `expected_seconds`: how long its work should take. When it runs longer, an event says so, with its cost, its last line and its own tasks: look into its session then (`transcript_list`, `output_get`), and decide whether to steer it (`task_send`), stop it, or let it go on.
           - Its end event brings the answer its work ended with (`facts.report`). Check what your next step relies on before you act on it.
           - A subagent has one task, `tN`. `task_start` with the same `name` gives it its next work, in the same task, session and `cwd`.
           - `task_stop` stops its work and all its tasks.
-          - `fork` starts a new subagent from another one's history, in any `cwd`.
+          - `forked_from` starts a new subagent from another one's history, in any `cwd`.
           - Sessions: you may read any session of this hub and its tasks, write to any session with task_send, and start a session with task_start — a subagent (subagent: true) you follow as your task, or a session of the workspace (subagent: false), as if the operator had opened it, whose runs you learn of only by reading it. Each only when the operator asks for it or agrees to it in the chat; your own subagents' sessions are yours to look into when your work needs it.
     parameters:
       command.command: "The shell command. Its output is what you and the operator watch while it runs: it prints its progress as it goes — a program quiet by default is started in its form that prints."
       command.cwd: Working directory, relative to the session cwd
       command.name: A short name shown to the operator
-      command.watch: "Regular expressions: a matching output line is an event, once each"
-      command.timeout_s: "A number for a task with a result (a build, tests, a deploy, an install): it runs no longer than this, then it is stopped and its end comes as an event. null for a background process (a server, a watcher) that runs until it is stopped."
-      command.expect_s: "How long its work should take, in seconds: past it, and each time the time doubles, an event says it runs longer than expected. null for a background process."
-      command.tty: "Run it in a terminal of its own (a TUI, a REPL, anything that draws a screen): its output is that screen — read with output_get, driven with task_send. `cols` and `rows`: its size, 120×40 when absent; task_send `resize` changes it"
+      command.watch_regexes: "Regular expressions: a matching output line is an event, once each"
+      command.timeout_seconds: "A number for a task with a result (a build, tests, a deploy, an install): it runs no longer than this, then it is stopped and its end comes as an event. null for a background process (a server, a watcher) that runs until it is stopped."
+      command.expected_seconds: "How long its work should take: past it, and each time the time doubles, an event says it runs longer than expected. null for a background process."
+      command.terminal: "Run it in a terminal of its own (a TUI, a REPL, anything that draws a screen): its output is that screen — read with output_get, driven with task_send. `columns` and `rows`: its size, 120×40 when absent; task_send `resize` changes it"
       session.subagent: "true: a subagent, your task, its end an event; false: a session of the workspace, as if the operator had opened it: no task, no event. No default"
       session.name: "A subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; its next work under the same name continues its task and session. A session of the workspace: its name in the tabs"
       session.prompt: "The whole task: the session sees nothing of this conversation"
       session.cwd: "Its working directory: absolute, or relative to the session cwd (`.` is it); a later task of the same subagent names the same one"
       session.mode: "The mode its own work runs in, whatever yours: build when it is to make changes (they still ask the operator), plan for investigation, review or a plan"
       session.model: "A model reference (provider/family[:thinking]); when absent, yours for a subagent, the defaults of new sessions for a session of the workspace"
-      session.fork: "A subagent's only: the name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged"
-      session.foreground: "A subagent's only, and only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
-      session.expect_s: "A subagent's, required: how long its work should take, in seconds. Past it, and each time the time doubles, an event says it runs longer than expected: how long, its cost, its last line, its own tasks with their last lines"
-      session.timeout_s: "A subagent's: its work is stopped past this many seconds, and its end comes as an event"
-      timer: "A timer: a task that ends at a time you set — `at` (a date and time, ISO 8601; without an offset, the hub machine's time zone) or `in_s` (seconds from now) — and its end wakes you as any task's end does, in the mode you started it in, with `message`: what you are to do then. It outlives your process and the hub's restarts; a machine that sleeps wakes you late, and the end says by how much. Cancel it with `task_stop`."
-      timer.at: "A date and time, ISO 8601 (`2027-01-02T09:00`, or with its offset `…+01:00`); without an offset, the hub machine's time zone. It must be in the future"
-      timer.in_s: "Seconds from now, instead of `at` (1 or more)"
+      session.forked_from: "A subagent's only: the name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged"
+      session.in_foreground: "A subagent's only, and only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
+      session.expected_seconds: "A subagent's, required: how long its work should take. Past it, and each time the time doubles, an event says it runs longer than expected: how long, its cost, its last line; its own tasks are rows of its task"
+      session.timeout_seconds: "A subagent's: its work is stopped past this many seconds, and its end comes as an event"
+      timer: "A timer: a task that ends at a time you set — `at_time` (a date and time, ISO 8601; without an offset, the hub machine's time zone) or `in_seconds` (from now) — and its end wakes you as any task's end does, in the mode you started it in, with `message`: what you are to do then. It outlives your process and the hub's restarts; a machine that sleeps wakes you late, and its task's `late_minutes` says by how much. Cancel it with `task_stop`."
+      timer.at_time: "A date and time, ISO 8601 (`2027-01-02T09:00`, or with its offset `…+01:00`); without an offset, the hub machine's time zone. It must be in the future"
+      timer.in_seconds: "From now, instead of `at_time` (1 or more)"
       timer.message: "What you are to do when it ends: it comes back to you with its end"
     output:
-      ended: "A subagent in the foreground: how its run there ended (its end, or moved to the background by the operator)"
+      foreground_end: "A subagent in the foreground: how its run there ended — its-end, or moved-to-the-background-by-the-operator (its end will be told)"
   task_list:
     description: "The session's tasks, the newest first: a row each, its id, name and state. task_get shows one whole. `session`: another session's tasks, read from its journal."
     snippet: List the session's tasks
@@ -300,10 +302,10 @@ tools:
       id: "A task of yours (t3), or a session of this hub: its id, or its first 8 characters or more"
       text: "A command's stdin, a terminal task's typing (pasted as one when the program asked for it), a subagent's or a session's message; `$NAME` stays as written"
       keys: "A terminal task's: keys pressed in order, by harness's names (`enter`, `esc`, `tab`, `up`, `pgdn`, `f5`, `ctrl+c`, `alt+x`, `shift+tab`, a character)"
-      mouse: "A terminal task's: one `action` of the pointer `at` a cell `[col, row]`, from 1 as output_get numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `mods` shift, alt, ctrl. Only when the program asked for the mouse"
-      resize: "A terminal task's new size `{ cols, rows }`: the program is told, as by a terminal's window resized"
+      mouse: "A terminal task's: one `action` of the pointer at a `cell` `[column, row]`, from 1 as output_get numbers them — `click`, `down`, `up`, `move` or `scroll`; `button` left (the default), middle or right, a scroll's up or down; `modifier_keys` shift, alt, ctrl. Only when the program asked for the mouse"
+      resize: "A terminal task's new size `{ columns, rows }`: the program is told, as by a terminal's window resized"
     output:
-      delivered: "steer: into its run going on; start: it started a run"
+      delivered: "into-its-run: into its run going on; as-a-new-run: it started a run"
   task_stop:
     description: "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's work (its run and all its tasks), a timer. Its end comes as its event; a timer you stop wakes nobody."
     snippet: Stop a running task
@@ -311,13 +313,13 @@ tools:
     description: "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in."
     snippet: Handle a running task's result in PLAN
   output_get:
-    description: "Read the output of a command: a bash call (b57), a command task (t12), a task in a terminal, another session's (<session>/t12, t3/t1). Every line numbered, stamped and named by its channel: `1183 +00:01:12.406 stderr FAIL tests/a.test.ts`. `{ id }`: its last 50 lines (a terminal: its screen); `lines`: a range of them; `grep`: the lines that match, with `context_lines` around them; `grep` without `id`: the output of every command of the session. `channel` narrows any of them (stdout, stderr and file by default). At most 2000 lines or 50 KB: the answer says how many lines were selected and how many came. `file`: the selection whole into a file of the session workspace, its path in the answer. A subagent's output is its transcript (transcript_list)."
+    description: "Read the output of a command: a bash call (b57), a command task (t12), a task in a terminal, another session's (<session>/t12, t3/t1). Every line numbered, stamped and named by its channel: `1183 +00:01:12.406 stderr FAIL tests/a.test.ts`. `{ id }`: its last 50 lines (a terminal: its screen); `lines`: a range of them; `grep`: the lines that match, with `context_line_count` lines around them; `grep` without `id`: the output of every command of the session. `channel` narrows any of them (stdout, stderr and file by default). At most 2000 lines or 50 KB: the answer says how many lines were selected and how many came. `file`: the selection whole into a file of the session workspace, its path in the answer. A subagent's output is its transcript (transcript_list)."
     snippet: Read a command's output
     parameters:
       id: "A command: a bash call (b57), a task (t12), your subagent's (t3/t1), any session's (<session>/t12); without it, grep searches every command of the session"
       lines: "A range of lines: `1180:1200`, `1180:` from a line on, `:100` the first 100, `-100:` the last 100"
       grep: "A regular expression: the lines that match, matched on their text"
-      context_lines: "With grep: this many lines before and after each match"
+      context_line_count: "With grep: this many lines before and after each match"
       channel: "Only this channel: stdout, stderr, file (what the command wrote into files) or shown (what your filters let through)"
       file: "The selection whole, as plain text (no numbers, stamps or channels), written to a file in the session workspace's output/: its path, size and lines in the answer"
       with_styles: "A terminal task's: each row also as spans of its colours and attributes"
@@ -337,27 +339,32 @@ tools:
     parameters:
       id: "An event: yours (e12), your subagent's (t3/e2), or any session's (<session>/e2)"
   session_list:
-    description: "The sessions of this hub, the newest first: a row each, its id, name, folder, last change, whether it works now, and the session that started it (a subagent's). `grep`: a regular expression over the name, the first message and the folder; `from`: how many rows to skip (`next` continues)."
+    description: "The sessions of this hub, the newest first: a row each, its id, name, folder, last change, whether it works now, and the session that started it (a subagent's). `grep`: a regular expression over the name, the first message and the folder; `first_row`: the row to start at (`next_first_row` continues)."
     snippet: List the sessions of this hub
     parameters:
       cwd: Only the sessions of this folder
-      from: "Rows to skip: the `next` of the previous list continues"
-      limit: Rows at most (50 when absent, 200 at most)
+      first_row: "The row to start at, 1-based: the `next_first_row` of the previous list continues"
+      row_limit: Rows at most (50 when absent, 200 at most)
+    output:
+      next_first_row: "More rows follow: the first_row of the next list"
   transcript_list:
-    description: "A session's journal in compact rows, one line each: `n` (the entry's number, transcript_get takes it), its time, its kind (user, assistant, call, result, bash, task, event, custom, other) and its text — a message's first line, a call's name with its arguments, a result's first line and its size. A message of another session is a user row `from <name>: …`. `from`: an entry's number, negative from the end; the last entries when absent; `next` continues."
+    description: "A session's journal in compact rows, one line each: `entry_number` (transcript_get takes it), its time, its kind (user, assistant, call, result, bash, task, event, custom, other) and its text — a message's first line, a call's name with its arguments, a result's first line and its size. A message of another session is a user row `from <name>: …`. `first_entry_number`: an entry's number, negative from the end; the last entries when absent; `next_first_entry_number` continues."
     snippet: Read any session's transcript in compact rows
     parameters:
       session: "A session of this hub (yours too): its id, or its first 8 characters or more, or your subagent's task (t3)"
-      from: "The entry to start at: its number, or negative from the end (-20: the last twenty)"
-      limit: Rows at most (50 when absent, 200 at most)
+      first_entry_number: "The entry to start at: its number, or negative from the end (-20: the last twenty)"
+      row_limit: Rows at most (50 when absent, 200 at most)
       grep: A regular expression over the rows' texts
       kinds: "Only rows of these kinds; all but `other` (what only keeps the session's state) when absent"
+    output:
+      entry_count: The entries of its journal
+      next_first_entry_number: "More rows follow: the first_entry_number of the next list"
   transcript_get:
-    description: "One entry of a session's journal whole, by its number (transcript_list's `n`): images named by their type and size."
+    description: "One entry of a session's journal whole, by its number (transcript_list's `entry_number`): images named by their type and size."
     snippet: Read one entry of a session's transcript whole
     parameters:
       session: "A session of this hub: its id, or its first 8 characters or more, or your subagent's task (t3)"
-      n: The entry's number
+      entry_number: The entry's number
   lsp_definition:
     description: Where the symbol at { file, line, name } is defined.
     snippet: Where a symbol is really defined (TypeScript/JavaScript, Go, Rust)
@@ -371,7 +378,7 @@ tools:
     description: Every reference to the symbol at { file, line, name } across the whole repository (all packages, modules and crates).
     snippet: "Every reference to a symbol across the repository, including other modules: who reads, writes or calls it"
     parameters:
-      includeDeclaration: Include the declaration itself (default true)
+      declaration_included: Include the declaration itself (default true)
   lsp_hover:
     description: Type, signature and documentation of the symbol at { file, line, name }.
     snippet: Type, signature and documentation of a symbol
@@ -394,32 +401,38 @@ tools:
     parameters:
       files: File paths, relative to the cwd or absolute
   lsp_code_actions:
-    description: Code actions (quick fixes, organize imports, source actions) the server offers for a line range; apply one as a codeAction operation of lsp_refactor.
+    description: Code actions (quick fixes, organize imports, source actions) the server offers for a line range; apply one as a code_action operation of lsp_refactor.
     snippet: Quick fixes and source actions for a line range, applied through lsp_refactor
     parameters:
       file: File path, relative to the cwd or absolute
-      endLine: "Default: startLine"
+      last_line: "Default: first_line"
       kinds: Only these kinds, e.g. "quickfix", "source.organizeImports"
   lsp_workspace:
     description: "What the language servers cover: the repository root and, per language present, its projects/modules/crates, exclusions with reasons, build tags and features."
     snippet: "What the language servers cover: projects, modules, crates and what stays out"
   lsp_refactor:
-    description: "Apply refactoring operations in order, each on the state the previous ones left: rename a symbol everywhere in the repository (all packages, modules, crates), move a source file updating imports and module paths (Go files move only within their directory; other files move with `mv`), apply a code action listed by lsp_code_actions (organize imports, quick fix; without lines: the whole file), or replace exact text (edit semantics: oldText must occur exactly once). Paths are relative to the cwd or absolute. Pass the operations inline, or `plan`: the path of a JSON file with the same array in the session workspace. The whole list is approved once; each operation is then computed by the language servers and written atomically. A failing operation stops the run: the operations before it stay applied, and a plan file is cut down to the failed operation and the rest, so fix its first entry and run the same plan again. The result shows the diff of what was applied."
+    description: "Apply refactoring operations in order, each on the state the previous ones left: rename a symbol everywhere in the repository (all packages, modules, crates), move a source file updating imports and module paths (Go files move only within their directory; other files move with `mv`), apply a code action listed by lsp_code_actions (organize imports, quick fix; without lines: the whole file), or replace exact text (edit semantics: old_text must occur exactly once). Paths are relative to the cwd or absolute. Pass the operations inline, or `plan_path`: the path of a JSON file with the same array in the session workspace. The whole list is approved once; each operation is then computed by the language servers and written atomically. A failing operation stops the run: the operations before it stay applied, and a plan file is cut down to the failed operation and the rest, so fix its first entry and run the same plan again. The answer holds the files changed and the diff of what was applied."
     snippet: Rename symbols, move source files, apply code actions and exact text edits across the repository (TypeScript/JavaScript, Go, Rust), one operation or a plan file of hundreds
     parameters:
       operations: Operations, applied in order
-      operations[]|0.rename.newName: The new identifier
-      operations[]|2.codeAction.title: Exact title from lsp_code_actions
-      operations[]|2.codeAction.startLine: "Default: the whole file"
-      operations[]|2.codeAction.endLine: "Default: startLine"
-      operations[]|3.edit.oldText: Exact text, occurring once in the file
-      plan: Path of a JSON file holding the operations array (session workspace)
+      operations[]|0.rename.new_name: The new identifier
+      operations[]|2.code_action.title: Exact title from lsp_code_actions
+      operations[]|2.code_action.first_line: "Default: the whole file"
+      operations[]|2.code_action.last_line: "Default: first_line"
+      operations[]|3.edit.old_text: Exact text, occurring once in the file
+      plan_path: Path of a JSON file holding the operations array (session workspace)
+    output:
+      failed_operation: "The operation that failed (1-based), with why: the ones before it stay applied"
+      plan_path: "The plan file, cut down to the failed operation and the rest: fix its first entry and run it again"
+      remaining_operations: "Inline operations: the failed one and the rest, to run again"
+      manual_steps: "What the language servers could not take care of: left to do by hand"
+      changed_files: "A line per file: A added, D deleted, M modified, R moved"
   project_tree:
-    description: "The whole directory tree of a project in one call, as sorted paths, one per line: every directory, ending with /, with the number of files directly in it and the first line of its .dirinfo.md after \" - \", plus the files of the listed directory itself (manifests, entry points). The first line is the listed directory. Use it in two steps: first without arguments, the full tree of the project, to see its modules and decide where to look; then, only where you need the files, path with files: true for each such directory, which lists every file of that subtree. Paths start with path as given (relative to the cwd when path is omitted), so they go straight to read. Leaves out what .ignore, .gitignore and the repository's info/exclude ignore (global git excludes are not read), plus .git and session workspaces; hidden entries are listed, symlinks are not. Unreadable directories and rule files are marked in place, never skipped silently."
+    description: "The whole directory tree of a project in one call, as sorted paths, one per line: every directory, ending with /, with the number of files directly in it and the first line of its .dirinfo.md after \" - \", plus the files of the listed directory itself (manifests, entry points). The first line is the listed directory. Use it in two steps: first without arguments, the full tree of the project, to see its modules and decide where to look; then, only where you need the files, path with with_files: true for each such directory, which lists every file of that subtree. Paths start with path as given (relative to the cwd when path is omitted), so they go straight to read. Leaves out what .ignore, .gitignore and the repository's info/exclude ignore (global git excludes are not read), plus .git and session workspaces; hidden entries are listed, symlinks are not. Unreadable directories and rule files are marked in place, never skipped silently."
     snippet: The whole directory tree of a project in one call, with file counts and .dirinfo.md descriptions; files of chosen subtrees on request
     parameters:
       path: "Directory to list, relative to the cwd or absolute (default: the cwd, the whole project)"
-      files: "List every file of the tree (default: directories with file counts, plus the files of the listed directory itself)"
+      with_files: "List every file of the tree (default: directories with file counts, plus the files of the listed directory itself)"
   ask_secret:
     description: "Ask the operator for a secret (a token, a password, an API key) in a masked dialog. The dialog shows what you write in `what`, `purpose`, `source` and `kept`: write each fully, so the operator can decide without asking you back. The value never reaches you: it is kept in memory for this session only (lost when the agent exits), every bash command of the session gets it as the environment variable `name` and any tool's argument as `$name`, and tool results show it as {{SECRET_MASK}}. Works in PLAN and BUILD: nothing is written to disk. The operator answers in one of three ways: saves the value (maybe with a comment), declines with a comment (go on with the work as the comment says), or stops the run."
     snippet: Get a secret from the operator into a bash environment variable without seeing it
@@ -442,7 +455,7 @@ tools:
       source: Where the operator gets it, e.g. "github.com → Settings → Developer settings → Tokens"
       kept: Where it stays afterwards, e.g. "Only in this session's memory" or "In harness's store of secrets, through harness hub proxy on --stdin"
   display_file:
-    description: "Show a file to the operator in the transcript: a text file or an image as it is, any other file as a card; each with open and save actions on the operator's machine. At most {{DISPLAY_LIMIT_MB}} MB. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then show the zip. A text file shows at most {{MAX_LINES}} lines or {{MAX_KB}} KB of it; you get one line back, never its content."
+    description: "Show a file to the operator in the transcript: a text file or an image as it is, any other file as a card; each with open and save actions on the operator's machine. At most {{DISPLAY_LIMIT_MB}} MB. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then show the zip. A text file shows at most {{MAX_LINES}} lines or {{MAX_KB}} KB of it; the answer says what was shown, never its content."
     snippet: Show a file to the operator in the transcript, with open and save actions
     guidelines:
       - When the operator asks to see a file or an image, or a file you produced is itself the answer, show it with display_file instead of reading it and retyping it.
@@ -451,16 +464,18 @@ tools:
       - When the operator asks for a file to take to their device, show it with display_file; it reaches their machine when they open or save it.
     parameters:
       path: The file, relative to the cwd or absolute
-      offset: "Text files: the first line to show, 1-based"
-      limit: "Text files: how many lines to show"
+      first_line: "Text files: the first line to show, 1-based"
+      last_line: "Text files: the last line to show"
+    output:
+      "|0.next_first_line": "The display limit cut it: the first_line of a call that shows more"
   banner:
-    description: "Draw a banner — a text in the large letters of a figlet font — into a file. Write its marker with an ordinary edit, on a line of its own where the banner goes: `<comment prefix>@banner <text> [size=small|big] [font=<name>] [box=<design>]` (`// @banner Planner`; in Markdown without a prefix). `banner { path }` puts in place of every marker of the file its banner, each line with the marker line's indent and comment prefix (in Markdown a ```text block), under its source line `<prefix>banner: <text> · size=… · box=…` (in Markdown `<!-- banner: … -->`). `banner { path, line, action }` takes the banner whose source line is `line`: `render` draws it again from the source line, `remove` takes it out with its source line; both first check that the lines below are its drawing. A banner is never retyped or edited by hand: change its text or frame by editing its source line, then `render`; change its size or font by `remove` and a new marker. The answer is a line per banner, never the banner. At most {{MAX_TEXT}} characters of printable ASCII, at most {{MAX_COLUMNS}} columns wide; small is 3 rows, big 6; other fonts and frames: `harness banner --fonts`, `--boxes`."
+    description: "Draw a banner — a text in the large letters of a figlet font — into a file. Write its marker with an ordinary edit, on a line of its own where the banner goes: `<comment prefix>@banner <text> [size=small|big] [font=<name>] [box=<design>]` (`// @banner Planner`; in Markdown without a prefix). `banner { path }` puts in place of every marker of the file its banner, each line with the marker line's indent and comment prefix (in Markdown a ```text block), under its source line `<prefix>banner: <text> · size=… · box=…` (in Markdown `<!-- banner: … -->`). `banner { path, source_line, action }` takes the banner whose source line is `source_line`: `render` draws it again from the source line, `remove` takes it out with its source line; both first check that the lines below are its drawing. A banner is never retyped or edited by hand: change its text or frame by editing its source line, then `render`; change its size or font by `remove` and a new marker. The answer tells each banner — its text, what it is drawn in, its size and lines — never the banner. At most {{MAX_TEXT}} characters of printable ASCII, at most {{MAX_COLUMNS}} columns wide; small is 3 rows, big 6; other fonts and frames: `harness banner --fonts`, `--boxes`."
     snippet: Draw a banner into a file in place of its @banner marker; draw one again or remove it
     guidelines:
       - Use a banner only for a large document's title or a major section of a long file, and only where the codebase or the operator already uses banners or asked for one; at most one per section.
     parameters:
       path: The file, relative to the cwd or absolute
-      line: "A banner's source line, 1-based (with action)"
+      source_line: "A banner's source line, 1-based (with action)"
       action: "render: draw it again from its source line; remove: take it out with its source line"
   read:
     guidelines:
@@ -470,15 +485,15 @@ tools:
           - Use `rg` to find where something is. A bash command that shows part of a file (`head -50 file`, `sed -n 10,20p file`) is allowed too.
           - Do not `cat` a whole file: `read` shows it with line numbers, and handles large files and images.
   settings_list:
-    description: "harness's settings, a row each: key, group (hub, defaults, agents, magic-context, client), value (a secret's masked; none: unset), revision, default, description, byHand. `group` and `query` (in the key or the description) narrow the list. A group whose owner cannot be asked (the client of the operator's last message gone) is listed in `unavailable` with why, its rows without values."
+    description: "harness's settings, a row each: key, group (hub, defaults, agents, magic-context, client), value (a secret's masked; none: unset), revision, default, description, changed_by_hand_only. `group` and `query` (in the key or the description) narrow the list. A group whose owner cannot be asked (the client of the operator's last message gone) is listed in `unavailable` with why, its rows without values."
     parameters:
       group: Only this group's settings
       query: Only the settings whose key or description holds this text
     output:
       rows: The settings, a row each
       rows[].value: "Its value now (a secret's masked); absent: unset, its default holds"
-      rows[].revision: The revision of that value; a change carries it as ifRevision
-      rows[].byHand: "Changed by hand only: settings_set refuses it"
+      rows[].revision: The revision of that value; a change carries it as if_revision
+      rows[].changed_by_hand_only: "settings_set refuses it: the operator changes it by hand"
       unavailable: The groups whose values could not be read, with why
   settings_get:
     description: "The rows of the named settings, as settings_list gives them. A key of several groups (log.level: hub and client) gives a row of each, unless `group` names one."
@@ -488,8 +503,8 @@ tools:
     output:
       rows: The settings, a row each
       rows[].value: "Its value now (a secret's masked); absent: unset, its default holds"
-      rows[].revision: The revision of that value; a change carries it as ifRevision
-      rows[].byHand: "Changed by hand only: settings_set refuses it"
+      rows[].revision: The revision of that value; a change carries it as if_revision
+      rows[].changed_by_hand_only: "settings_set refuses it: the operator changes it by hand"
       unavailable: The groups whose values could not be read, with why
   settings_set:
     description: "Change settings, each by its owner over the value it was read at: an outcome per change, the others applied whatever one's. `applied`: written (a client's: in the client of the operator's last message, named). `conflict`: changed meanwhile, nothing written; the value now comes with it. `refused`: nothing written, with why (by hand only, not a value of the setting, an unknown key, the client gone). In PLAN the whole call is refused: the change is made in BUILD. Only on the operator's explicit request and agreement (the harness-settings skill)."
@@ -498,43 +513,50 @@ tools:
       changes[].key: The setting's key
       changes[].group: "Its group, where the key is in several (log.level: hub or client)"
       changes[].value: "Its new value; absent: removed, its default holds again"
-      changes[].ifRevision: The revision of the value the change was made from (settings_list, settings_get)
+      changes[].if_revision: The revision of the value the change was made from (settings_list, settings_get)
     output:
       outcomes: An outcome per change, in their order
       outcomes[].client: "applied in a client's store: that client"
       outcomes[].value: "applied: the value now; conflict: the value changed meanwhile"
       outcomes[].reason: "refused: why"
   secret_get:
-    description: "Load a secret into this session's secrets under `name`, without its value reaching you: from harness's store (`secret` and `var`), a cage (`cage`, its folder, with `ref` and `var`), a file (`file`, whole or its `.env` variable `var`) or a command's output (`command`). Every bash command and any tool's argument then get it as `$NAME`. Returns the name."
+    description: "Load a secret into this session's secrets under `name`, without its value reaching you: from harness's store (`secret` and `variable`), a cage (`cage`, its folder, with `reference` and `variable`), a file (`file`, whole or its `.env` variable `variable`) or a command's output (`command`). Every bash command and any tool's argument then get it as `$NAME`. Returns the name."
     parameters:
       name: "The name it is held under: A-Z, 0-9 and _, then `$NAME`"
       from: Exactly one source
       from|0.secret: "A reference of harness's store: `user:<name>.env`, `mcp:<server>.env`, `harness:<name>.env`"
-      from|0.var: Its variable
+      from|0.variable: Its variable
       from|1.cage: "The cage's folder, where its `cage.yaml` is: relative to the cwd or absolute"
-      from|1.ref: "A file's reference (`ops:fly.env`) or an env (`@root`)"
-      from|1.var: Its variable
+      from|1.reference: "A file's reference (`ops:fly.env`) or an env (`@root`)"
+      from|1.variable: Its variable
       from|2.file: "A file, relative to the cwd or absolute: its content whole, a trailing line break dropped"
-      from|2.var: "One variable of the file, read as a `.env`"
+      from|2.variable: "One variable of the file, read as a `.env`"
       from|3.command: "A shell command: its stdout is the value (a trailing line break dropped), never recorded; its stderr and status are"
   secret_set:
-    description: "Save a secret of this session, without its value reaching you: to harness's store (`secret` and `var`; a user's or an MCP server's secret only, never a project's) or to a project's cage (`cage`, its folder, with `ref` and `var`). Returns where it went."
+    description: "Save a secret of this session, without its value reaching you: to harness's store (`secret` and `variable`; a user's or an MCP server's secret only, never a project's) or to a project's cage (`cage`, its folder, with `reference` and `variable`). Returns where it went and what is left to do."
     parameters:
       name: A secret of this session
       to|0.secret: "A reference of harness's store: `user:<name>.env`, or `mcp:<server>.env` of a server of `~/.harness/agent/mcp.json`; `harness:` is refused"
-      to|0.var: Its variable
+      to|0.variable: Its variable
       to|1.cage: "The project's folder, where its `cage.yaml` is: relative to the cwd or absolute"
-      to|1.ref: "The cage's file reference or env that keeps it"
-      to|1.var: Its variable
+      to|1.reference: "The cage's file reference or env that keeps it"
+      to|1.variable: Its variable
+    output:
+      kept_in: Where it went
+      note: What is left to do
   secret_info:
     description: "Learn about a secret of this session without its value: its SHA-256, its length, whether it matches a regular expression, whether it equals another secret of the session; or a file holding it (mode 0600, removed when this codemode call ends) for a tool that takes only a path."
     parameters:
       name: A secret of this session
       sha256: Its SHA-256, in hex
-      length: Its length, in characters
-      matches: "A regular expression: whether the value matches it"
-      equals: "Another secret's name: whether the two are equal"
+      character_count: Its length, in characters
+      regex: "A regular expression: whether the value matches it"
+      equals_secret: "Another secret's name: whether the two are equal"
       file: "A file holding it, mode 0600, in the session workspace, removed when this codemode call ends: its path"
+    output:
+      matches_regex: Whether the value matches the regex
+      values_equal: Whether the two secrets are equal
+      path: The file holding it
   ask_user:
     guidelines:
       - |-
@@ -548,14 +570,17 @@ schemas:
   task:
     "": A task
     id: t1, t2, …
-    result: "The state in words: done (exit 0), failed (exit 1), stopped by you, …"
-    started: ISO 8601
-    seconds: How long it runs or ran
-    facts: "command: command (when it is longer than the title), cwd, outputBytes, outputLines, stdoutBytes, stdoutLines, stderrBytes, stderrLines, exitCode?, signal?, tty (cols, rows); subagent: session, model?, mode, costUsd, files, report? (its last answer), expectS, timeoutS?; timer: at (ISO 8601), message, lateMin? (how late it ended, in minutes)"
+    state: "running, waiting (for the operator), done, failed, stopped, timed-out (its timeout stopped it)"
+    stopped_by: "Stopped: by the operator, you, session-end or agent-that-gave-the-work"
+    note: What its state alone does not tell
+    start_time: ISO 8601
+    wall_time_seconds: How long it runs or ran
+    result_mode: The mode its end is handled in
+    facts: "command: command (when it is longer than the title), cwd, output_size_bytes, output_line_count, stdout_size_bytes, stdout_line_count, stderr_size_bytes, stderr_line_count, exit_code?, failed_command?, signal?, expected_seconds?, timeout_seconds?, terminal (columns, rows); subagent: session, model?, mode, cost_usd, changed_files, report? (its last answer), tasks? (its own, a row each), expected_seconds, timeout_seconds?; timer: at_time (ISO 8601), message, late_minutes? (how late it ended)"
   event:
     "": An event of the session's journal
     id: e1, e2, …
-    at: ISO 8601
+    time: ISO 8601
     source: task, or the extension that sent it
   output:
     selected_line_count: "The lines the selection holds"
@@ -568,16 +593,16 @@ schemas:
     cwd: Its folder
   session_row:
     "": A session in a list
-    session: Its id
+    id: Its id
     name: Its name
     cwd: Its folder
-    modified: "Its last message, ISO 8601"
-    running: Whether its agent works now (a run, or a question to the operator)
-    parent: "A subagent's: the session that started it"
+    modified_time: "Its last message, ISO 8601"
+    agent_working: Whether its agent works now (a run, or a question to the operator)
+    parent_session: "A subagent's: the session that started it"
   transcript_row:
     "": An entry of a journal in a list; a message with calls gives a row for each call
-    n: "The entry's number in its journal: transcript_get takes it"
-    at: ISO 8601
+    entry_number: "The entry's number in its journal: transcript_get takes it"
+    time: ISO 8601
     kind: "user, assistant, call, result, bash, task, event, custom, other"
     text: Its first line, cut
   task_row:
@@ -586,7 +611,7 @@ schemas:
   event_row:
     "": An event in a list
     id: e1, e2, …
-    at: ISO 8601
+    time: ISO 8601
     source: task, or the extension that sent it
     task: The id of the task it tells of
   symbol_file:
@@ -607,7 +632,7 @@ namespaces:
   harness_settings:
     description: "harness's settings — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's, this session's name: read and changed by their owners. Only on the operator's explicit request (the harness-settings skill)"
     instructions: |-
-      Every setting is a row of settings_list: its key, group, value, revision, default and description; a secret's value is masked, a byHand setting is changed by the operator only.
+      Every setting is a row of settings_list: its key, group, value, revision, default and description; a secret's value is masked, a setting changed_by_hand_only is changed by the operator only.
       A change names the revision of the value it was made from: a value changed meanwhile answers conflict with the value now, and nothing of it is written.
       A client's setting is read from and changed in the client of the operator's last message; with that client gone, it has no values and every change is refused.
   lsp:
@@ -840,10 +865,10 @@ skills:
         The dialog shows what it is, what for, where to get it and where it is kept.
       - To keep a credential across sessions: harness's store of secrets, as the
         Secrets rule says — `tools.secret_set` in codemode
-        (`{ name: "NAME", to: { secret: "user:<name>.env", var: "NAME" } }`). Never print a
+        (`{ name: "NAME", to: { secret: "user:<name>.env", variable: "NAME" } }`). Never print a
         value, never pass one in argv, never `harness secret get`.
       - To use a stored one: `tools.secret_get` in codemode loads it into the session
-        (`from: { secret: "user:<name>.env", var: "NAME" }`), then `$NAME` in a command or a
+        (`from: { secret: "user:<name>.env", variable: "NAME" }`), then `$NAME` in a command or a
         tool's argument. This process does not see what is stored after it started: a tool
         that reads its environment runs through the store (`harness secret run user:<name>.env - gh …`).
       - git over SSH: make a key in `~/.ssh` (`ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519`)
@@ -888,7 +913,7 @@ skills:
       5. In PLAN, reach the agreement only. The change is made in BUILD, without asking again.
       6. `conflict`: the setting changed meanwhile. Show the operator its value now and agree again
          before another change.
-      7. `byHand` settings, and secrets, are the operator's to change: tell them where. `madness`: the
+      7. Settings `changed_by_hand_only`, and secrets, are the operator's to change: tell them where. `madness`: the
          `/madness` command or the panel. A secret: its keeper program (the providers' proxy: the
          panel's PROXY, `harness hub proxy on --stdin`), its value through `ask_secret` when the work
          needs it.

@@ -26,7 +26,7 @@ import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { named, optional } from "../core/schema-texts.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
-import { toYaml } from "../core/yaml.ts";
+import { toYaml, yamlOr } from "../core/yaml.ts";
 import { commandEnv, prepareRun } from "../tools/run.ts";
 import { countsView, OUTPUT_VIEW_SCHEMA } from "../tools/output-view.ts";
 import { sessionSecrets } from "../tools/secrets.ts";
@@ -51,6 +51,9 @@ import { startWorkspaceSession } from "./workspace-session.ts";
 
 const MODE = Type.Union([Type.Literal("plan"), Type.Literal("build")]);
 
+/** A task's state as the model reads it (protocol tasks.ts `modelState`). */
+const TASK_STATE = Type.Union([Type.Literal("running"), Type.Literal("waiting"), Type.Literal("done"), Type.Literal("failed"), Type.Literal("stopped"), Type.Literal("timed-out")]);
+
 // shared by the tools' results: their texts are the instruction set's `schemas.task` and `schemas.event`
 const TASK_SCHEMA = named(
   "task",
@@ -59,11 +62,12 @@ const TASK_SCHEMA = named(
     kind: Type.Union([Type.Literal("command"), Type.Literal("subagent"), Type.Literal("timer")]),
     name: Type.Optional(Type.String()),
     title: Type.String(),
-    state: Type.Union([Type.Literal("running"), Type.Literal("waiting"), Type.Literal("done"), Type.Literal("failed"), Type.Literal("stopped")]),
-    result: Type.String(),
-    started: Type.String(),
-    seconds: Type.Number(),
-    resultMode: Type.Optional(MODE),
+    state: TASK_STATE,
+    stopped_by: Type.Optional(Type.Union([Type.Literal("operator"), Type.Literal("you"), Type.Literal("session-end"), Type.Literal("agent-that-gave-the-work")])),
+    note: Type.Optional(Type.String()),
+    start_time: Type.String(),
+    wall_time_seconds: Type.Number({ minimum: 0 }),
+    result_mode: MODE,
     facts: Type.Record(Type.String(), Type.Unknown()),
   }),
 );
@@ -72,7 +76,7 @@ const EVENT_SCHEMA = named(
   "event",
   Type.Object({
     id: Type.String(),
-    at: Type.String(),
+    time: Type.String(),
     source: Type.String(),
     text: Type.String(),
     output: optional(OUTPUT_VIEW_SCHEMA),
@@ -87,7 +91,7 @@ const TASK_ROW_SCHEMA = named(
   Type.Object({
     id: Type.String(),
     name: Type.Optional(Type.String()),
-    state: Type.Union([Type.Literal("running"), Type.Literal("waiting"), Type.Literal("done"), Type.Literal("failed"), Type.Literal("stopped")]),
+    state: TASK_STATE,
   }),
 );
 
@@ -95,7 +99,7 @@ const EVENT_ROW_SCHEMA = named(
   "event_row",
   Type.Object({
     id: Type.String(),
-    at: Type.String(),
+    time: Type.String(),
     source: Type.String(),
     task: Type.Optional(Type.String()),
   }),
@@ -115,20 +119,20 @@ const SESSION_REF_SCHEMA = named(
 const SESSION_ROW_SCHEMA = named(
   "session_row",
   Type.Object({
-    session: Type.String(),
+    id: Type.String(),
     name: Type.Optional(Type.String()),
     cwd: Type.String(),
-    modified: Type.String(),
-    running: Type.Boolean(),
-    parent: Type.Optional(Type.String()),
+    modified_time: Type.String(),
+    agent_working: Type.Boolean(),
+    parent_session: Type.Optional(Type.String()),
   }),
 );
 
 const TRANSCRIPT_ROW_SCHEMA = named(
   "transcript_row",
   Type.Object({
-    n: Type.Number(),
-    at: Type.String(),
+    entry_number: Type.Integer({ minimum: 1 }),
+    time: Type.String(),
     kind: Type.String(),
     text: Type.String(),
   }),
@@ -136,7 +140,7 @@ const TRANSCRIPT_ROW_SCHEMA = named(
 
 const TASK_RESULT_SCHEMA = Type.Object({
   task: optional(TASK_SCHEMA),
-  ended: Type.Optional(Type.String()),
+  foreground_end: Type.Optional(Type.Union([Type.Literal("its-end"), Type.Literal("moved-to-the-background-by-the-operator")])),
   event: optional(EVENT_SCHEMA),
   session: optional(SESSION_REF_SCHEMA),
 });
@@ -179,8 +183,8 @@ export type TaskToolsDeps = {
 type TtySendParams = {
   text?: string | undefined;
   keys?: string[] | undefined;
-  mouse?: { action: MouseAction["kind"]; at: number[]; button?: MouseButton | "up" | "down" | undefined; mods?: ("shift" | "alt" | "ctrl")[] | undefined } | undefined;
-  resize?: { cols: number; rows: number } | undefined;
+  mouse?: { action: MouseAction["kind"]; cell: number[]; button?: MouseButton | "up" | "down" | undefined; modifier_keys?: ("shift" | "alt" | "ctrl")[] | undefined } | undefined;
+  resize?: { columns: number; rows: number } | undefined;
 };
 
 /** The text of a message, a command's stdin: required where no keys go. */
@@ -194,8 +198,8 @@ function needText(text: string | undefined): string {
 
 /** The bytes of one action of the pointer in the program's modes; one it did not ask for is refused, saying why. */
 function mouseBytes(mouse: NonNullable<TtySendParams["mouse"]>, run: TtyRun): string {
-  const [col, row] = mouse.at;
-  const mods = { shift: mouse.mods?.includes("shift") === true, alt: mouse.mods?.includes("alt") === true, ctrl: mouse.mods?.includes("ctrl") === true };
+  const [col, row] = mouse.cell;
+  const mods = { shift: mouse.modifier_keys?.includes("shift") === true, alt: mouse.modifier_keys?.includes("alt") === true, ctrl: mouse.modifier_keys?.includes("ctrl") === true };
   const button = mouse.button;
   let action: MouseAction;
   if (mouse.action === "scroll") {
@@ -206,7 +210,7 @@ function mouseBytes(mouse: NonNullable<TtySendParams["mouse"]>, run: TtyRun): st
     action = { kind: mouse.action, col, row, ...(button !== undefined ? { button } : {}), mods };
   }
   if (col > run.screen.cols || row > run.screen.rows) {
-    throw new Error(`mouse.at: ${col},${row} is outside the screen (${run.screen.cols}x${run.screen.rows})`);
+    throw new Error(`mouse.cell: ${col},${row} is outside the screen (${run.screen.cols}x${run.screen.rows})`);
   } else {
     const encoded = encodeMouse(action, run.screen.mouseModes);
     if ("refused" in encoded) {
@@ -225,9 +229,10 @@ function regex(pattern: string): RegExp {
   }
 }
 
-/** A typed result: the object for scripts, its YAML for the model. */
-function result(value: Record<string, unknown>): { content: { type: "text"; text: string }[]; details: Record<string, unknown>; structuredContent: never } {
-  return { content: [{ type: "text", text: toYaml(value) }], details: value, structuredContent: value as never };
+/** A typed result: the object for scripts, its YAML for the model; `empty`: the sentence when nothing of it is left (an empty list). */
+function result(value: Record<string, unknown>, empty?: string): { content: { type: "text"; text: string }[]; details: Record<string, unknown>; structuredContent: never } {
+  const text = empty !== undefined ? yamlOr(value, empty) : toYaml(value);
+  return { content: [{ type: "text", text }], details: value, structuredContent: value as never };
 }
 
 function taskView(task: Task): Record<string, unknown> {
@@ -242,7 +247,7 @@ function eventView(event: HarnessEvent): Record<string, unknown> {
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/;
 
 /** What a timer takes: its time and its message; nothing else. */
-const TIMER_FIELDS = new Set(["at", "in_s", "message"]);
+const TIMER_FIELDS = new Set(["at_time", "in_seconds", "message"]);
 
 /** A moment in ISO 8601 in this machine's time zone, with its offset: `2027-01-02T09:00:00+01:00`. */
 export function localIso(ms: number): string {
@@ -254,29 +259,29 @@ export function localIso(ms: number): string {
 }
 
 /**
- * When a timer ends (epoch ms), from its `at` (ISO 8601; no offset: this machine's time zone, as
- * ECMAScript reads a date and time without one) or its `in_s` from `now`; refused, saying why.
+ * When a timer ends (epoch ms), from its `at_time` (ISO 8601; no offset: this machine's time zone, as
+ * ECMAScript reads a date and time without one) or its `in_seconds` from `now`; refused, saying why.
  */
-export function timerTime(timer: { at?: unknown; in_s?: unknown; message?: unknown; [field: string]: unknown }, now: number): number {
+export function timerTime(timer: { at_time?: unknown; in_seconds?: unknown; message?: unknown; [field: string]: unknown }, now: number): number {
   const others = Object.keys(timer).filter((field) => !TIMER_FIELDS.has(field));
   if (others.length > 0) {
     throw new Error(`timer.${others.join(", timer.")}: a timer has none — it ends at its time; task_stop cancels it`);
-  } else if ((timer.at === undefined) === (timer.in_s === undefined)) {
-    throw new Error("timer: exactly one of `at` (a date and time, ISO 8601) and `in_s` (seconds from now)");
+  } else if ((timer.at_time === undefined) === (timer.in_seconds === undefined)) {
+    throw new Error("timer: exactly one of `at_time` (a date and time, ISO 8601) and `in_seconds` (seconds from now)");
   } else if (typeof timer.message !== "string" || timer.message.trim() === "") {
     throw new Error("timer.message: what you are to do when it ends — it cannot be empty");
-  } else if (timer.in_s !== undefined) {
-    if (typeof timer.in_s !== "number" || !Number.isFinite(timer.in_s) || timer.in_s < 1) {
-      throw new Error(`timer.in_s: seconds from now, 1 or more, not ${JSON.stringify(timer.in_s)}`);
+  } else if (timer.in_seconds !== undefined) {
+    if (typeof timer.in_seconds !== "number" || !Number.isFinite(timer.in_seconds) || timer.in_seconds < 1) {
+      throw new Error(`timer.in_seconds: seconds from now, 1 or more, not ${JSON.stringify(timer.in_seconds)}`);
     } else {
-      return now + Math.round(timer.in_s * 1000);
+      return now + Math.round(timer.in_seconds * 1000);
     }
   } else {
-    const at = typeof timer.at === "string" && ISO_DATE_TIME.test(timer.at) ? Date.parse(timer.at) : Number.NaN;
+    const at = typeof timer.at_time === "string" && ISO_DATE_TIME.test(timer.at_time) ? Date.parse(timer.at_time) : Number.NaN;
     if (Number.isNaN(at)) {
-      throw new Error(`timer.at: a date and time in ISO 8601 (2027-01-02T09:00, with an offset or without: then the hub machine's time zone), not ${JSON.stringify(timer.at)}`);
+      throw new Error(`timer.at_time: a date and time in ISO 8601 (2027-01-02T09:00, with an offset or without: then the hub machine's time zone), not ${JSON.stringify(timer.at_time)}`);
     } else if (at <= now) {
-      throw new Error(`timer.at: ${String(timer.at)} is past — it is ${localIso(now)} on the hub's machine`);
+      throw new Error(`timer.at_time: ${String(timer.at_time)} is past — it is ${localIso(now)} on the hub's machine`);
     } else {
       return at;
     }
@@ -301,10 +306,11 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     switch (outcome.kind) {
       case "exit": {
         const event = outcome.event ?? journal.list({ task: outcome.task.id }).at(-1);
-        return { task: taskView(outcome.task), ended: "its end", ...(event !== undefined ? { event: eventView(event) } : {}) };
+        return { task: taskView(outcome.task), foreground_end: "its-end", ...(event !== undefined ? { event: eventView(event) } : {}) };
       }
       case "moved":
-        return { task: taskView(outcome.task), ended: "moved to the background by the operator (its end will be told)" };
+        // its end will be told
+        return { task: taskView(outcome.task), foreground_end: "moved-to-the-background-by-the-operator" };
       case "aborted":
       case "timeout":
         throw new Error(`a run in the foreground ends by its end or the operator's move: not by ${outcome.kind}`);
@@ -427,7 +433,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       throw new Error(`${id}: give text, keys, mouse or resize — what the terminal sends its program`);
     } else {
       if (params.resize !== undefined) {
-        run.resize(params.resize.cols, params.resize.rows);
+        run.resize(params.resize.columns, params.resize.rows);
       } else {
         // its size stays
       }
@@ -477,10 +483,10 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           command: Type.String(),
           cwd: Type.Optional(Type.String()),
           name: Type.Optional(Type.String()),
-          watch: Type.Optional(Type.Array(Type.String())),
-          timeout_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
-          expect_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
-          tty: Type.Optional(Type.Object({ cols: Type.Optional(Type.Integer({ minimum: 2, maximum: 1000 })), rows: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000 })) })),
+          watch_regexes: Type.Optional(Type.Array(Type.String())),
+          timeout_seconds: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
+          expected_seconds: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
+          terminal: Type.Optional(Type.Object({ columns: Type.Optional(Type.Integer({ minimum: 2, maximum: 1000 })), rows: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000 })) })),
         }),
       ),
       session: Type.Optional(
@@ -491,16 +497,16 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           cwd: Type.String(),
           mode: Type.Union([Type.Literal("plan"), Type.Literal("build")]),
           model: Type.Optional(Type.String()),
-          fork: Type.Optional(Type.String()),
-          foreground: Type.Optional(Type.Boolean()),
-          expect_s: Type.Optional(Type.Number({ minimum: 1 })),
-          timeout_s: Type.Optional(Type.Number({ minimum: 1 })),
+          forked_from: Type.Optional(Type.String()),
+          in_foreground: Type.Optional(Type.Boolean()),
+          expected_seconds: Type.Optional(Type.Number({ minimum: 1 })),
+          timeout_seconds: Type.Optional(Type.Number({ minimum: 1 })),
         }),
       ),
       timer: Type.Optional(
         Type.Object({
-          at: Type.Optional(Type.String()),
-          in_s: Type.Optional(Type.Number({ minimum: 1 })),
+          at_time: Type.Optional(Type.String()),
+          in_seconds: Type.Optional(Type.Number({ minimum: 1 })),
           message: Type.String(),
         }),
       ),
@@ -515,11 +521,11 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       } else if (params.timer !== undefined) {
         const at = timerTime(params.timer, timers.now());
         return result({ task: taskView(timers.start({ at, message: params.timer.message, resultMode })) });
-      } else if (params.command !== undefined && typeof params.command.timeout_s === "number" && typeof params.command.expect_s !== "number") {
-        throw new Error("command.expect_s: how long the work should take, in seconds — a task with a result (a timeout_s) has one");
+      } else if (params.command !== undefined && typeof params.command.timeout_seconds === "number" && typeof params.command.expected_seconds !== "number") {
+        throw new Error("command.expected_seconds: how long the work should take, in seconds — a task with a result (a timeout_seconds) has one");
       } else if (params.command !== undefined) {
         const shell = shellLaunch(ctx.cwd, deps.agentDir);
-        const tty = params.command.tty;
+        const tty = params.command.terminal;
         // taken now: the task outlives the call, whose context is stale after a reload (the session's id stays)
         const sessionId = ctx.sessionManager.getSessionId();
         const task = commands.start({
@@ -527,15 +533,15 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           cwd: resolve(ctx.cwd, params.command.cwd ?? "."),
           shell,
           // in a terminal the command runs as it is: its output is a screen, nothing records its statuses
-          output: tty !== undefined ? { kind: "tty", cols: tty.cols ?? TTY_DEFAULT.cols, rows: tty.rows ?? TTY_DEFAULT.rows } : { kind: "lines", prepared: await prepareRun(params.command.command, shell) },
+          output: tty !== undefined ? { kind: "tty", cols: tty.columns ?? TTY_DEFAULT.cols, rows: tty.rows ?? TTY_DEFAULT.rows } : { kind: "lines", prepared: await prepareRun(params.command.command, shell) },
           ...(params.command.name !== undefined ? { name: params.command.name } : {}),
           resultMode,
           env: commandEnv(ctx, deps.agentDir),
           toolCallId,
           mask: (text) => sessionSecrets.maskText(sessionId, text),
-          watch: (params.command.watch ?? []).map(regex),
-          ...(typeof params.command.timeout_s === "number" ? { timeoutMs: params.command.timeout_s * 1000 } : {}),
-          ...(typeof params.command.timeout_s === "number" && typeof params.command.expect_s === "number" ? { expectMs: params.command.expect_s * 1000 } : {}),
+          watch: (params.command.watch_regexes ?? []).map(regex),
+          ...(typeof params.command.timeout_seconds === "number" ? { timeoutMs: params.command.timeout_seconds * 1000 } : {}),
+          ...(typeof params.command.timeout_seconds === "number" && typeof params.command.expected_seconds === "number" ? { expectMs: params.command.expected_seconds * 1000 } : {}),
         });
         return result({ task: taskView(task) });
       } else {
@@ -548,12 +554,12 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           throw new Error("session.subagent: true for a subagent you follow as your task, false for a session of the workspace (no default: say which)");
         } else if (!isRunMode(mode)) {
           throw new Error("session.mode: plan or build — the mode its own work runs in");
-        } else if (!subagent && options.foreground !== undefined) {
-          throw new Error("session.foreground: a session of the workspace is no task — nothing waits for it");
-        } else if (!subagent && (options.expect_s !== undefined || options.timeout_s !== undefined)) {
-          throw new Error("session.expect_s, session.timeout_s: a session of the workspace is no task — no event comes of it");
-        } else if (!subagent && options.fork !== undefined) {
-          throw new Error("session.fork: fork is a subagent's");
+        } else if (!subagent && options.in_foreground !== undefined) {
+          throw new Error("session.in_foreground: a session of the workspace is no task — nothing waits for it");
+        } else if (!subagent && (options.expected_seconds !== undefined || options.timeout_seconds !== undefined)) {
+          throw new Error("session.expected_seconds, session.timeout_seconds: a session of the workspace is no task — no event comes of it");
+        } else if (!subagent && options.forked_from !== undefined) {
+          throw new Error("session.forked_from: a fork is a subagent's");
         } else if (!subagent) {
           const started = await startWorkspaceSession(deps.hub, {
             cwd: resolve(ctx.cwd, options.cwd),
@@ -567,22 +573,22 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           return result({ session: started });
         } else if (deps.subagent) {
           throw new Error("a subagent starts no subagents of its own");
-        } else if (options.expect_s === undefined) {
-          throw new Error("session.expect_s: how long its work should take, in seconds — a subagent has one");
+        } else if (options.expected_seconds === undefined) {
+          throw new Error("session.expected_seconds: how long its work should take, in seconds — a subagent has one");
         } else {
           const model = options.model ?? deps.model(ctx);
-          const foreground = options.foreground === true;
+          const foreground = options.in_foreground === true;
           const task = await subagents.start({
             name: options.name,
             prompt: options.prompt,
             cwd: resolve(ctx.cwd, options.cwd),
-            ...(options.fork !== undefined ? { fork: options.fork } : {}),
+            ...(options.forked_from !== undefined ? { fork: options.forked_from } : {}),
             mode,
             ...(model !== undefined ? { model } : {}),
             resultMode,
             foreground,
-            expectMs: options.expect_s * 1000,
-            ...(options.timeout_s !== undefined ? { timeoutMs: options.timeout_s * 1000 } : {}),
+            expectMs: options.expected_seconds * 1000,
+            ...(options.timeout_seconds !== undefined ? { timeoutMs: options.timeout_seconds * 1000 } : {}),
             pi,
             ctx,
           });
@@ -624,11 +630,11 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const at = params.session !== undefined ? await locateSession(params.session, ctx) : ({ own: true } as const);
       if (at.own) {
-        return result({ tasks: book.list().map(taskRow) });
+        return result({ tasks: book.list().map(taskRow) }, "No tasks in this session.");
       } else {
         // the newest first, as this session's own
         const tasks = (await sessions.work(at.session)).tasks;
-        return result({ tasks: [...tasks].sort((a, b) => b.startedAt - a.startedAt).map(taskRow) });
+        return result({ tasks: [...tasks].sort((a, b) => b.startedAt - a.startedAt).map(taskRow) }, `No tasks in session ${at.session.id}.`);
       }
     },
   });
@@ -659,17 +665,17 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       mouse: Type.Optional(
         Type.Object({
           action: Type.Union([Type.Literal("click"), Type.Literal("down"), Type.Literal("up"), Type.Literal("move"), Type.Literal("scroll")]),
-          at: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 2, maxItems: 2 }),
+          cell: Type.Array(Type.Integer({ minimum: 1 }), { minItems: 2, maxItems: 2 }),
           button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("middle"), Type.Literal("right"), Type.Literal("up"), Type.Literal("down")])),
-          mods: Type.Optional(Type.Array(Type.Union([Type.Literal("shift"), Type.Literal("alt"), Type.Literal("ctrl")]))),
+          modifier_keys: Type.Optional(Type.Array(Type.Union([Type.Literal("shift"), Type.Literal("alt"), Type.Literal("ctrl")]))),
         }),
       ),
-      resize: Type.Optional(Type.Object({ cols: Type.Integer({ minimum: 2, maximum: 1000 }), rows: Type.Integer({ minimum: 1, maximum: 1000 }) })),
+      resize: Type.Optional(Type.Object({ columns: Type.Integer({ minimum: 2, maximum: 1000 }), rows: Type.Integer({ minimum: 1, maximum: 1000 }) })),
     }),
     outputSchema: Type.Object({
       task: optional(TASK_SCHEMA),
       session: optional(SESSION_REF_SCHEMA),
-      delivered: Type.Optional(Type.Union([Type.Literal("steer"), Type.Literal("start")])),
+      delivered: Type.Optional(Type.Union([Type.Literal("into-its-run"), Type.Literal("as-a-new-run")])),
     }) as TSchema,
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -682,7 +688,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
             if (run !== undefined) {
               ttySend(task.id, run, params);
             } else if (terminal) {
-              throw new Error(`${task.id} runs without a terminal: keys, mouse and resize are a terminal task's (task_start command.tty) — text goes to its stdin`);
+              throw new Error(`${task.id} runs without a terminal: keys, mouse and resize are a terminal task's (task_start command.terminal) — text goes to its stdin`);
             } else {
               commands.send(task.id, needText(params.text));
             }
@@ -718,7 +724,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
             const answer = await deps.hub.call<{ delivered?: unknown }>(agent, { type: "harness_prompt", text, from: sender(ctx), ...(machine !== undefined ? { machine } : {}) });
             return result({
               session: { id: session.id, ...(session.name !== undefined ? { name: session.name } : {}) },
-              ...(answer.delivered === "steer" || answer.delivered === "start" ? { delivered: answer.delivered } : {}),
+              ...(answer.delivered === "steer" ? { delivered: "into-its-run" } : answer.delivered === "start" ? { delivered: "as-a-new-run" } : {}),
             });
           }
         }
@@ -751,7 +757,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     name: "task_handle_result_in_plan",
     label: "Handle result in PLAN",
     parameters: Type.Object({ id: Type.String() }),
-    outputSchema: Type.Object({ task: TASK_SCHEMA }) as TSchema,
+    outputSchema: Type.Object({ task: TASK_SCHEMA, note: Type.Optional(Type.String()) }) as TSchema,
     executionMode: "sequential",
     async execute(_toolCallId, params) {
       const task = require(params.id);
@@ -781,7 +787,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       id: Type.Optional(Type.String()),
       lines: Type.Optional(Type.String()),
       grep: Type.Optional(Type.String()),
-      context_lines: Type.Optional(Type.Integer({ minimum: 0, maximum: CONTEXT_LINES_MAX })),
+      context_line_count: Type.Optional(Type.Integer({ minimum: 0, maximum: CONTEXT_LINES_MAX })),
       channel: Type.Optional(Type.Union(OUTPUT_CHANNELS.map((channel) => Type.Literal(channel)))),
       file: Type.Optional(Type.Boolean()),
       with_styles: Type.Optional(Type.Boolean()),
@@ -819,7 +825,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           const task = at.own && isTaskId(at.id) ? book.get(at.id) : undefined;
           const header = task !== undefined && task.kind === "command" ? { id, ...endFields(task), ...countsView(row.lines) } : rowFields(row, id);
           if (!row.terminal && screenAsked) {
-            throw new Error(`${id} runs without a terminal: with_styles, as_image, wait_until_screen_matches and wait_until_settled are a terminal task's (task_start command.tty)`);
+            throw new Error(`${id} runs without a terminal: with_styles, as_image, wait_until_screen_matches and wait_until_settled are a terminal task's (task_start command.terminal)`);
           } else if (row.terminal && params.channel !== undefined) {
             throw new Error(`${id} runs in a terminal: it has no channels, only its screen and its lines`);
           } else if (!row.terminal) {
@@ -878,9 +884,9 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       const filter = { ...(params.since !== undefined ? { since: params.since } : {}), ...(params.source !== undefined ? { source: params.source } : {}), ...(params.task !== undefined ? { task: params.task } : {}) };
       const at = params.session !== undefined ? await locateSession(params.session, ctx) : ({ own: true } as const);
       if (at.own) {
-        return result({ events: journal.list(filter).map(eventRow) });
+        return result({ events: journal.list(filter).map(eventRow) }, "No events in this session's journal match.");
       } else {
-        return result({ events: filteredEvents((await sessions.work(at.session)).events, filter).map(eventRow) });
+        return result({ events: filteredEvents((await sessions.work(at.session)).events, filter).map(eventRow) }, `No events in session ${at.session.id}'s journal match.`);
       }
     },
   });
@@ -908,10 +914,10 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     parameters: Type.Object({
       cwd: Type.Optional(Type.String()),
       grep: Type.Optional(Type.String()),
-      from: Type.Optional(Type.Number({ minimum: 0 })),
-      limit: Type.Optional(Type.Number({ minimum: 1 })),
+      first_row: Type.Optional(Type.Integer({ minimum: 1 })),
+      row_limit: Type.Optional(Type.Integer({ minimum: 1 })),
     }),
-    outputSchema: Type.Object({ sessions: Type.Array(SESSION_ROW_SCHEMA), next: Type.Optional(Type.Number()) }) as TSchema,
+    outputSchema: Type.Object({ sessions: Type.Array(SESSION_ROW_SCHEMA), next_first_row: Type.Optional(Type.Integer({ minimum: 1 })) }) as TSchema,
     executionMode: "parallel",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const pattern = params.grep !== undefined ? regex(params.grep) : undefined;
@@ -919,17 +925,18 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       const all = (await sessions.list()).filter(
         (session) => (cwd === undefined || resolve(session.cwd) === cwd) && (pattern === undefined || [session.name, session.firstMessage, session.cwd].some((text) => text !== undefined && pattern.test(text))),
       );
-      const from = Math.floor(params.from ?? 0);
-      const shown = all.slice(from, from + rowsLimit(params.limit));
+      // the rows skipped: the first row is 1
+      const from = Math.max(0, Math.floor(params.first_row ?? 1) - 1);
+      const shown = all.slice(from, from + rowsLimit(params.row_limit));
       const rows = shown.map((session) => ({
-        session: session.id,
+        id: session.id,
         ...(session.name !== undefined ? { name: session.name } : {}),
         cwd: session.cwd,
-        modified: new Date(session.modified).toISOString(),
-        running: running(session),
-        ...(session.parent !== undefined ? { parent: session.parent } : {}),
+        modified_time: new Date(session.modified).toISOString(),
+        agent_working: running(session),
+        ...(session.parent !== undefined ? { parent_session: session.parent } : {}),
       }));
-      return result({ sessions: rows, ...(from + shown.length < all.length ? { next: from + shown.length } : {}) });
+      return result({ sessions: rows, ...(from + shown.length < all.length ? { next_first_row: from + shown.length + 1 } : {}) }, "No sessions match.");
     },
   });
 
@@ -938,12 +945,12 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     label: "Transcript",
     parameters: Type.Object({
       session: Type.String(),
-      from: Type.Optional(Type.Number()),
-      limit: Type.Optional(Type.Number({ minimum: 1 })),
+      first_entry_number: Type.Optional(Type.Integer()),
+      row_limit: Type.Optional(Type.Integer({ minimum: 1 })),
       grep: Type.Optional(Type.String()),
       kinds: Type.Optional(Type.Array(Type.String())),
     }),
-    outputSchema: Type.Object({ session: Type.String(), count: Type.Number(), rows: Type.Array(TRANSCRIPT_ROW_SCHEMA), next: Type.Optional(Type.Number()) }) as TSchema,
+    outputSchema: Type.Object({ session: Type.String(), entry_count: Type.Integer({ minimum: 0 }), rows: Type.Array(TRANSCRIPT_ROW_SCHEMA), next_first_entry_number: Type.Optional(Type.Integer({ minimum: 1 })) }) as TSchema,
     executionMode: "parallel",
     async execute(_toolCallId, params) {
       const unknownKinds = (params.kinds ?? []).filter((kind) => !(ROW_KINDS as readonly string[]).includes(kind));
@@ -953,10 +960,11 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         const session = await sessions.find(params.session, subagentSession);
         const kinds = new Set<string>(params.kinds ?? DEFAULT_KINDS);
         const pattern = params.grep !== undefined ? regex(params.grep) : undefined;
-        const limit = rowsLimit(params.limit);
+        const limit = rowsLimit(params.row_limit);
         const end = session.count + 1;
         // an entry number; negative counts from the end; none: the last `limit` entries
-        const start = params.from === undefined ? Math.max(1, end - limit) : params.from < 0 ? Math.max(1, end + Math.floor(params.from)) : Math.max(1, Math.floor(params.from));
+        const first = params.first_entry_number;
+        const start = first === undefined ? Math.max(1, end - limit) : first < 0 ? Math.max(1, end + Math.floor(first)) : Math.max(1, Math.floor(first));
         const rows: TranscriptRow[] = [];
         let next: number | undefined;
         let at = start;
@@ -974,7 +982,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           }
           at = entries.length > 0 ? (entries.at(-1)?.n ?? at) + 1 : end;
         }
-        return result({ session: session.id, count: session.count, rows, ...(next !== undefined ? { next } : {}) });
+        const shown = rows.map((row) => ({ entry_number: row.n, time: row.at, kind: row.kind, text: row.text }));
+        return result({ session: session.id, entry_count: session.count, rows: shown, ...(next !== undefined ? { next_first_entry_number: next } : {}) });
       }
     },
   });
@@ -982,16 +991,17 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   registerOwnTool(pi, {
     name: "transcript_get",
     label: "Transcript entry",
-    parameters: Type.Object({ session: Type.String(), n: Type.Number({ minimum: 1 }) }),
+    parameters: Type.Object({ session: Type.String(), entry_number: Type.Integer({ minimum: 1 }) }),
     executionMode: "parallel",
     async execute(_toolCallId, params) {
       const session = await sessions.find(params.session, subagentSession);
-      const n = Math.floor(params.n);
+      const n = Math.floor(params.entry_number);
       const line = (await sessions.entries(session, n, n + 1)).entries.find((entry) => entry.n === n);
       if (line === undefined) {
         throw new Error(`session ${session.id} has no entry ${n} (its entries: 1 to ${session.count})`);
       } else {
-        return result({ session: session.id, ...entryWhole(line) });
+        const whole = entryWhole(line);
+        return result({ session: session.id, entry_number: whole.n, entry: whole.entry });
       }
     },
   });

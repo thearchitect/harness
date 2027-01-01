@@ -83,7 +83,7 @@ describe("hub and agent", () => {
   test("an agent closed with a command running exits with 0, and its last records — the command stopped — reach the client before its exit", async () => {
     const stand = await createStand();
     stands.push(stand);
-    stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null, expect_s: null } } }] }, { text: "started" }]);
+    stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_seconds: null, expected_seconds: null } } }] }, { text: "started" }]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });
@@ -121,7 +121,7 @@ describe("hub and agent", () => {
     stands.push(stand);
     const sub = join(stand.project, "sub");
     mkdirSync(sub);
-    stand.script([{ text: "first" }, { toolCalls: [{ name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"', timeout: 600 } }] }, { text: "again" }]);
+    stand.script([{ text: "first" }, { toolCalls: [{ name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"', timeout_seconds: 600 } }] }, { text: "again" }]);
     const client = await stand.connect();
     const first = (await client.request("agent_start", { cwd: sub })).agent;
     await client.request("agent_attach", { agent: first.id, level: "full" });

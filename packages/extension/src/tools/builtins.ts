@@ -64,13 +64,19 @@ const BASH_OUTPUT_SCHEMA = Type.Union([
   Type.Object({
     id: Type.String(),
     task: Type.Object({ id: Type.String() }, { additionalProperties: true }),
+    note: Type.String(),
   }),
 ]);
 
 const BASH_PARAMETERS = Type.Object({
   command: Type.String(),
-  timeout: Type.Number(),
+  timeout_seconds: Type.Number(),
 });
+
+/** A bash call's timeout as its arguments give it: `timeout_seconds`, or `timeout` in a call of an earlier harness (its journal's). */
+function callTimeout(args: { timeout_seconds?: unknown; timeout?: unknown }): unknown {
+  return args.timeout_seconds ?? args.timeout;
+}
 
 /** The bash calls running in this agent: the operator's /background hands them over. */
 export class BashCalls {
@@ -191,6 +197,15 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
     prepareArguments: undefined, // pi's bash has none: its type is of pi's optional timeout
     outputSchema: BASH_OUTPUT_SCHEMA,
     executionMode: "sequential",
+    // pi's row reads `timeout`: a call's, of this harness or an earlier one
+    renderCall: (args, theme, context) => {
+      if (bashTool.renderCall === undefined) {
+        throw new Error("pi's bash has no row of its call");
+      } else {
+        const timeout = callTimeout(args as { timeout_seconds?: unknown; timeout?: unknown });
+        return bashTool.renderCall({ command: (args as { command?: string }).command ?? "", ...(typeof timeout === "number" ? { timeout } : {}) }, theme, context);
+      }
+    },
     renderResult: (result, options, theme, context) => {
       const row = entryValue(DETAIL_TYPES.bash, result.details);
       const shown = row?.shown; // pi's own results (format 0): their content is the row
@@ -214,11 +229,11 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
       // the row runs from the start, before any output: its time counts (as pi's bash does)
       onUpdate?.({ content: [], details: undefined });
       try {
-        if (typeof params.timeout !== "number" || !Number.isFinite(params.timeout) || params.timeout <= 0) {
-          throw new Error(`Not run: timeout is required, a number of seconds, at most ${BASH_MAX_S}.`);
-        } else if (params.timeout > BASH_LIMIT_S) {
+        if (typeof params.timeout_seconds !== "number" || !Number.isFinite(params.timeout_seconds) || params.timeout_seconds <= 0) {
+          throw new Error(`Not run: timeout_seconds is required, a number of seconds, at most ${BASH_MAX_S}.`);
+        } else if (params.timeout_seconds > BASH_LIMIT_S) {
           throw new Error(
-            `Not run: bash is for commands that finish within ${BASH_MAX_S} seconds, and this timeout is ${params.timeout}. Start this command with task_start (a name, timeout_s): it runs as a task, the operator sees it, and its end starts a new run.`,
+            `Not run: bash is for commands that finish within ${BASH_MAX_S} seconds, and this timeout is ${params.timeout_seconds}. Start this command with task_start (a name, timeout_seconds): it runs as a task, the operator sees it, and its end starts a new run.`,
           );
         } else {
           const shell = shellLaunch(ctx.cwd, agentDir);
@@ -236,7 +251,7 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
             env: commandEnv(ctx, agentDir),
             output,
             signal: signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal,
-            timeoutMs: params.timeout * 1000,
+            timeoutMs: params.timeout_seconds * 1000,
             onData: (text) => live.add(text),
             handover,
           });
@@ -253,16 +268,19 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
             });
             told(adopted.id);
             const seconds = commandSeconds(end.ms);
-            const text = `The operator moved this command to task ${adopted.id} after ${seconds}. It keeps running, now without a timeout. Its end will come as an event: if your next step needs its result, end the run. output_get reads its output (${record.id} and ${adopted.id} name it alike), task_stop stops it.`;
             const details = writeEntry(DETAIL_TYPES.bash, { shown: [live.latest(SHOWN_LINES), `→ ${adopted.id} · ${seconds}`].filter((part) => part !== "").join("\n\n") });
-            // a typed object, as the task tools' (tasks/tools.ts): JSON by construction
-            const structuredContent = { id: record.id, task: taskForModel(adopted, Date.now()) } as never;
-            return { content: [{ type: "text" as const, text }], details, structuredContent };
+            // a typed object, as the task tools' (tasks/tools.ts): JSON by construction, its YAML the model's
+            const moved = {
+              id: record.id,
+              task: taskForModel(adopted, Date.now()),
+              note: `moved by the operator (/background): it runs on as task ${adopted.id}, without a timeout; its end comes as an event — if your next step needs its result, end the run; output_get reads its output by either id, task_stop stops it`,
+            };
+            return { content: [{ type: "text" as const, text: toYaml(moved) }], details, structuredContent: moved as never };
           } else {
             told(undefined);
           }
           const verdict = output.verdict(end.exitCode);
-          const status = bashStatus(end, verdict, params.timeout);
+          const status = bashStatus(end, verdict, params.timeout_seconds);
           const state = bashState(end, verdict);
           const shownView = output.view();
           const view: OutputView = {
@@ -277,7 +295,7 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
             line_count_by_channel: shownView.line_count_by_channel,
             ...(shownView.first_line !== undefined ? { first_line: shownView.first_line, last_line: shownView.last_line } : {}),
             ...(shownView.text !== undefined ? { text: shownView.text } : {}),
-            ...(end.how === "timeout" ? { note: `stopped at its timeout (${params.timeout} s): if it needs longer, start it with task_start` } : {}),
+            ...(end.how === "timeout" ? { note: `stopped at its timeout (${params.timeout_seconds} s): if it needs longer, start it with task_start` } : {}),
           };
           writer.ended(record.key, {
             state,

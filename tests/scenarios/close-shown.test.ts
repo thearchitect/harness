@@ -37,7 +37,7 @@ export const scenario = defineScenario({
     {
       name: "a command's view: Ctrl+D stops it, a second Ctrl+D kills it once it does not stop; an ended one is told",
       async run({ stand, clients: { tui } }) {
-        const shown = await started(stand, tui, { command: { command: STUBBORN, name: "stubborn", timeout_s: null, expect_s: null } }, "stubborn");
+        const shown = await started(stand, tui, { command: { command: STUBBORN, name: "stubborn", timeout_seconds: null, expected_seconds: null } }, "stubborn");
         await tui.press("\x1b[6;3~"); // Alt+PgDn: the task's view
         await tui.waitForText(() => tui.screen().selected === shown.id && tui.screen().zones.main.kind === "task");
 
@@ -62,9 +62,9 @@ export const scenario = defineScenario({
       async run({ stand, clients: { tui } }) {
         const never = join(stand.root, "never");
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "busy", prompt: "Work.", cwd: ".", mode: "build", expect_s: 3600 } } }] },
+          { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "busy", prompt: "Work.", cwd: ".", mode: "build", expected_seconds: 3600 } } }] },
           { text: "busy started" },
-          { agent: "busy", toolCalls: [{ name: "task_start", args: { command: { command: `while [ ! -e ${never} ]; do sleep 0.05; done`, name: "its-job", timeout_s: 600, expect_s: 600 } } }] },
+          { agent: "busy", toolCalls: [{ name: "task_start", args: { command: { command: `while [ ! -e ${never} ]; do sleep 0.05; done`, name: "its-job", timeout_seconds: 600, expected_seconds: 600 } } }] },
           { agent: "busy", text: "waiting for its job" },
           { text: "busy ended", on: "event" },
         ]);
@@ -89,7 +89,7 @@ export const scenario = defineScenario({
     {
       name: "the web: Ctrl+D on a command's view stops it, a second one kills it",
       async run({ stand, clients: { tui, web } }) {
-        const shown = await started(stand, tui, { command: { command: STUBBORN, name: "stubborn-web", timeout_s: null, expect_s: null } }, "stubborn-web");
+        const shown = await started(stand, tui, { command: { command: STUBBORN, name: "stubborn-web", timeout_seconds: null, expected_seconds: null } }, "stubborn-web");
         // the web window starts on a new session's folder: the session's tab, from the workspace
         await web.waitForScreen((screen) => screen.tabs.length > 0);
         await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" }).first().click();

@@ -1,9 +1,9 @@
 /**
  * A timer (extension/src/tasks/timer.ts, hub/src/schedules.ts) as the model meets it: started with
  * `task_start { timer }`, its end wakes the model in the mode it was started in — a run of its own,
- * `result-of` on its selector, `timer: <message>`; the hub keeps what waits in hub/schedules.json
+ * `result_of` on its selector, `timer: <message>`; the hub keeps what waits in hub/schedules.json
  * and, at a timer's time, starts the session's agent when none runs; a hub that starts after the
- * time starts it at once, and the end says how late it came.
+ * time starts it at once, and its task's `late_minutes` says how late it came.
  *   nix/check.sh tests/scenarios/timer.test.ts
  *
  * The product's own wall clock decides (an agent runs on the system's): a timer here ends a few
@@ -57,7 +57,7 @@ for (const mode of ["build", "plan"] as const) {
     const stand = await createStand();
     stands.push(stand);
     stand.script([
-      { toolCalls: [{ name: "task_start", args: { timer: { in_s: 3, message: "look at CI" } } }], on: "operator" },
+      { toolCalls: [{ name: "task_start", args: { timer: { in_seconds: 3, message: "look at CI" } } }], on: "operator" },
       { text: "set for later", on: "operator" },
       { text: "looked at CI", on: "event" },
     ]);
@@ -70,8 +70,8 @@ for (const mode of ["build", "plan"] as const) {
     await until(() => scheduled(stand).some((timer) => timer.taskId === "t1"), "the hub keeps the timer");
     await until(() => sent(stand).some((request) => request.includes("timer: look at CI")), "the timer's end reaches the model");
     const woken = sent(stand).find((request) => request.includes("timer: look at CI")) ?? "";
-    assert.ok(woken.includes(`mode=\\"${mode}\\"`) && woken.includes(`result-of=\\"t1\\"`), `a run of ${mode} for t1: ${woken.slice(-600)}`);
-    assert.ok(!woken.includes("late by"), "on time");
+    assert.ok(woken.includes(`mode=\\"${mode}\\"`) && woken.includes(`result_of=\\"t1\\"`), `a run of ${mode} for t1: ${woken.slice(-600)}`);
+    assert.ok(!woken.includes("late_minutes: "), "on time");
     await until(() => scheduled(stand).length === 0, "ended: the hub keeps nothing");
   });
 }
@@ -113,13 +113,13 @@ test("no agent runs at a timer's time: the hub starts it, and the timer's end wa
   assert.deepEqual(stand.requests(), [], "nothing runs before its time");
   await until(() => sent(stand).some((request) => request.includes("timer: look at CI")), "the hub started the session's agent at the timer's time");
   const woken = sent(stand).find((request) => request.includes("timer: look at CI")) ?? "";
-  assert.ok(woken.includes(`result-of=\\"t1\\"`) && !woken.includes("late by"), woken.slice(-600));
+  assert.ok(woken.includes(`result_of=\\"t1\\"`) && !woken.includes("late_minutes: "), woken.slice(-600));
   await until(() => scheduled(stand).length === 0, "ended: the hub keeps nothing");
 });
 
 test("a hub that starts after a timer's time starts its session's agent at once: the end says how late it came", async () => {
   const stand = await standWith(Date.now() - 2 * 60_000 - 5000);
   stand.script([{ text: "looked at CI", on: "event" }]);
-  await until(() => sent(stand).some((request) => request.includes("timer: look at CI (late by 2 min)")), "the late timer's end reaches the model");
+  await until(() => sent(stand).some((request) => request.includes("timer: look at CI") && request.includes("late_minutes: 2")), "the late timer's end reaches the model");
   await until(() => scheduled(stand).length === 0, "ended: the hub keeps nothing");
 });

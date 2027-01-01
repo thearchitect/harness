@@ -76,13 +76,13 @@ test("a subagent's flood of output keeps its parent's and its hub's memory bound
     const { agent } = await api.request("agent_start", { cwd: stand.project });
     const model = await client.follow(hub, agent.id);
 
-    const long = (n: number) => ({ name: "task_start", args: { command: { command: `sleep 600\n# ${String(n).repeat(LONG)}`, name: `long${n}`, timeout_s: null, expect_s: null } } });
+    const long = (n: number) => ({ name: "task_start", args: { command: { command: `sleep 600\n# ${String(n).repeat(LONG)}`, name: `long${n}`, timeout_seconds: null, expected_seconds: null } } });
     const flood = `seq 1 ${LINES} | while read i; do (echo "line $i of the flood, as nix store delete prints a store path"); done`;
     stand.script([
-      { toolCalls: [{ name: "bash", args: { command: 'echo "pid=$PPID"', timeout: 30 } }] },
-      { toolCalls: [long(1), long(2), long(3), { name: "task_start", args: { session: { subagent: true, name: "flood", prompt: "flood", cwd: ".", mode: "build", expect_s: 3600 } } }] },
+      { toolCalls: [{ name: "bash", args: { command: 'echo "pid=$PPID"', timeout_seconds: 30 } }] },
+      { toolCalls: [long(1), long(2), long(3), { name: "task_start", args: { session: { subagent: true, name: "flood", prompt: "flood", cwd: ".", mode: "build", expected_seconds: 3600 } } }] },
       { text: "delegated" },
-      { agent: "flood", toolCalls: [{ name: "task_start", args: { command: { command: flood, name: "flood-cmd", timeout_s: 900, expect_s: 900 } } }] },
+      { agent: "flood", toolCalls: [{ name: "task_start", args: { command: { command: flood, name: "flood-cmd", timeout_seconds: 900, expected_seconds: 900 } } }] },
       { agent: "flood", text: "flooding" },
       { agent: "flood", text: "flood report", on: "event" },
       { text: "got it", on: "event" },

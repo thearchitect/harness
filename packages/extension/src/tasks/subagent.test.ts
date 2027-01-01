@@ -13,9 +13,7 @@ import { initialHarnessState } from "#protocol/state.ts";
 import { cwdSessionsDir } from "#protocol/layout.ts";
 import type { ChildAgent, ChildAgents, ChildLaunch, ChildRecord } from "../host.ts";
 import { Journal } from "./journal.ts";
-import { OutputStores } from "./output-stores.ts";
-import { Logger } from "#protocol/log.ts";
-import { commandOutputPath, CommandOutputWriter } from "#store/command-output.ts";
+import { modelState, taskForModel, type Task } from "#protocol/tasks.ts";
 import { lastRunOutcome, Subagents, type SubagentStartOptions } from "./subagent.ts";
 import { TaskBook } from "./tasks.ts";
 import { ManualClock } from "#protocol/clock.ts";
@@ -110,7 +108,7 @@ function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> =
   const journal = new Journal();
   book.attach(pi);
   journal.attach(pi, ctx);
-  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir, outputs: new OutputStores({ dir: join(root, "commands"), log: new Logger("agent", () => undefined), retentionDays: () => 30 }), ...(clock !== undefined ? { clock } : {}) });
+  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir, ...(clock !== undefined ? { clock } : {}) });
 
   /** A task started, its prompt not sent yet. */
   const started = (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork"> & Partial<Pick<SubagentStartOptions, "expectMs" | "timeoutMs" | "mode">>) =>
@@ -137,18 +135,24 @@ function setup(clock?: ManualClock, answer: (text: string) => Promise<unknown> =
       { type: "agent_settled", aborted: false },
       { type: "harness_state", state: initialHarnessState() },
     );
-  /** The texts of the events the journal recorded. */
-  const events = () => entries.filter((entry) => entry.customType === "harness-event").map((entry) => String((entry.data as { text?: unknown }).text));
+  /** The events the journal recorded, as their texts and facts' reasons tell them: `<text> — <reason>`. */
+  const events = () =>
+    entries
+      .filter((entry) => entry.customType === "harness-event")
+      .map((entry) => entry.data as { text?: unknown; facts?: { reason?: unknown } })
+      .map((data) => `${String(data.text)}${data.facts?.reason !== undefined ? ` — ${String(data.facts.reason)}` : ""}`);
+  /** The facts of the events the journal recorded. */
+  const eventFacts = () => entries.filter((entry) => entry.customType === "harness-event").map((entry) => (entry.data as { facts?: Record<string, unknown> }).facts);
   /** The next launch is followed from a snapshot with a run of its own in flight, `early` coming before its start returns. */
   const launchRunning = (early: ChildRecord[]) => {
     launching = { running: true, early };
   };
-  return { root, sessionsDir, launches, prompts, calls, children, started, start, ends, takes, launchRunning, book, events, subagents };
+  return { root, sessionsDir, launches, prompts, calls, children, started, start, ends, takes, launchRunning, book, events, eventFacts, subagents };
 }
 
-test("past its expected time, and each time the time doubles, a subagent's event says how long it ran, its cost, its last line, its own tasks with their last lines", async () => {
+test("past its expected time, and each time the time doubles, a subagent's event says how long it ran, its cost, its last line; its own tasks are its task's rows", async () => {
   const clock = new ManualClock(1_000_000);
-  const { root, start, children, events } = setup(clock);
+  const { root, start, children, events, eventFacts, book } = setup(clock);
   const command = (id: string, name: string, state: "running" | "failed" | "done") => ({
     id,
     kind: "command" as const,
@@ -160,13 +164,6 @@ test("past its expected time, and each time the time doubles, a subagent's event
     facts: { command: name, cwd: root, outputBytes: 0, outputLines: 3, ...(state === "failed" ? { exitCode: 2 } : {}) },
   });
   const task = await start({ name: "long", cwd: root, expectMs: 600_000 });
-  // the subagent's own task's output, in its session's store as its agent writes it
-  const store = CommandOutputWriter.open(commandOutputPath(join(root, "commands"), task.facts.session), { log: new Logger("agent", () => undefined), keepAfter: 0 });
-  const { key } = store.begin({ kind: "task", task: "t1", toolCallId: "c1", command: "tests", startedAt: 0, terminal: false });
-  for (const [at, text] of [[1000, "compiling"], [2000, "3 passed"], [3000, "waiting for the server"]] as const) {
-    store.line(key, { at, channel: "stdout", text, bytes: text.length + 1 });
-  }
-  store.close();
   children.at(-1)?.say(
     { type: "agent_start" },
     { type: "harness_state", state: { ...initialHarnessState(), settled: false, tasks: [command("t1", "tests", "running"), command("t2", "lint", "failed"), command("t3", "build", "done")] } },
@@ -176,18 +173,17 @@ test("past its expected time, and each time the time doubles, a subagent's event
 
   clock.advance(600_000);
   await until(() => events().length === 1, "the event past its expected time");
-  assert.equal(
-    events()[0],
+  assert.equal(events()[0], `${task.id} @long runs past its expected time`);
+  assert.deepEqual(eventFacts()[0], { expected_seconds: 600, wall_time_seconds: 600, cost_usd: 1.25, last_line: "Running the tests again." });
+  const seen = taskForModel(book.get(task.id) as Task, clock.now()) as { facts: { tasks?: unknown } };
+  assert.deepEqual(
+    seen.facts.tasks,
     [
-      `${task.id} @long: running past its expected 600.0 s · 600.0 s · $1.250`,
-      "its last line: Running the tests again.",
-      "its tasks:",
-      `  t1 tests: running · 600.0 s · output_get ${task.id}/t1`,
-      "    1 +00:00:01.000 stdout compiling",
-      "    2 +00:00:02.000 stdout 3 passed",
-      "    3 +00:00:03.000 stdout waiting for the server",
-      `  t2 lint: failed (exit 2) · output_get ${task.id}/t2`,
-    ].join("\n"),
+      { id: "t1", name: "tests", title: "tests", state: "running" },
+      { id: "t2", name: "lint", title: "lint", state: "failed" },
+      { id: "t3", name: "build", title: "build", state: "done" },
+    ],
+    "its own tasks: rows of its task (output_get t3/t1 reads one)",
   );
 
   // 2×, 4×: one more each time the time doubles, none between
@@ -197,7 +193,7 @@ test("past its expected time, and each time the time doubles, a subagent's event
   clock.advance(1_199_999);
   clock.advance(1);
   await until(() => events().length === 3, "the event at four times its expected time");
-  assert.match(events()[2] ?? "", /running past its expected 600\.0 s · 2400\.0 s/);
+  assert.equal(eventFacts()[2]?.["wall_time_seconds"], 2400);
 });
 
 test("a subagent's timeout stops its work: its end says it was stopped by its timeout", async () => {
@@ -214,7 +210,7 @@ test("a subagent's timeout stops its work: its end says it was stopped by its ti
   );
   assert.equal(book.get(task.id)?.state, "stopped");
   assert.equal(book.get(task.id)?.stoppedBy, "timeout");
-  assert.match(events().at(-1) ?? "", /stopped by its timeout \(60 s\)/);
+  assert.equal(modelState(book.get(task.id) as Task), "timed-out", "its end: its task timed-out");
 });
 
 test("a subagent's agent that exits under its prompt's call: its exit ends the task, failed, told once; the call's failure after it adds nothing", async () => {
@@ -360,7 +356,7 @@ test("a later work of the same name continues its task (its id) and its session 
   ends();
   assert.equal(book.get(first.id)?.state, "done");
 
-  await assert.rejects(start({ name: "app", cwd: join(root, "web") }), /@app works in .*\/app: to go on with its work in .*\/web, fork it under a new name \(fork: "app"\)/);
+  await assert.rejects(start({ name: "app", cwd: join(root, "web") }), /@app works in .*\/app: to go on with its work in .*\/web, fork it under a new name \(forked_from: "app"\)/);
   assert.equal(launches.length, 2, "nothing started");
 });
 

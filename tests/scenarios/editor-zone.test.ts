@@ -30,7 +30,7 @@ export const scenario = defineScenario({
       name: "the TUI: a call's arguments show while written; PLANNING under the queue, over the field, its spinner turning",
       async run({ stand, clients: { tui } }) {
         // the queued message steers the run: the turn after the call answers it too
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: LONG, timeout: 600 } }], writing: "tui-args" }, { text: "ran it" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: LONG, timeout_seconds: 600 } }], writing: "tui-args" }, { text: "ran it" }]);
         await tui.type("run the long command");
         await tui.submit();
         // the command's start is drawn before the model has written all of it
@@ -145,7 +145,7 @@ export const scenario = defineScenario({
         );
         // the tool runs until both clients have seen its time counting
         const counted = join(stand.root, "counted");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -e ${counted} ]; do sleep 0.05; done; echo slept`, timeout: 600 } }] }, { text: "waited" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -e ${counted} ]; do sleep 0.05; done; echo slept`, timeout_seconds: 600 } }] }, { text: "waited" }]);
         await tui.type("wait a little");
         await tui.submit();
         const seconds = (text: string): number => Number(/Elapsed (\d+\.\d)s/.exec(text)?.[1] ?? "-1");

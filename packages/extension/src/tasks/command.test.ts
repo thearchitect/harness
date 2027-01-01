@@ -176,7 +176,7 @@ describe("command tasks", () => {
     const command = "seq 1 100; ls /nonexistent-x; echo after";
     const task = start(command, { name: "count", prepared: await prepareRun(command, shell) });
     const ended = await end(task.id);
-    assert.match(ended.event.text, new RegExp(`^${task.id} count: failed \\(exit \\d\\) · \\d+\\.\\d s$`), "its text: the head line");
+    assert.equal(ended.event.text, `${task.id} count ended`, "its text: a sentence; how it ended is its task's and its output's");
     const output = ended.event.output;
     assert.equal(output?.id, task.id);
     assert.equal(output?.state, "failed");
@@ -198,7 +198,7 @@ describe("command tasks", () => {
     assert.equal(task.facts.expectS, 1);
     await lineOf(task.id, /started/);
     clock.fire();
-    const overruns = (): Told["event"][] => told.map(({ event }) => event).filter((event) => /running past its expected 1\.0 s/.test(event.text));
+    const overruns = (): Told["event"][] => told.map(({ event }) => event).filter((event) => / runs past its expected time$/.test(event.text) && event.facts?.["expected_seconds"] === 1);
     const recent = overruns()[0];
     assert.ok(recent !== undefined, JSON.stringify(told.map(({ event }) => event.text)));
     assert.deepEqual(own(recent.output?.text), ["started"], "its output: the last lines");
@@ -222,7 +222,7 @@ describe("command tasks", () => {
     const { commands, told, start, end } = setup(clock);
     const task = start("sleep 30", { expectMs: 1000 });
     clock.fire();
-    const overrun = told.find(({ event }) => /running past its expected 1\.0 s/.test(event.text));
+    const overrun = told.find(({ event }) => / runs past its expected time$/.test(event.text));
     assert.ok(overrun !== undefined, JSON.stringify(told.map(({ event }) => event.text)));
     assert.equal(overrun.event.output?.note, "it has printed nothing since it started: neither you nor the operator sees its progress");
     commands.stop(task.id, "model");
@@ -325,12 +325,13 @@ describe("command tasks", () => {
     const { commands, told, start, end, lineOf } = setup();
     const task = start("echo starting; echo ready on 8080; echo ready again; sleep 30", { watch: [/ready/] });
     await lineOf(task.id, /ready again/);
-    const watchedLines = told.filter(({ event }) => event.facts?.line !== undefined);
+    const watchedLines = told.filter(({ event }) => event.facts?.["regex"] !== undefined);
     assert.deepEqual(
-      watchedLines.map(({ event, delivery }) => ({ line: event.facts?.line, delivery })),
+      watchedLines.map(({ event, delivery }) => ({ line: event.facts?.["text"], delivery })),
       [{ line: "ready on 8080", delivery: "told in build" }],
     );
-    assert.match(watchedLines[0]?.event.text ?? "", /printed a watched line: 2 \+\d{2}:\d{2}:\d{2}\.\d{3} stdout ready on 8080$/);
+    assert.match(watchedLines[0]?.event.text ?? "", /printed a line its watch matched$/);
+    assert.deepEqual([watchedLines[0]?.event.facts?.["line_number"], watchedLines[0]?.event.facts?.["channel"]], [2, "stdout"], "the line as the model reads it: its number and channel");
     commands.stop(task.id, "model");
     await end(task.id);
   });
@@ -425,7 +426,7 @@ describe("command tasks", () => {
       assert.equal(ended.state, "done");
       assert.equal(ended.facts.exitCode, 0);
       assert.equal(ended.facts.outputLines, 0, "a terminal has no lines");
-      assert.match(event.text, /^t1 .*: done \(exit 0\) · [\d.]+ s$/);
+      assert.match(event.text, /^t1 .* ended$/);
       assert.deepEqual(event.output?.screen, { columns: 30, rows: 6, cursor_column: 1, cursor_row: 4, alternate_screen_shown: false });
       assert.equal(event.output?.text, "1│one\n2│two\n3│a-terminal", "the empty rows at its end cut");
       const store = outputs.own();
@@ -446,7 +447,8 @@ describe("command tasks", () => {
       const rowTold = nextTold();
       commands.send(task.id, "ada\r");
       await watched(rowTold, "the watched row told");
-      assert.match(told.at(-1)?.event.text ?? "", /^t1 .* shows a watched row: 2│hello ada$/);
+      assert.match(told.at(-1)?.event.text ?? "", /^t1 .* shows a row its watch matched$/);
+      assert.deepEqual([told.at(-1)?.event.facts?.["screen_row"], told.at(-1)?.event.facts?.["text"]], [2, "hello ada"]);
       const now = commands.view(task.id);
       assert.equal(now.state, "running");
       assert.equal(now.text, "1│name? ada\n2│hello ada\n3│\n4│\n5│");
@@ -454,7 +456,7 @@ describe("command tasks", () => {
       const { task: ended, event } = await end(task.id);
       assert.equal(ended.state, "stopped");
       assert.equal(event.output?.state, "stopped");
-      assert.equal(told.filter((one) => /watched row/.test(one.event.text)).length, 1, "once");
+      assert.equal(told.filter((one) => /row its watch matched/.test(one.event.text)).length, 1, "once");
     });
 
     test("a resize reaches the program and the store; settled answers once it has drawn; an ended task's screen is its changes replayed", async () => {
@@ -499,7 +501,11 @@ describe("command tasks", () => {
         }
       };
     };
-    const reason = (id: string): RegExp => new RegExp(`^${id} .*: failed · [\\d.]+ s — its output could not be handled: the mask broke$`);
+    /** Its end's event says it ended, its facts why. */
+    const failedWhy = (event: { text: string; facts?: Record<string, unknown> }, id: string): void => {
+      assert.match(event.text, new RegExp(`^${id} .* ended$`));
+      assert.equal(event.facts?.["reason"], "its output could not be handled: the mask broke");
+    };
 
     test("its lines: the task failed with the reason, logged, its group stopped, nothing unmasked kept", async () => {
       const { start, end, logged, linesOf } = setup();
@@ -507,7 +513,7 @@ describe("command tasks", () => {
       const task = start("echo fine; echo boom; sleep 600", { mask: breaksAt(1) });
       const { task: ended, event } = await watched(end(task.id), "its end");
       assert.equal(ended.state, "failed");
-      assert.match(event.text, reason(task.id));
+      failedWhy(event, task.id);
       assert.ok(!linesOf(task.id).join("\n").includes("boom"), "nothing of what the mask could not take");
       const record = logged.find((one) => one.event === "task_output_failed");
       assert.equal(record?.task, task.id);
@@ -520,7 +526,7 @@ describe("command tasks", () => {
       const task = start("printf boom; sleep 600", { mask: breaksAt(2) });
       const { task: ended, event } = await watched(end(task.id), "its end");
       assert.equal(ended.state, "failed");
-      assert.match(event.text, reason(task.id));
+      failedWhy(event, task.id);
     });
 
     test("its terminal: the same", async () => {
@@ -528,7 +534,7 @@ describe("command tasks", () => {
       const task = start("echo boom; sleep 600", { tty: { cols: 40, rows: 5 }, mask: breaksAt(1) });
       const { task: ended, event } = await watched(end(task.id), "its end");
       assert.equal(ended.state, "failed");
-      assert.match(event.text, reason(task.id));
+      failedWhy(event, task.id);
       assert.ok(!(event.output?.text ?? "").includes("boom"), "its screen never shows it");
       const store = outputs.own();
       assert.ok(!JSON.stringify(store.terminalEvents(store.find({ task: task.id })?.key ?? -1)).includes("boom"), "nor the store");

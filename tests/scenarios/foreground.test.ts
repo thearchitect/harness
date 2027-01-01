@@ -64,7 +64,7 @@ function results(model: AgentModel): number {
 }
 
 /** A task_start of a subagent on Claude Code (the fake). */
-const builder = (name: string, prompt: string, more: Record<string, unknown>) => ({ name: "task_start", args: { session: { subagent: true, name, prompt, cwd: ".", model: "claude-code/opus:medium", mode: "build", expect_s: 3600, ...more } } });
+const builder = (name: string, prompt: string, more: Record<string, unknown>) => ({ name: "task_start", args: { session: { subagent: true, name, prompt, cwd: ".", model: "claude-code/opus:medium", mode: "build", expected_seconds: 3600, ...more } } });
 
 /** A client's model of the session drawn from its journal, to the agent's leaf (attached again) or to the file's end (stored), through a store of its own. */
 async function fromJournal(raw: RawDriver, model: AgentModel, file: string): Promise<AgentModel> {
@@ -113,8 +113,8 @@ export const scenario = defineScenario({
         assert.ok(session?.sessionFile !== undefined);
         await tui.workbench.openSession(tui.client.home ?? "", { id: session.sessionId, path: session.sessionFile, cwd: stand.project });
         const go = join(stand.root, "go");
-        stand.claude([{ text: "working on it", toolCalls: [{ name: "bash", args: { command: waitFor(go), timeout: 600 } }] }, { text: "finished" }]);
-        stand.script([{ toolCalls: [builder("builder", "build the thing", { foreground: true })] }, { text: "reviewed" }]);
+        stand.claude([{ text: "working on it", toolCalls: [{ name: "bash", args: { command: waitFor(go), timeout_seconds: 600 } }] }, { text: "finished" }]);
+        stand.script([{ toolCalls: [builder("builder", "build the thing", { in_foreground: true })] }, { text: "reviewed" }]);
         await raw.api.call(agent, { type: "harness_prompt", text: "delegate in the foreground", mode: "build" });
         await until(model, () => laned(model).some((item) => text(item).includes("working on it")));
         const task = model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.facts.foreground === true && candidate.state === "running");
@@ -210,8 +210,8 @@ export const scenario = defineScenario({
         stand.script([
           {
             toolCalls: [
-              builder("part-one", "part one", { foreground: true }),
-              builder("part-two", "part two", { foreground: true }),
+              builder("part-one", "part one", { in_foreground: true }),
+              builder("part-two", "part two", { in_foreground: true }),
             ],
           },
           { text: "both done" },

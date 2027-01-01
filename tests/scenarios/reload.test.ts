@@ -136,7 +136,7 @@ test("a changed AGENTS.md reloads by itself: idle at once; during a run each new
   await tui.waitForText(() => changed() === undefined);
 
   stand.script([
-    { toolCalls: [{ name: "bash", args: { command: "echo working", timeout: 600 } }], until: "rules written" },
+    { toolCalls: [{ name: "bash", args: { command: "echo working", timeout_seconds: 600 } }], until: "rules written" },
     { text: "working by the new rule" },
   ]);
   await tui.type("go");
@@ -245,7 +245,7 @@ test("a task printing across a reload: the agent stays up, the task's output who
   /** Whether the agent died: of an error nothing caught, or its exit as its hub saw it. */
   const crashed = (): boolean => readLogs(stand.layout.log, { sources: ["agent", "hub"] }).some((record) => record.event === "uncaught" || record.event === "agent_exit");
   stand.script([
-    { toolCalls: [{ name: "task_start", args: { command: { command: `echo before; read line < ${gate}; echo "$line"; echo after`, name: "printer", timeout_s: 600, expect_s: 600 } } }] },
+    { toolCalls: [{ name: "task_start", args: { command: { command: `echo before; read line < ${gate}; echo "$line"; echo after`, name: "printer", timeout_seconds: 600, expected_seconds: 600 } } }] },
     { text: "started the printer" },
     { text: "seen the printer's end", on: "event" },
   ]);
@@ -261,7 +261,7 @@ test("a task printing across a reload: the agent stays up, the task's output who
   await tui.waitForText((text) => text.includes("seen the printer's end") || crashed());
   assert.equal(crashed(), false, "the agent lives on");
   const told = JSON.stringify(stand.requests().at(-1));
-  assert.match(told, /t1 printer: done \(exit 0\)/);
+  assert.match(told, /text: t1 printer ended\\n[^]*state: done/);
   assert.match(told, /before.*middle.*after/, "its output whole");
   assert.equal(model(tui)?.state.tasks.find((task) => task.id === "t1")?.state, "done");
 });

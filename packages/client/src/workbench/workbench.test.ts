@@ -326,7 +326,7 @@ describe("a task in a terminal shown", () => {
     // a program that writes, raw and in hex, every byte it reads
     const program = "stty raw -echo; printf 'ready\\r\\n'; while :; do c=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' '); printf '%s ' \"$c\"; done";
     stand.script([
-      { toolCalls: [{ name: "task_start", args: { command: { command: program, name: "reader", timeout_s: null, expect_s: null, tty: { cols: 40, rows: 5 } } } }] },
+      { toolCalls: [{ name: "task_start", args: { command: { command: program, name: "reader", timeout_seconds: null, expected_seconds: null, terminal: { columns: 40, rows: 5 } } } }] },
       { text: "started" },
     ]);
     const client = new ClientModel(memoryStore());

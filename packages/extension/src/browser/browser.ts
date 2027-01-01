@@ -241,22 +241,25 @@ export function userAgentOf(executable: string): Promise<string> {
   });
 }
 
+/** A page as the model is told it (show): its address, title and outline, whether it was still loading or its outline was cut. */
+export type PageView = { url: string; title: string; still_loading?: true; outline_cut?: true; outline: string };
+
 /** The page as the operator sees it: URL, title and outline, after it settled. */
-export async function describe(page: Page): Promise<string> {
-  let settled: string;
+export async function describe(page: Page): Promise<PageView> {
+  let loading: boolean;
   try {
     await page.waitForLoadState("networkidle", { timeout: SETTLE_TIMEOUT_MS });
-    settled = "";
+    loading = false;
   } catch (error) {
     if (error instanceof errors.TimeoutError) {
-      settled = "\n(the page was still loading)";
+      loading = true;
     } else {
       throw error;
     }
   }
   const outline = await page.locator("body").ariaSnapshot();
-  const shown = outline.length > OUTLINE_LIMIT ? `${outline.slice(0, OUTLINE_LIMIT)}\n[outline truncated]` : outline;
-  return `Window open at ${page.url()} - "${await page.title()}"${settled}\n${shown}`;
+  const cut = outline.length > OUTLINE_LIMIT;
+  return { url: page.url(), title: await page.title(), ...(loading ? { still_loading: true } : {}), ...(cut ? { outline_cut: true } : {}), outline: cut ? outline.slice(0, OUTLINE_LIMIT) : outline };
 }
 
 /** The DevTools target of a page (a session of its own, detached at once). */

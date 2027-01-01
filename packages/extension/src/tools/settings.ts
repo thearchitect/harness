@@ -21,6 +21,10 @@ import type { DocumentFile } from "#store/document-file.ts";
 import type { HubRequests } from "../host.ts";
 import { mcSet, mcView, type McPaths, type ResolveRef } from "../magic-context/config.ts";
 import type { OwnToolDefinition } from "../core/tool-texts.ts";
+import { toYaml, yamlOr } from "../core/yaml.ts";
+
+/** A change as settings_set takes it from the model: the protocol's, its revision `if_revision`. */
+type ModelChange = Omit<SettingChange, "ifRevision"> & { if_revision: string };
 
 /** The groups a setting's rows are read from, and why one could not be (the client gone). */
 export type SettingsRead = { rows: SettingRow[]; unavailable: { group: SettingGroup; reason: string }[] };
@@ -340,7 +344,7 @@ const Row = Type.Object({
   revision: Type.String(),
   default: Type.Optional(Type.Unknown()),
   description: Type.String(),
-  byHand: Type.Optional(Type.Boolean()),
+  changed_by_hand_only: Type.Optional(Type.Boolean()),
 });
 const ReadOutput = Type.Object({ rows: Type.Array(Row), unavailable: Type.Array(Type.Object({ group: Group, reason: Type.String() })) });
 const Outcome = Type.Object({
@@ -353,11 +357,11 @@ const Outcome = Type.Object({
   reason: Type.Optional(Type.String()),
 });
 
-/** A read's answer: its rows as text for the model, and whole for scripts. */
+/** A read's answer: its rows as the model reads them (the protocol's `byHand` a statement), YAML for the model and whole for scripts. */
 function readResult(read: SettingsRead): { content: { type: "text"; text: string }[]; details: undefined; structuredContent: never } {
-  const lines = read.rows.map((each) => `${each.group} ${each.key}: ${each.value !== undefined ? JSON.stringify(each.value) : "(unset)"}${each.byHand === true ? " [by hand]" : ""} — ${each.description}`);
-  const missing = read.unavailable.map((each) => `${each.group}: no values — ${each.reason}`);
-  return { content: [{ type: "text", text: [...lines, ...missing].join("\n") }], details: undefined, structuredContent: read as never };
+  const rows = read.rows.map(({ byHand, ...row }) => ({ ...row, ...(byHand === true ? { changed_by_hand_only: true } : {}) }));
+  const answer = { rows, unavailable: read.unavailable };
+  return { content: [{ type: "text", text: yamlOr(answer, "No settings match.") }], details: undefined, structuredContent: answer as never };
 }
 
 /** The three tools of the namespace, their texts the instruction set's. */
@@ -392,7 +396,7 @@ export function settingsTools(owners: SettingsOwners): OwnToolDefinition<TSchema
       label: "Change settings",
       parameters: Type.Object({
         changes: Type.Array(
-          Type.Object({ key: Type.String(), group: Type.Optional(Group), value: Type.Optional(Type.Unknown()), ifRevision: Type.String() }),
+          Type.Object({ key: Type.String(), group: Type.Optional(Group), value: Type.Optional(Type.Unknown()), if_revision: Type.String() }),
           { minItems: 1 },
         ),
       }),
@@ -400,23 +404,10 @@ export function settingsTools(owners: SettingsOwners): OwnToolDefinition<TSchema
       exposure: "codemode",
       namespace: SETTINGS_NAMESPACE,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-      async execute(_id, params: { changes: SettingChange[] }) {
-        const outcomes = await owners.set(params.changes);
-        const text = outcomes
-          .map((outcome) => {
-            switch (outcome.outcome) {
-              case "applied":
-                return `${outcome.key}: applied${outcome.client !== undefined ? ` in client ${outcome.client}` : ""}`;
-              case "conflict":
-                return `${outcome.key}: conflict — changed meanwhile, now ${outcome.value !== undefined ? JSON.stringify(outcome.value) : "(unset)"} (revision ${outcome.revision})`;
-              case "refused":
-                return `${outcome.key}: refused — ${outcome.reason}`;
-              default:
-                throw new Error(`unknown outcome ${JSON.stringify(outcome satisfies never)}`);
-            }
-          })
-          .join("\n");
-        return { content: [{ type: "text", text }], details: undefined, structuredContent: { outcomes } as never };
+      async execute(_id, params: { changes: ModelChange[] }) {
+        // the protocol's change names its revision `ifRevision`
+        const outcomes = await owners.set(params.changes.map(({ if_revision, ...change }) => ({ ...change, ifRevision: if_revision })));
+        return { content: [{ type: "text", text: toYaml({ outcomes }) }], details: undefined, structuredContent: { outcomes } as never };
       },
     },
   ] as OwnToolDefinition<TSchema>[];

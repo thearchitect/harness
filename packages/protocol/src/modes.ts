@@ -35,14 +35,14 @@ export function causeText(cause: RunCause | undefined): string {
   }
 }
 
-/** A cause as the selector names it: `result-of="t5"`, `event-of="quake-alerts"`. */
+/** A cause as the selector names it: `result_of="t5"`, `event_of="quake-alerts"`. */
 function causeAttribute(cause: RunCause | undefined): string {
   if (cause === undefined) {
     return "";
   } else if ("task" in cause) {
-    return ` result-of="${cause.task}"`;
+    return ` result_of="${cause.task}"`;
   } else {
-    return ` event-of="${cause.event}"`;
+    return ` event_of="${cause.event}"`;
   }
 }
 
@@ -66,7 +66,7 @@ function escapedAttribute(value: string): string {
 
 /**
  * The selector message that opens each run: the system prompt applies the named mode policy, a
- * subagent's role with it (its name and its agent's session, `parent-session`), the machine the operator writes from (a subagent's: its agent's
+ * subagent's role with it (its name and its agent's session, `parent_session`), the machine the operator writes from (a subagent's: its agent's
  * operator's), what started the run, and the session whose message started or steered it (`from`:
  * another session's words, never the operator's).
  */
@@ -75,7 +75,7 @@ export function modeSelector(mode: RunMode, role: SessionRole, cause?: RunCause,
     case "agent":
       return `<active-mode mode="${mode}"${machineAttribute(machine)}${fromAttribute(from)}${causeAttribute(cause)} />`;
     case "subagent":
-      return `<active-mode mode="${mode}" role="subagent" name="${role.name}" parent-session="${escapedAttribute(role.parent)}"${machineAttribute(machine)}${fromAttribute(from)}${causeAttribute(cause)} />`;
+      return `<active-mode mode="${mode}" role="subagent" name="${role.name}" parent_session="${escapedAttribute(role.parent)}"${machineAttribute(machine)}${fromAttribute(from)}${causeAttribute(cause)} />`;
     default:
       throw new Error(`unknown session role: ${JSON.stringify(role satisfies never)}`);
   }

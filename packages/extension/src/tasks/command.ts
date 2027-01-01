@@ -17,9 +17,10 @@ import { systemClock, type Clock } from "#protocol/clock.ts";
 import { errorFields, type Logger } from "#protocol/log.ts";
 import type { OutputState, OutputView } from "#protocol/output-view.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { taskLabel, taskResult, type CommandFacts, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
+import { taskEndText, taskLabel, type CommandFacts, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
 import type { CommandEnd, CommandOutputWriter, CommandRow } from "#store/command-output.ts";
-import { commandSeconds, countsView, formatLine } from "../tools/output-view.ts";
+import { channelName, commandSeconds, countsView, formatLine } from "../tools/output-view.ts";
+import { terminalText } from "#protocol/terminal-text.ts";
 import type { Prepared } from "../tools/record.ts";
 import { acksOf, channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, letGo, RECENT_MS, spawnShell, STOP_GRACE_MS, type Channel, type OutputCounts, type OutputLine, type Spawner } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
@@ -520,7 +521,7 @@ export class Commands {
     for (const pattern of [...proc.watchers]) {
       if (pattern.test(line.text)) {
         proc.watchers = proc.watchers.filter((candidate) => candidate !== pattern);
-        this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} printed a watched line: ${formatLine(line, startedAt)}`, facts: { pattern: pattern.source, line: line.text }, task: proc.task, mode: proc.task.resultMode });
+        this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} printed a line its watch matched`, facts: { regex: pattern.source, line_number: line.number, channel: channelName(line), text: terminalText(line.text) }, task: proc.task, mode: proc.task.resultMode });
       } else {
         // no match on this line
       }
@@ -535,7 +536,7 @@ export class Commands {
       if (at >= 0) {
         const row = rows[at] ?? "";
         proc.watchers = proc.watchers.filter((candidate) => candidate !== pattern);
-        this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} shows a watched row: ${at + 1}│${row}`, facts: { pattern: pattern.source, row: at + 1, line: row }, task: proc.task, mode: proc.task.resultMode });
+        this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} shows a row its watch matched`, facts: { regex: pattern.source, screen_row: at + 1, text: row }, task: proc.task, mode: proc.task.resultMode });
       } else {
         // no row matches it now
       }
@@ -591,12 +592,14 @@ export class Commands {
       return; // ended, or being stopped
     } else {
       const now = this.clock.now();
-      const head = `${proc.task.id} ${taskLabel(proc.task)}: running past its expected ${commandSeconds(expectMs)} · ${commandSeconds(now - proc.task.startedAt)}`;
+      // how long it runs and how quiet it is are its output's fields
+      const head = `${proc.task.id} ${taskLabel(proc.task)} runs past its expected time`;
+      const facts = { expected_seconds: Math.round(expectMs / 1000) };
       switch (io.kind) {
         case "tty": {
           const quiet = now - io.run.lastWrittenAt;
           const output = { ...this.ttyView(proc, io.run, { styles: false, trim: false }), quiet_seconds: Math.round(quiet / 1000) };
-          this.journal.emit({ source: "task", text: head, output, facts: { expectS: Math.round(expectMs / 1000), quietS: Math.round(quiet / 1000) }, task: proc.task, mode: proc.task.resultMode });
+          this.journal.emit({ source: "task", text: head, output, facts, task: proc.task, mode: proc.task.resultMode });
           break;
         }
         case "lines": {
@@ -608,7 +611,7 @@ export class Commands {
             recent_line_count: io.output.recentLineCount(now),
             ...(lastLineAt === undefined ? { note: "it has printed nothing since it started: neither you nor the operator sees its progress" } : {}),
           };
-          this.journal.emit({ source: "task", text: head, output, facts: { expectS: Math.round(expectMs / 1000), quietS: Math.round(quiet / 1000) }, task: proc.task, mode: proc.task.resultMode });
+          this.journal.emit({ source: "task", text: head, output, facts, task: proc.task, mode: proc.task.resultMode });
           break;
         }
         default:
@@ -651,7 +654,7 @@ export class Commands {
         },
       };
       this.book.record(proc.task);
-      this.tellEnd(proc, this.endHead(proc), this.ttyView(proc, run, { styles: false, trim: true }));
+      this.tellEnd(proc, this.ttyView(proc, run, { styles: false, trim: true }));
     }
   }
 
@@ -688,30 +691,22 @@ export class Commands {
       },
     };
     this.book.record(proc.task);
-    this.tellEnd(proc, this.endHead(proc), this.linesView(proc, lines.output));
+    this.tellEnd(proc, this.linesView(proc, lines.output));
   }
 
   /**
-   * The head of its end's event: what it ended as and how long it ran; a broken output ended it
-   * failed, whatever its exit, and says why.
+   * Its end's event, and whoever waits for it in this process; its end in the store, for whoever
+   * reads it without this process. How it ended is its task's and its output's; a broken output
+   * ended it failed, whatever its exit, and its event's `reason` says why.
    */
-  private endHead(proc: Proc): string {
-    const seconds = commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt);
-    if (proc.failure !== undefined && proc.task.state === "failed") {
-      return `${proc.task.id} ${taskLabel(proc.task)}: failed · ${seconds} — its output could not be handled: ${proc.failure}`;
-    } else {
-      return `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${seconds}`;
-    }
-  }
-
-  /** Its end's event, and whoever waits for it in this process; its end in the store, for whoever reads it without this process. */
-  private tellEnd(proc: Proc, text: string, output?: OutputView): void {
+  private tellEnd(proc: Proc, output?: OutputView): void {
     const io = proc.io;
     const writer = io.kind === "tty" ? io.run.record.writer : io.output.record.writer;
     writer.ended(proc.key, storedEnd(proc.task));
+    const broken = proc.failure !== undefined && proc.task.state === "failed" ? { reason: `its output could not be handled: ${proc.failure}` } : undefined;
     // stopped with its subagent's work by the agent that gave it: nobody waits for its end
     proc.endEvent = this.journal.emit(
-      { source: "task", text, ...(output !== undefined ? { output } : {}), task: proc.task, mode: proc.task.resultMode },
+      { source: "task", text: taskEndText(proc.task), ...(output !== undefined ? { output } : {}), ...(broken !== undefined ? { facts: broken } : {}), task: proc.task, mode: proc.task.resultMode },
       proc.task.stoppedBy === "agent" ? { tellNobody: true } : {},
     );
     for (const listener of proc.listeners) {
@@ -776,7 +771,7 @@ export class Commands {
       }
       proc.task = { ...proc.task, state: proc.task.state === "stopped" ? "stopped" : "failed" };
       this.book.record(proc.task);
-      this.tellEnd(proc, this.endHead(proc));
+      this.tellEnd(proc);
     }
   }
 
@@ -880,7 +875,7 @@ export class Commands {
       } else {
         const ended: CommandTask = { ...task, state: "stopped", stoppedBy: "session", endedAt: this.clock.now() };
         this.book.record(ended);
-        this.journal.emit({ source: "task", text: `${ended.id} ${taskLabel(ended)}: ${taskResult(ended, "you")}`, task: ended, mode: ended.resultMode });
+        this.journal.emit({ source: "task", text: taskEndText(ended), task: ended, mode: ended.resultMode });
       }
     }
   }

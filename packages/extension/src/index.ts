@@ -265,7 +265,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     operatorMachine: () => operatorMachine,
     publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
     sessionsDir: layoutOf(host.dataDir).sessions,
-    outputs,
   });
   const layout = layoutOf(host.dataDir);
   let live: Live | undefined;

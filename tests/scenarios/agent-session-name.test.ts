@@ -32,7 +32,7 @@ export const scenario = defineScenario({
                 args: {
                   code: [
                     "const read = await tools.settings_get({ keys: ['session.name'] });",
-                    "const set = await tools.settings_set({ changes: [{ key: 'session.name', value: ['agent', 'named'].join(' '), ifRevision: read.rows[0].revision }] });",
+                    "const set = await tools.settings_set({ changes: [{ key: 'session.name', value: ['agent', 'named'].join(' '), if_revision: read.rows[0].revision }] });",
                     "text(set.outcomes.map((each) => `${each.key} ${each.outcome}`).join('\\n'));",
                   ].join("\n"),
                 },

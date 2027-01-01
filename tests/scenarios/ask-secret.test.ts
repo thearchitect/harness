@@ -68,8 +68,8 @@ export const scenario = defineScenario({
         stand.script([
           {
             toolCalls: [
-              { name: "bash", args: { command: "printf 'got %s\\n' \"$TOKEN\"", timeout: 10 } },
-              { name: "codemode", args: { code: "const run = await tools.bash({ command: 'printf \"nested %s\\\\n\" \"$TOKEN\"', timeout: 10 }); text(run.stdout);" } },
+              { name: "bash", args: { command: "printf 'got %s\\n' \"$TOKEN\"", timeout_seconds: 10 } },
+              { name: "codemode", args: { code: "const run = await tools.bash({ command: 'printf \"nested %s\\\\n\" \"$TOKEN\"', timeout_seconds: 10 }); text(run.stdout);" } },
             ],
           },
           { text: "printed it" },

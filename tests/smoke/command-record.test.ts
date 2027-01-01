@@ -76,9 +76,9 @@ describe("commands are recorded whole", { skip }, () => {
     stand.script([
       {
         toolCalls: [
-          { name: "bash", args: { command: 'seq 1 30 | grep "^2"; ls /nonexistent-x 2>/dev/null; echo "exit $?"', timeout: 600 } },
-          { name: "codemode", args: { code: 'const r = await tools.bash({ command: "printf \'{\\\\\\"a\\\\\\": 1}\\\\n\' | cat", timeout: 600 }); text(r.stdout);' } },
-          { name: "task_start", args: { command: { command: heldUntil(go, "seq 1 5 | head -2"), name: "head", timeout_s: 60, expect_s: 30 } } },
+          { name: "bash", args: { command: 'seq 1 30 | grep "^2"; ls /nonexistent-x 2>/dev/null; echo "exit $?"', timeout_seconds: 600 } },
+          { name: "codemode", args: { code: 'const r = await tools.bash({ command: "printf \'{\\\\\\"a\\\\\\": 1}\\\\n\' | cat", timeout_seconds: 600 }); text(r.stdout);' } },
+          { name: "task_start", args: { command: { command: heldUntil(go, "seq 1 5 | head -2"), name: "head", timeout_seconds: 60, expected_seconds: 30 } } },
         ],
       },
       { text: "read" },
@@ -125,9 +125,9 @@ describe("commands are recorded whole", { skip }, () => {
     stand.script([
       {
         toolCalls: [
-          { name: "bash", args: { command: "seq 1 3 > out.txt; printf 'a\\0b' > bin; echo after", timeout: 600 } },
-          { name: "codemode", args: { code: "const r = await tools.bash({ command: \"printf 'ok\\\\n'; printf '\\\\0\\\\001\\\\n'; echo after\", timeout: 600 }); text(r.stdout);" } },
-          { name: "task_start", args: { command: { command: heldUntil(go, "echo hidden > hidden.log 2>&1; echo shown"), name: "redirect", timeout_s: 60, expect_s: 30 } } },
+          { name: "bash", args: { command: "seq 1 3 > out.txt; printf 'a\\0b' > bin; echo after", timeout_seconds: 600 } },
+          { name: "codemode", args: { code: "const r = await tools.bash({ command: \"printf 'ok\\\\n'; printf '\\\\0\\\\001\\\\n'; echo after\", timeout_seconds: 600 }); text(r.stdout);" } },
+          { name: "task_start", args: { command: { command: heldUntil(go, "echo hidden > hidden.log 2>&1; echo shown"), name: "redirect", timeout_seconds: 60, expected_seconds: 30 } } },
         ],
       },
       { text: "read" },

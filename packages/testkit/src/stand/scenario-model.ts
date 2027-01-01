@@ -93,7 +93,7 @@ function startedByEvent(context: { messages: Message[] }): boolean {
     const content = typeof message.content === "string" ? message.content : Array.isArray(message.content) ? message.content.map((block) => (block.type === "text" ? block.text : "")).join("") : "";
     const selector = /<active-mode [^>]*\/>/.exec(content)?.[0];
     if (selector !== undefined) {
-      return / (result-of|event-of)="/.test(selector);
+      return / (result_of|event_of)="/.test(selector);
     } else {
       // not a selector
     }

@@ -70,7 +70,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { web } }) {
         // the run waits at a bash call until the test lets it go
         const go = join(stand.project, "web-queue-go");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -f ${go} ]; do sleep 0.05; done`, timeout: 600 } }] }, { text: "waited in the web" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -f ${go} ]; do sleep 0.05; done`, timeout_seconds: 600 } }] }, { text: "waited in the web" }]);
         await web.type("wait for me");
         await web.submit();
         await web.waitForText((text) => text.includes("web-queue-go")); // its bash call is on
@@ -609,7 +609,7 @@ export const scenario = defineScenario({
     {
       name: "a command's view has no chat bottom: no field, no footer; Esc goes back to the session and its field",
       async run({ stand, clients: { web } }) {
-        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo task-view-output", timeout_s: 30, expect_s: 30 } } }] }, { text: "started" }]);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo task-view-output", timeout_seconds: 30, expected_seconds: 30 } } }] }, { text: "started" }]);
         await web.type("start it");
         await web.submit();
         await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.glyph === "✓"));
@@ -630,7 +630,7 @@ export const scenario = defineScenario({
       name: "a command's view shows its output as a terminal's lines would: a progress line written over, no escapes",
       async run({ stand, clients: { web } }) {
         const command = "printf 'fetch 10%%\\rfetch 100%%\\n\\033[33mWARN\\033[0m colored\\n'";
-        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: 30, expect_s: 30 } } }] }, { text: "started" }]);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_seconds: 30, expected_seconds: 30 } } }] }, { text: "started" }]);
         await web.type("start the printf");
         await web.submit();
         await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.label.startsWith("printf") && item.glyph === "✓"));
@@ -648,7 +648,7 @@ export const scenario = defineScenario({
     {
       name: "a command's view of 200 000 lines: a window of them, opened at the end, its page no taller than a browser scrolls, its start one key away",
       async run({ stand, clients: { web } }) {
-        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "seq 1 200000", timeout_s: 60, expect_s: 60 } } }] }, { text: "started" }]);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "seq 1 200000", timeout_seconds: 60, expected_seconds: 60 } } }] }, { text: "started" }]);
         await web.type("start the seq");
         await web.submit();
         await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.label.startsWith("seq") && item.glyph === "✓"));
@@ -670,8 +670,8 @@ export const scenario = defineScenario({
       async run({ stand, clients: { web } }) {
         const long = `echo ${"a-rather-long-argument ".repeat(6).trim()}`;
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { command: { command: long, timeout_s: 30, expect_s: 30 } } }] },
-          { toolCalls: [{ name: "task_start", args: { command: { command: "exit 3", timeout_s: 30, expect_s: 30 } } }] },
+          { toolCalls: [{ name: "task_start", args: { command: { command: long, timeout_seconds: 30, expected_seconds: 30 } } }] },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "exit 3", timeout_seconds: 30, expected_seconds: 30 } } }] },
           { text: "both started" },
         ]);
         await web.type("start two tasks");

@@ -28,13 +28,13 @@ const CALLS: { name: string; args: Record<string, unknown>; title: string; web?:
       assert.ok(colors.keyword !== undefined && colors.keyword !== colors.plain, `the keyword colored apart: ${JSON.stringify(colors)}`);
     },
   },
-  { name: "bash", args: { command: "echo rows", timeout: 600 }, title: "$ echo rows" },
+  { name: "bash", args: { command: "echo rows", timeout_seconds: 600 }, title: "$ echo rows" },
   { name: "grep", args: { pattern: "sum", path: "src" }, title: "grep /sum/ in src" },
   { name: "find", args: { pattern: "*.ts", path: "src" }, title: "find *.ts in src" },
   { name: "ls", args: { path: "src" }, title: "ls src" },
   {
     name: "task_start",
-    args: { command: { command: "echo started", timeout_s: 30, expect_s: 30 } },
+    args: { command: { command: "echo started", timeout_seconds: 30, expected_seconds: 30 } },
     title: "task_start echo started · ≤ 30s",
     // its facts in a line; its YAML once clicked
     async web(web) {
@@ -49,7 +49,7 @@ const CALLS: { name: string; args: Record<string, unknown>; title: string; web?:
   },
   {
     name: "codemode",
-    args: { code: "const listed = await tools.bash({ command: 'ls src', timeout: 600 });\nreturn 'nested done';" },
+    args: { code: "const listed = await tools.bash({ command: 'ls src', timeout_seconds: 600 });\nreturn 'nested done';" },
     title: "codemode",
     // the script and its nested call, done
     async web(web) {
@@ -76,7 +76,7 @@ const LONG_SCRIPT = [
   "const outputs = [];",
   "",
   "for (let index = 0; index < 10; index++) {",
-  "  const result = await tools.bash({ command: `echo call-${index}`, timeout: 30 });",
+  "  const result = await tools.bash({ command: `echo call-${index}`, timeout_seconds: 30 });",
   "",
   "  outputs.push(result.stdout);",
   "}",
@@ -122,7 +122,7 @@ export const scenario = defineScenario({
         // the TUI: a task tool's result is its YAML whole, never folded
         const shown = tui.text();
         const yaml = shown.slice(shown.lastIndexOf("task:"));
-        assert.ok(yaml.includes("id: t1") && yaml.includes("exitCode: 0") && !yaml.includes("more lines"), `task_get's YAML whole:\n${yaml}`);
+        assert.ok(yaml.includes("id: t1") && yaml.includes("exit_code: 0") && !yaml.includes("more lines"), `task_get's YAML whole:\n${yaml}`);
       },
     },
     {

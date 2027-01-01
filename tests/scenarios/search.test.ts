@@ -30,9 +30,9 @@ export const scenario = defineScenario({
       async run({ stand, clients: { tui } }) {
         stand.script([
           // a turn with text alone ends the run: the text goes with the next call
-          { toolCalls: [{ name: "bash", args: { command: needleAt("one"), timeout: 600 } }] },
-          { text: Array.from({ length: 30 }, (_, index) => `filler line ${index}`).join("\n\n"), toolCalls: [{ name: "bash", args: { command: needleAt("two"), timeout: 600 } }] },
-          { text: "between the second and the third", toolCalls: [{ name: "bash", args: { command: needleAt("three"), timeout: 600 } }] },
+          { toolCalls: [{ name: "bash", args: { command: needleAt("one"), timeout_seconds: 600 } }] },
+          { text: Array.from({ length: 30 }, (_, index) => `filler line ${index}`).join("\n\n"), toolCalls: [{ name: "bash", args: { command: needleAt("two"), timeout_seconds: 600 } }] },
+          { text: "between the second and the third", toolCalls: [{ name: "bash", args: { command: needleAt("three"), timeout_seconds: 600 } }] },
           { text: "the last answer" },
         ]);
         await tui.type("make a long session");

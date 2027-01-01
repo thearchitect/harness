@@ -2,7 +2,7 @@
 // (`t12`), a task in a terminal, another session's (`<session>/t12`, `t3/t1`) — from the sessions'
 // stores of output (store/command-output.ts; another session's read-only, its agent running or not).
 // Its forms: `{ id }` its last lines (a terminal: its screen); `lines` a range of them; `grep` the
-// lines that match, with `context_lines` around them; `grep` without `id` every command of the
+// lines that match, with `context_line_count` lines around them; `grep` without `id` every command of the
 // session; `channel` narrows any of them (stdout, stderr and file by default). Every line shown
 // whole, numbered, stamped, named by its channel (tools/output-view.ts); a terminal's lines (its
 // history and its screen) numbered in a gutter. An answer holds at most OUTPUT_LINES_MAX lines or
@@ -37,7 +37,7 @@ export type OutputGetParams = {
   id?: string | undefined;
   lines?: string | undefined;
   grep?: string | undefined;
-  context_lines?: number | undefined;
+  context_line_count?: number | undefined;
   channel?: OutputChannel | undefined;
   file?: boolean | undefined;
   with_styles?: boolean | undefined;
@@ -195,9 +195,9 @@ function* matching(entries: Iterable<Entry>, grep: RegExp, context: number, coun
 type Selection = { entries: Iterable<Entry>; keep: "start" | "end"; total?: number; name: string; matches?: { matches: number } };
 
 /** A command's lines the parameters select (`lines`, `grep` with its context; neither: its last OUTPUT_LAST_LINES, or with `file` all of them). */
-export function selection(source: LineSource, params: Pick<OutputGetParams, "lines" | "grep" | "context_lines" | "file">, label: string): Selection {
+export function selection(source: LineSource, params: Pick<OutputGetParams, "lines" | "grep" | "context_line_count" | "file">, label: string): Selection {
   const range = params.lines !== undefined ? parseLines(params.lines) : undefined;
-  const context = Math.max(0, Math.min(CONTEXT_LINES_MAX, Math.floor(params.context_lines ?? 0)));
+  const context = Math.max(0, Math.min(CONTEXT_LINES_MAX, Math.floor(params.context_line_count ?? 0)));
   if (params.grep !== undefined) {
     const grep = regexOf(params.grep);
     const counted = { matches: 0 };
@@ -328,12 +328,12 @@ export function channelsOf(channel: OutputChannel | undefined): readonly OutputC
  */
 export function searchSession(
   reader: CommandOutputReader,
-  params: Pick<OutputGetParams, "grep" | "context_lines" | "channel" | "file">,
+  params: Pick<OutputGetParams, "grep" | "context_line_count" | "channel" | "file">,
   prefix: string,
   workspace: string,
 ): Record<string, unknown> {
   const grep = regexOf(params.grep ?? "");
-  const context = Math.max(0, Math.min(CONTEXT_LINES_MAX, Math.floor(params.context_lines ?? 0)));
+  const context = Math.max(0, Math.min(CONTEXT_LINES_MAX, Math.floor(params.context_line_count ?? 0)));
   const channels = channelsOf(params.channel);
   const counted = { matches: 0 };
   const blocks: { id: string; first_line: number; last_line: number; text: string }[] = [];

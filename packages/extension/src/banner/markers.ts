@@ -31,8 +31,19 @@ export type Drawer = {
   shapes(spec: BannerSpec): AsyncIterable<Shape>;
 };
 
-/** A file's lines changed: the new lines, the answer (a line per banner), the gate's lines. */
-export type BannerChange = { lines: string[]; answer: string; gate: string[] };
+/** A banner drawn, as the answer tells it: its text, what it is drawn in (`small`, a font), its frame, its size and lines (1-based, its source line first). */
+export type DrawnBanner = { text: string; drawn_in: string; box?: string; row_count: number; column_count: number; first_line: number; last_line: number };
+
+/** What the model is told of a change: the banners drawn, or the one removed (its lines as they were). */
+export type BannerAnswer = { path: string; drawn: DrawnBanner[] } | { path: string; removed: { text: string; first_line: number; last_line: number } };
+
+/** A file's lines changed: the new lines, the answer, the gate's lines. */
+export type BannerChange = { lines: string[]; answer: BannerAnswer; gate: string[] };
+
+/** A banner drawn at lines `from`–`to` (1-based), as the answer tells it. */
+function drawnBanner(spec: BannerSpec, drawing: Drawing, from: number, to: number): DrawnBanner {
+  return { text: spec.text, drawn_in: drawing.label, ...(spec.box !== undefined ? { box: spec.box } : {}), row_count: drawing.rows.length, column_count: drawing.columns, first_line: from, last_line: to };
+}
 
 const PREFIX = "[^\\p{L}\\p{N}\\s@]+[ \\t]*";
 const MARKER = new RegExp(`^([ \\t]*)(${PREFIX})?@banner(?:[ \\t]+(.*))?$`, "u");
@@ -180,11 +191,6 @@ function describe(spec: BannerSpec, drawing: Drawing): string {
   return spec.box !== undefined ? `${drawing.label}, box ${spec.box}` : drawing.label;
 }
 
-/** Lines `from`–`to` (1-based), as the answer names them. */
-function span(from: number, to: number): string {
-  return from === to ? `line ${from}` : `lines ${from}–${to}`;
-}
-
 /** Every marker of a file's lines replaced by its source line and banner; none is a refusal. */
 export async function placeMarkers(lines: readonly string[], shown: string, drawer: Drawer): Promise<BannerChange> {
   const markers = findMarkers(lines, isMarkdown(shown));
@@ -200,19 +206,19 @@ export async function placeMarkers(lines: readonly string[], shown: string, draw
       }
     }
     const out: string[] = [];
-    const answers: string[] = [];
+    const answers: DrawnBanner[] = [];
     const gate = [`banner: ${shown}`];
     let next = 0;
     for (const { index, place, spec, drawing } of drawn) {
       out.push(...lines.slice(next, index));
       const from = out.length + 1;
       out.push(sourceLine(place, spec), ...blockLines(place, drawing.rows));
-      answers.push(`Banner "${spec.text}" (${describe(spec, drawing)}, ${drawing.rows.length} rows, ${drawing.columns} columns) at ${span(from, out.length)} of ${shown}.`);
+      answers.push(drawnBanner(spec, drawing, from, out.length));
       gate.push(`"${spec.text}" (${describe(spec, drawing)}) at line ${from}`);
       next = index + 1;
     }
     out.push(...lines.slice(next));
-    return { lines: out, answer: answers.join("\n"), gate };
+    return { lines: out, answer: { path: shown, drawn: answers }, gate };
   }
 }
 
@@ -247,14 +253,14 @@ export async function changeBanner(lines: readonly string[], shown: string, line
           const block = blockLines(place, drawing.rows);
           return {
             lines: [...lines.slice(0, index + 1), ...block, ...lines.slice(end + 1)],
-            answer: `Banner "${spec.text}" (${describe(spec, drawing)}, ${drawing.rows.length} rows, ${drawing.columns} columns) at ${span(line, line + block.length)} of ${shown}.`,
+            answer: { path: shown, drawn: [drawnBanner(spec, drawing, line, line + block.length)] },
             gate: [`banner: ${shown}`, `render "${spec.text}" (${describe(spec, drawing)}) at line ${line}`],
           };
         }
         case "remove":
           return {
             lines: [...lines.slice(0, index), ...lines.slice(end + 1)],
-            answer: `Banner "${spec.text}" removed from ${span(line, end + 1)} of ${shown}.`,
+            answer: { path: shown, removed: { text: spec.text, first_line: line, last_line: end + 1 } },
             gate: [`banner: ${shown}`, `remove "${spec.text}" at line ${line}`],
           };
         default:

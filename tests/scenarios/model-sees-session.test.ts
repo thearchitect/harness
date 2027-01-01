@@ -195,7 +195,7 @@ export const scenario = defineScenario({
         const gate = join(stand.root, "kill-gate");
         execFileSync("mkfifo", [gate]);
         const command = `echo printed before the kill; read _ < ${JSON.stringify(gate)}; kill -9 $PPID`;
-        stand.script([{ toolCalls: [{ name: "bash", args: { command, timeout: 600 } }] }, { text: "back after the crash" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command, timeout_seconds: 600 } }] }, { text: "back after the crash" }]);
         await prompt(raw, main, "start");
         await untilFact(() => storedLines(stand.layout.commandOutput).includes("printed before the kill"), "the line in the session's store of output");
         writeFileSync(gate, "\n");

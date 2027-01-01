@@ -29,6 +29,7 @@
 import { existsSync } from "node:fs";
 import type { Dialog, Page } from "patchright";
 import type { BrowserRunning } from "#protocol/browsers.ts";
+import { toYaml, yamlOr } from "../core/yaml.ts";
 import { BLANK, describe, runScript, withinCallLimit, type Content, type Runtime, type ScriptSecrets } from "./browser.ts";
 import { describeExit, type Chrome, type Message } from "./chrome.ts";
 import { holdProfile, letGo, writeModelTabs } from "./holder.ts";
@@ -165,7 +166,8 @@ export class SharedBrowser {
         } else {
           // the operator's tab in sight: in sight already
         }
-        return [...this.takeNotes(caller), { type: "text", text: await describe(page) }];
+        const notes = this.noteTexts(caller);
+        return [{ type: "text", text: toYaml({ ...(await describe(page)), ...(notes.length > 0 ? { notes } : {}) }) }];
       } catch (error) {
         if (error instanceof UnresponsiveTab && named !== undefined) {
           return [{ type: "text", text: `Tab ${tab} is in the operator's view, not answering: a dialog is open in it (the operator's to answer), or its page is busy.` }];
@@ -190,13 +192,13 @@ export class SharedBrowser {
         // not a tab (a worker, an extension's page), or gone
       }
     }
-    const lines = [...this.tabsFound].map(([targetId, tab]) => {
+    // whose: the operator's, yours, or another session's (its id)
+    const tabs = [...this.tabsFound].map(([targetId, tab]) => {
       const owner = this.ownerOf(targetId);
-      const whose = owner === OPERATOR ? "operator" : owner === caller ? "yours" : owner;
-      return `${this.idOf(targetId)}  ${whose}${this.shown.has(targetId) ? ", attached" : ""}  ${tab.title} — ${tab.url}`;
+      return { id: this.idOf(targetId), owner: owner === OPERATOR ? "operator" : owner === caller ? "you" : owner, you_are_attached: this.shown.has(targetId), title: tab.title, url: tab.url };
     });
-    const told = lines.length > 0 ? lines.join("\n") : "(no tabs)";
-    return [...this.takeNotes(caller), { type: "text", text: told }];
+    const notes = this.noteTexts(caller);
+    return [{ type: "text", text: yamlOr({ tabs, ...(notes.length > 0 ? { notes } : {}) }, "No tabs.") }];
   }
 
   /** The hub's way changed: the browser's own proxy and its extension are told. */
@@ -615,9 +617,14 @@ export class SharedBrowser {
   }
 
   private takeNotes(caller: string): Content[] {
+    return this.noteTexts(caller).map((text) => ({ type: "text", text }));
+  }
+
+  /** The caller's notes, taken: told once. */
+  private noteTexts(caller: string): string[] {
     const notes = this.notes.get(caller) ?? [];
     this.notes.delete(caller);
-    return notes.map((text) => ({ type: "text", text }));
+    return notes;
   }
 
   private idOf(targetId: string): string {

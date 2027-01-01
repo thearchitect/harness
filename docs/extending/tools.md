@@ -71,6 +71,33 @@ tool with a word outside the core is declared, shown as `⚠ tool <name> (<exten
 portable schema core at <path>: <word>`. Both are in the agent's log as `tool_schema`. The bundle's
 test (`tests/smoke/prompt.test.ts`) holds harness's own tools and the bundled packages' to the same.
 
+## Answers and names
+
+What the model reads of a tool follows two rules (AGENTS.md, Architecture, UI and UX):
+
+- **An answer that carries data is YAML by the tool's declared output schema** — the object
+  codemode receives (`structuredContent`), written by `toYaml` (`packages/extension/src/core/yaml.ts`):
+  block mappings and block lists only, a text (a command's output, a screen, a file's content) one
+  field holding it as a block literal, never a value that packs several facts (`failed (exit 1)`
+  is `state: failed` and `exit_code: 1`). An empty list or mapping has no block form: `toYaml`
+  leaves it out, and an answer with nothing left is a sentence (`yamlOr`: `No tasks in this
+  session.`). The one difference from the value scripts get is bash's exact streams: its
+  `stdout` and `stderr` are in the structured value only, the model reads its numbered lines. Only a
+  refusal, or an answer with no data, is a sentence.
+- **Every name the model reads says what it holds in whole words**, snake_case, with its unit
+  (`timeout_seconds`, `size_bytes`, `line_count`, `first_line`); a boolean is a statement
+  (`alternate_screen_shown`), a count `<what>_count`, a range `first_<what>` and `last_<what>`, a
+  value of a closed set words of one kind (`stopped-by-the-operator`); abbreviations only the
+  trade's own (`id`, `url`, `path`, `cwd`, `pid`, `stdout`, `stderr`, `exit_code`, `regex`).
+
+They hold for what the model reads only. The protocol's and the code's own fields stay, and the
+model gets them through its view (`taskForModel`, `eventForModel`, `packages/protocol/src/tasks.ts`).
+pi's tools (`read`, `edit`), magic-context's and MCP servers' keep their projects' names. A call
+in a stored session keeps the names it was made with: the rows draw it by the names of then as
+well (`timeout_s`, `offset`), and the model sees it as it was; a new call takes only the names of
+now. `packages/extension/src/core/tool-names.test.ts` holds every tool of harness's own to the
+names, and the tools' tests check their answers against their schemas.
+
 ## Draw from the record only
 
 `renderCall` and `renderResult` (and entry and message renderers) run in the client, which may
@@ -191,15 +218,15 @@ The operator's row draws the result's details (`DETAIL_TYPES.bash`): the lines t
 and, when the row does not hold all of it, `harness output <session>/b<N>`. These deviate from pi's bash, whose answer is the last 2000 lines or
 50 KB of one merged stream.
 
-A command task with a result has `expect_s`, how long its work should take: past it, and each time
+A command task with a result has `expected_seconds`, how long its work should take: past it, and each time
 the time doubles, an event tells its output with how long it has been quiet and how many lines the
 last five minutes brought (a task a task that has printed no line since its start is told `it has printed
 nothing since it started: neither you nor the operator sees its progress`, its `note`) — a hang and a loop that
 prints alike, by the model's own estimate. The agents are told (`shared.yaml`, "Long work:", and
 `task_start`'s `command`) that a task's command prints its progress as it goes: a program quiet by
 default is started in its form that prints, and no flag that makes a command quieter is added. A
-subagent's task has its `expect_s` too: its event tells how long it has run, its cost, its last
-line and its own tasks with their last lines ([subagents.md](subagents.md)).
+subagent's task has its `expected_seconds` too: its event tells how long it has run, its cost and
+its last line, its own tasks being rows of its task ([subagents.md](subagents.md)).
 
 ## Secrets of the session
 

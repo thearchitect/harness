@@ -49,7 +49,7 @@ function mainRows(tui: TuiDriver): string[] {
 
 /** A task started by the operator's message, its run over; then its view opened (the newest task): the hub's reads of its output before it opened. */
 async function started(stand: Stand, tui: TuiDriver, command: string, options: { running?: boolean } = {}): Promise<number> {
-  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: options.running === true ? null : 60, expect_s: options.running === true ? null : 60 } } }], on: "operator" }, { text: "started", on: "operator" }]);
+  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_seconds: options.running === true ? null : 60, expected_seconds: options.running === true ? null : 60 } } }], on: "operator" }, { text: "started", on: "operator" }]);
   await tui.type("start it");
   await tui.submit();
   await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && (options.running === true || item.detail === "0")));

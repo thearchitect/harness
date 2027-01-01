@@ -3,7 +3,7 @@
  * an image as it is, any other file as a card (its name, size, type, its path
  * on the hub, its size and time when shown); each with the actions of the
  * operator's client (open, save, ...: they take the file from the hub then).
- * The model gets one line saying what was shown, never the content; the shown
+ * The model gets what was shown (its fields in YAML), never the content; the shown
  * snapshot lives in the result's details, so every client, a resumed session
  * and an HTML export show what the operator saw (presentation/display_file.ts
  * draws it). A binary file's bytes never enter the transcript.
@@ -37,11 +37,31 @@ const MARKDOWN_EXTENSIONS = [".md", ".markdown"];
 import { displayFileRenderers, type DisplayDetails } from "../presentation/display_file.ts";
 import { DETAIL_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
+import { toYaml } from "../core/yaml.ts";
 
 export type { DisplayDetails };
 
-/** A prepared display: the snapshot and the one line the model gets. */
-export type Display = { details: DisplayDetails; summary: string };
+/** What the model is told of a display: what was shown, never its content. */
+export type DisplayAnswer =
+  | { path: string; shown: "text"; file_line_count: number; first_line?: number; last_line?: number; next_first_line?: number }
+  | { path: string; shown: "image"; width_pixels: number; height_pixels: number }
+  | { path: string; shown: "card"; size_bytes: number; note: string };
+
+/** A prepared display: the snapshot and what the model is told. */
+export type Display = { details: DisplayDetails; answer: DisplayAnswer };
+
+const DISPLAY_ANSWER_SCHEMA = Type.Union([
+  Type.Object({
+    path: Type.String(),
+    shown: Type.Literal("text"),
+    file_line_count: Type.Integer({ minimum: 0 }),
+    first_line: Type.Optional(Type.Integer({ minimum: 1 })),
+    last_line: Type.Optional(Type.Integer({ minimum: 1 })),
+    next_first_line: Type.Optional(Type.Integer({ minimum: 1 })),
+  }),
+  Type.Object({ path: Type.String(), shown: Type.Literal("image"), width_pixels: Type.Integer({ minimum: 1 }), height_pixels: Type.Integer({ minimum: 1 }) }),
+  Type.Object({ path: Type.String(), shown: Type.Literal("card"), size_bytes: Type.Integer({ minimum: 0 }), note: Type.String() }),
+]);
 
 function lineNumber(name: string, value: number | undefined): number | undefined {
   if (value === undefined) {
@@ -54,7 +74,7 @@ function lineNumber(name: string, value: number | undefined): number | undefined
 }
 
 /** Reads the file and prepares what the operator sees, or says why it cannot be shown. */
-export async function prepareDisplay(cwd: string, path: string, offset?: number, limit?: number): Promise<Display> {
+export async function prepareDisplay(cwd: string, path: string, firstLine?: number, lastLine?: number): Promise<Display> {
   const absolute = resolve(cwd, path);
   const info = await stat(absolute).catch(() => undefined);
   if (info === undefined) {
@@ -69,17 +89,21 @@ export async function prepareDisplay(cwd: string, path: string, offset?: number,
     const file = await shownFile(absolute);
     const mimeType = await detectSupportedImageMimeTypeFromFile(absolute);
     if (mimeType !== null) {
-      if (offset !== undefined || limit !== undefined) {
-        throw new Error("offset and limit apply to text files, not to images");
+      if (firstLine !== undefined || lastLine !== undefined) {
+        throw new Error("first_line and last_line apply to text files, not to images");
       } else {
         return prepareImage(absolute, path, mimeType, file);
       }
     } else {
       const text = decodeText(await readFile(absolute));
-      if (text !== undefined) {
-        return sliceText(text, path, file, getLanguageFromPath(absolute), MARKDOWN_EXTENSIONS.includes(extname(absolute).toLowerCase()), lineNumber("offset", offset) ?? 1, lineNumber("limit", limit));
-      } else if (offset !== undefined || limit !== undefined) {
-        throw new Error("offset and limit apply to text files, not to other files");
+      const first = lineNumber("first_line", firstLine) ?? 1;
+      const last = lineNumber("last_line", lastLine);
+      if (text !== undefined && last !== undefined && last < first) {
+        throw new Error(`last_line ${last} is before first_line ${first}`);
+      } else if (text !== undefined) {
+        return sliceText(text, path, file, getLanguageFromPath(absolute), MARKDOWN_EXTENSIONS.includes(extname(absolute).toLowerCase()), first, last !== undefined ? last - first + 1 : undefined);
+      } else if (firstLine !== undefined || lastLine !== undefined) {
+        throw new Error("first_line and last_line apply to text files, not to other files");
       } else {
         return prepareCard(path, file);
       }
@@ -99,7 +123,7 @@ async function shownFile(absolute: string): Promise<ShownFile> {
 function prepareCard(path: string, file: ShownFile): Display {
   return {
     details: { kind: "file", path, file },
-    summary: `Shown to the operator: ${file.name} (${formatSize(file.size)}), with open and save actions; nothing reaches their devices until they take it.`,
+    answer: { path, shown: "card", size_bytes: file.size, note: "shown with open and save actions: nothing reaches the operator's devices until they take it" },
   };
 }
 
@@ -129,7 +153,7 @@ async function prepareImage(absolute: string, path: string, mimeType: string, fi
           originalHeight: resized.originalHeight,
           file,
         },
-        summary: `Displayed to the operator: ${path} (image ${resized.originalWidth}×${resized.originalHeight}).`,
+        answer: { path, shown: "image", width_pixels: resized.originalWidth, height_pixels: resized.originalHeight },
       };
     }
   }
@@ -153,10 +177,10 @@ function sliceText(text: string, path: string, file: ShownFile, language: string
   if (lines.length === 0) {
     return {
       details: { kind: "text", path, text: "", language, markdown, firstLine: 0, lastLine: 0, totalLines: 0, file },
-      summary: `Displayed to the operator: ${path} (empty file).`,
+      answer: { path, shown: "text", file_line_count: 0 },
     };
   } else if (first > lines.length) {
-    throw new Error(`offset ${first} is beyond the end of ${path} (${lines.length} lines)`);
+    throw new Error(`first_line ${first} is beyond the end of ${path} (${lines.length} lines)`);
   } else {
     const slice = lines.slice(first - 1, limit === undefined ? undefined : first - 1 + limit);
     const shown = truncateHead(slice.join("\n"), { maxLines: DISPLAY_MAX_LINES, maxBytes: DISPLAY_MAX_BYTES });
@@ -164,10 +188,10 @@ function sliceText(text: string, path: string, file: ShownFile, language: string
       throw new Error(`line ${first} of ${path} is longer than ${DISPLAY_MAX_BYTES / 1024} KB`);
     } else {
       const last = first + shown.outputLines - 1;
-      const more = shown.truncated ? ` That is the display limit: call display_file with offset ${last + 1} to show more.` : "";
       return {
         details: { kind: "text", path, text: shown.content, language, markdown, firstLine: first, lastLine: last, totalLines: lines.length, file },
-        summary: `Displayed to the operator: ${path}, lines ${first}-${last} of ${lines.length}.${more}`,
+        // cut by the display limit: the next call's first line shows more
+        answer: { path, shown: "text", file_line_count: lines.length, first_line: first, last_line: last, ...(shown.truncated ? { next_first_line: last + 1 } : {}) },
       };
     }
   }
@@ -179,14 +203,15 @@ export function registerDisplayFile(pi: ExtensionAPI): void {
     label: "Display file",
     parameters: Type.Object({
       path: Type.String(),
-      offset: Type.Optional(Type.Number()),
-      limit: Type.Optional(Type.Number()),
+      first_line: Type.Optional(Type.Integer({ minimum: 1 })),
+      last_line: Type.Optional(Type.Integer({ minimum: 1 })),
     }),
+    outputSchema: DISPLAY_ANSWER_SCHEMA,
     executionMode: "parallel",
     annotations: { readOnlyHint: true, openWorldHint: false },
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const display = await prepareDisplay(ctx.cwd, params.path, params.offset, params.limit);
-      return { content: [{ type: "text", text: display.summary }], details: writeEntry(DETAIL_TYPES.displayFile, display.details) };
+      const display = await prepareDisplay(ctx.cwd, params.path, params.first_line, params.last_line);
+      return { content: [{ type: "text", text: toYaml(display.answer) }], details: writeEntry(DETAIL_TYPES.displayFile, display.details), structuredContent: display.answer as never };
     },
     renderCall: displayFileRenderers.renderCall,
     renderResult: displayFileRenderers.renderResult,

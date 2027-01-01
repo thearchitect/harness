@@ -114,50 +114,50 @@ test("in PLAN nothing is loaded or saved; a name the session has not is refused;
   const tools = secretTools("s-refusals");
   tools.mode.now = "plan";
   await assert.rejects(tools.call("secret_get", { name: "SR_TOKEN", from: { command: "printf 'value-1234'" } }), { message: SECRETS_PLAN_REFUSAL });
-  await assert.rejects(tools.call("secret_set", { name: "SR_TOKEN", to: { secret: "user:a.env", var: "A" } }), { message: SECRETS_PLAN_REFUSAL });
+  await assert.rejects(tools.call("secret_set", { name: "SR_TOKEN", to: { secret: "user:a.env", variable: "A" } }), { message: SECRETS_PLAN_REFUSAL });
   assert.equal(value("s-refusals", "SR_TOKEN"), undefined);
 
   tools.mode.now = "build";
-  await assert.rejects(tools.call("secret_set", { name: "SR_NONE", to: { secret: "user:a.env", var: "A" } }), { message: unknownSecret("SR_NONE") });
-  await assert.rejects(tools.call("secret_info", { name: "SR_NONE", length: true }), { message: unknownSecret("SR_NONE") });
+  await assert.rejects(tools.call("secret_set", { name: "SR_NONE", to: { secret: "user:a.env", variable: "A" } }), { message: unknownSecret("SR_NONE") });
+  await assert.rejects(tools.call("secret_info", { name: "SR_NONE", character_count: true }), { message: unknownSecret("SR_NONE") });
   await assert.rejects(tools.call("secret_get", { name: "lower", from: { command: "printf 'value-1234'" } }), /not a variable name/);
   await tools.call("secret_get", { name: "SR_TOKEN", from: { command: "printf 'value-1234'" } });
   await assert.rejects(tools.call("secret_info", { name: "SR_TOKEN" }), /exactly one of .*; this call names none/);
-  await assert.rejects(tools.call("secret_info", { name: "SR_TOKEN", length: true, sha256: true }), /this call names sha256, length/);
-  await assert.rejects(tools.call("secret_info", { name: "SR_TOKEN", equals: "SR_NONE" }), { message: unknownSecret("SR_NONE") });
+  await assert.rejects(tools.call("secret_info", { name: "SR_TOKEN", character_count: true, sha256: true }), /this call names sha256, character_count/);
+  await assert.rejects(tools.call("secret_info", { name: "SR_TOKEN", equals_secret: "SR_NONE" }), { message: unknownSecret("SR_NONE") });
 
   // telling works in PLAN too
   tools.mode.now = "plan";
-  assert.equal((await tools.call("secret_info", { name: "SR_TOKEN", length: true })).structuredContent.length, 10);
+  assert.equal((await tools.call("secret_info", { name: "SR_TOKEN", character_count: true })).structuredContent.character_count, 10);
 });
 
 test("secret_get: from harness's store, a cage by a file and by an env, a file whole and a .env variable; only the name answered", async () => {
   const tools = secretTools("s-sources");
   store.set("user:api.env", "API_TOKEN", "store-value-1");
-  const fromStore = await tools.call("secret_get", { name: "SS_STORE", from: { secret: "user:api.env", var: "API_TOKEN" } });
+  const fromStore = await tools.call("secret_get", { name: "SS_STORE", from: { secret: "user:api.env", variable: "API_TOKEN" } });
   assert.deepEqual(fromStore.structuredContent, { name: "SS_STORE" });
   assert.equal(value("s-sources", "SS_STORE"), "store-value-1");
   assert.doesNotMatch(text(fromStore), /store-value-1/);
-  await assert.rejects(tools.call("secret_get", { name: "SS_X", from: { secret: "user:api.env", var: "OTHER" } }), /no OTHER in user:api\.env/);
-  await assert.rejects(tools.call("secret_get", { name: "SS_X", from: { secret: "deploy.env", var: "A" } }), /a project's secret goes to the project's cage/);
+  await assert.rejects(tools.call("secret_get", { name: "SS_X", from: { secret: "user:api.env", variable: "OTHER" } }), /no OTHER in user:api\.env/);
+  await assert.rejects(tools.call("secret_get", { name: "SS_X", from: { secret: "deploy.env", variable: "A" } }), /a project's secret goes to the project's cage/);
 
   const cage = projectCage(join(project, "a"), ["app.env"]);
   cage.set("app.env", "APP_TOKEN", "cage-value-12");
-  await tools.call("secret_get", { name: "SS_FILE_REF", from: { cage: "a", ref: "app.env", var: "APP_TOKEN" } });
-  await tools.call("secret_get", { name: "SS_ENV_REF", from: { cage: join(project, "a"), ref: "@dev", var: "APP_TOKEN" } });
+  await tools.call("secret_get", { name: "SS_FILE_REF", from: { cage: "a", reference: "app.env", variable: "APP_TOKEN" } });
+  await tools.call("secret_get", { name: "SS_ENV_REF", from: { cage: join(project, "a"), reference: "@dev", variable: "APP_TOKEN" } });
   assert.equal(value("s-sources", "SS_FILE_REF"), "cage-value-12");
   assert.equal(value("s-sources", "SS_ENV_REF"), "cage-value-12");
 
   writeFileSync(join(project, "token.txt"), "file-value-123\n");
   writeFileSync(join(project, "app.env"), "# a comment\nOTHER=x\nDB_PASSWORD=\"env-value-123\"\n");
   await tools.call("secret_get", { name: "SS_WHOLE", from: { file: "token.txt" } });
-  await tools.call("secret_get", { name: "SS_VAR", from: { file: join(project, "app.env"), var: "DB_PASSWORD" } });
+  await tools.call("secret_get", { name: "SS_VAR", from: { file: join(project, "app.env"), variable: "DB_PASSWORD" } });
   assert.equal(value("s-sources", "SS_WHOLE"), "file-value-123");
   assert.equal(value("s-sources", "SS_VAR"), "env-value-123");
-  await assert.rejects(tools.call("secret_get", { name: "SS_X", from: { file: "app.env", var: "MISSING" } }), /no MISSING in/);
+  await assert.rejects(tools.call("secret_get", { name: "SS_X", from: { file: "app.env", variable: "MISSING" } }), /no MISSING in/);
 
   // loading under a name again replaces its value
-  await tools.call("secret_get", { name: "SS_WHOLE", from: { file: "app.env", var: "DB_PASSWORD" } });
+  await tools.call("secret_get", { name: "SS_WHOLE", from: { file: "app.env", variable: "DB_PASSWORD" } });
   assert.equal(value("s-sources", "SS_WHOLE"), "env-value-123");
 });
 
@@ -211,24 +211,28 @@ test("secret_set: to harness's store within its boundary, harness's own refused;
   const tools = secretTools("s-targets");
   await tools.call("secret_get", { name: "ST_TOKEN", from: { command: "printf 'saved-value-12'" } });
 
-  const kept = await tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "mcp:github.env", var: "GITHUB_TOKEN" } });
-  assert.deepEqual(kept.structuredContent, { name: "ST_TOKEN", to: { secret: "mcp:github.env", var: "GITHUB_TOKEN", root: storeRoot } });
+  const kept = await tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "mcp:github.env", variable: "GITHUB_TOKEN" } });
+  assert.deepEqual(kept.structuredContent, {
+    name: "ST_TOKEN",
+    kept_in: { store_root: storeRoot, secret: "mcp:github.env", variable: "GITHUB_TOKEN" },
+    note: "commit the store's .cage/cage.yaml and .cage/store to carry it to the operator's other machines",
+  });
   assert.equal(store.get("mcp:github.env", "GITHUB_TOKEN"), "saved-value-12");
   assert.deepEqual(store.plaintext(), [], "no plaintext copy left");
   assert.deepEqual(tools.told, ["secrets_check"], "the hub told");
-  await tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "user:mine.env", var: "TOKEN" } });
+  await tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "user:mine.env", variable: "TOKEN" } });
   assert.equal(store.get("user:mine.env", "TOKEN"), "saved-value-12");
-  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "harness:proxy.env", var: "HARNESS_PROVIDER_PROXY" } }), /harness's own secrets are written by the program that keeps them/);
-  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "mcp:gitlab.env", var: "TOKEN" } }), /no server gitlab/);
-  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "deploy.env", var: "TOKEN" } }), /a project's secret goes to the project's cage/);
+  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "harness:proxy.env", variable: "HARNESS_PROVIDER_PROXY" } }), /harness's own secrets are written by the program that keeps them/);
+  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "mcp:gitlab.env", variable: "TOKEN" } }), /no server gitlab/);
+  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { secret: "deploy.env", variable: "TOKEN" } }), /a project's secret goes to the project's cage/);
 
   const cage = projectCage(join(project, "b"), ["deploy.env"]);
-  const saved = await tools.call("secret_set", { name: "ST_TOKEN", to: { cage: "b", ref: "deploy.env", var: "DEPLOY_TOKEN" } });
-  assert.deepEqual(saved.structuredContent, { name: "ST_TOKEN", to: { cage: join(project, "b"), ref: "deploy.env", var: "DEPLOY_TOKEN" } });
+  const saved = await tools.call("secret_set", { name: "ST_TOKEN", to: { cage: "b", reference: "deploy.env", variable: "DEPLOY_TOKEN" } });
+  assert.deepEqual(saved.structuredContent, { name: "ST_TOKEN", kept_in: { cage: join(project, "b"), reference: "deploy.env", variable: "DEPLOY_TOKEN" }, note: "commit the cage's .cage/cage.yaml and .cage/store" });
   assert.equal(cage.value("deploy.env", "DEPLOY_TOKEN"), "saved-value-12");
   assert.ok(existsSync(join(project, "b", ".cage", "store", "files", "default", "deploy.env.cage")), "encrypted");
-  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { cage: "b", ref: "other.env", var: "A" } }), /other\.env is in no env of .*cage\.yaml/);
-  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { cage: storeRoot, ref: "user:x.env", var: "A" } }), /is harness's store/);
+  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { cage: "b", reference: "other.env", variable: "A" } }), /other\.env is in no env of .*cage\.yaml/);
+  await assert.rejects(tools.call("secret_set", { name: "ST_TOKEN", to: { cage: storeRoot, reference: "user:x.env", variable: "A" } }), /is harness's store/);
   assert.doesNotMatch(JSON.stringify([kept, saved]), /saved-value-12/);
 });
 
@@ -240,14 +244,14 @@ test("secret_info: its SHA-256, length, a match, an equality; a 0600 file remove
   const info = async (params: Record<string, unknown>, toolCallId?: string): Promise<Record<string, unknown>> => (await tools.call("secret_info", { name: "SI_A", ...params }, toolCallId)).structuredContent;
 
   assert.deepEqual(await info({ sha256: true }), { name: "SI_A", sha256: createHash("sha256").update("ghp_0123456789abcdef").digest("hex") });
-  assert.deepEqual(await info({ length: true }), { name: "SI_A", length: 20 });
-  assert.deepEqual(await info({ matches: "^ghp_[0-9a-f]{16}$" }), { name: "SI_A", matches: true });
-  assert.deepEqual(await info({ matches: "^glpat-" }), { name: "SI_A", matches: false });
-  assert.deepEqual(await info({ equals: "SI_B" }), { name: "SI_A", equals: true });
-  assert.deepEqual(await info({ equals: "SI_C" }), { name: "SI_A", equals: false });
-  await assert.rejects(info({ matches: "(" }), /Invalid regular expression/);
+  assert.deepEqual(await info({ character_count: true }), { name: "SI_A", character_count: 20 });
+  assert.deepEqual(await info({ regex: "^ghp_[0-9a-f]{16}$" }), { name: "SI_A", matches_regex: true });
+  assert.deepEqual(await info({ regex: "^glpat-" }), { name: "SI_A", matches_regex: false });
+  assert.deepEqual(await info({ equals_secret: "SI_B" }), { name: "SI_A", values_equal: true });
+  assert.deepEqual(await info({ equals_secret: "SI_C" }), { name: "SI_A", values_equal: false });
+  await assert.rejects(info({ regex: "(" }), /Invalid regular expression/);
 
-  const file = String((await info({ file: true }, "codemode-7/1")).file);
+  const file = String((await info({ file: true }, "codemode-7/1")).path);
   assert.equal(readFileSync(file, "utf8"), "ghp_0123456789abcdef");
   assert.equal(statSync(file).mode & 0o777, 0o600);
   tools.end("codemode-7/1"); // a nested call's end: not the one the file goes with

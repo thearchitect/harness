@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ManualClock, type Clock } from "#protocol/clock.ts";
-import type { HarnessEvent, TimerTask } from "#protocol/tasks.ts";
+import { taskForModel, type HarnessEvent, type TimerTask } from "#protocol/tasks.ts";
 import { Journal } from "./journal.ts";
 import { TaskBook } from "./tasks.ts";
 import { Timers, TIMER_LOOK_MS, type WaitingTimer } from "./timer.ts";
@@ -64,7 +64,9 @@ test("the wall clock is what counts: a look a minute away ends a timer the machi
   assert.equal(waited, TIMER_LOOK_MS, "never one timeout for the whole wait");
   now = START + 8 * 3600_000 + 7 * 60_000 + 30_000; // slept through it
   pending?.();
-  assert.equal(events()[0]?.text, "timer: morning (late by 7 min)");
+  assert.equal(events()[0]?.text, "timer: morning");
+  const seen = taskForModel(events()[0]?.task as TimerTask, START) as { facts: { late_minutes?: number } };
+  assert.equal(seen.facts.late_minutes, 7, "how late: its task's late_minutes");
 });
 
 test("restored at the agent's start: a due one ends at once, late; one ahead waits; the hub is told what waits, also nothing", () => {
@@ -72,7 +74,7 @@ test("restored at the agent's start: a due one ends at once, late; one ahead wai
   const { timers, told, events, book } = setup(clock);
   const waiting = (id: string, at: number): TimerTask => ({ id, kind: "timer", title: id, state: "running", startedAt: START, resultMode: "build", facts: { at, message: `do ${id}` } });
   timers.restore([{ task: waiting("t1", START + 5 * 60_000) }, { task: waiting("t2", START + 60 * 60_000) }]);
-  assert.equal(events()[0]?.text, "timer: do t1 (late by 5 min)");
+  assert.equal(events()[0]?.text, "timer: do t1");
   assert.equal((book.get("t1") as TimerTask).facts.lateMs, 5 * 60_000);
   assert.deepEqual(told.at(-1), [{ taskId: "t2", at: START + 60 * 60_000 }]);
   timers.restore([]);
@@ -90,8 +92,8 @@ test("stopped: by the model, recorded and told to nobody; by the operator, told;
   assert.deepEqual(
     events().map((event) => [event.text, event.deliver]),
     [
-      ["t1 a: stopped by you", false],
-      ["t2 b: stopped by the operator", true],
+      ["t1 a ended", false],
+      ["t2 b ended", true],
     ],
   );
   assert.deepEqual(told.at(-1), [{ taskId: "t3", at: START + 60_000 }]);

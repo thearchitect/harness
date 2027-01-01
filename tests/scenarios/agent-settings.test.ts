@@ -91,8 +91,8 @@ test("the skill opens the tools; a hub setting shows at once in another window; 
             "const awake = read.rows.find((each) => each.key === 'hub.keepAwake');",
             "const madness = read.rows.find((each) => each.key === 'madness');",
             "const set = await tools.settings_set({ changes: [",
-            "  { key: 'hub.keepAwake', value: false, ifRevision: awake.revision },",
-            "  { key: 'madness', value: true, ifRevision: madness.revision },",
+            "  { key: 'hub.keepAwake', value: false, if_revision: awake.revision },",
+            "  { key: 'madness', value: true, if_revision: madness.revision },",
             "] });",
             "text(set.outcomes.map((each) => `${each.key} ${each.outcome} ${each.reason ?? ''}`).join('\\n'));",
           ].join("\n"),
@@ -123,7 +123,7 @@ test("the skill opens the tools; a hub setting shows at once in another window; 
         script(
           [
             "const read = await tools.settings_get({ keys: ['hub.keepAwake'] });",
-            "const set = await tools.settings_set({ changes: [{ key: 'hub.keepAwake', value: true, ifRevision: read.rows[0].revision }] });",
+            "const set = await tools.settings_set({ changes: [{ key: 'hub.keepAwake', value: true, if_revision: read.rows[0].revision }] });",
             "text(set.outcomes.map((each) => `${each.key} ${each.outcome} ${each.reason ?? ''}`).join('\\n'));",
           ].join("\n"),
         ),
@@ -149,7 +149,7 @@ test("a change from a value the panel changed meanwhile is a conflict, nothing w
     {
       toolCalls: [
         script(
-          `const set = await tools.settings_set({ changes: [{ key: 'hub.keepAwake', value: true, ifRevision: '${settingRevision(undefined)}' }] }); text(set.outcomes.map((each) => \`\${each.key} \${each.outcome} \${JSON.stringify(each.value)}\`).join('\\n'));`,
+          `const set = await tools.settings_set({ changes: [{ key: 'hub.keepAwake', value: true, if_revision: '${settingRevision(undefined)}' }] }); text(set.outcomes.map((each) => \`\${each.key} \${each.outcome} \${JSON.stringify(each.value)}\`).join('\\n'));`,
         ),
       ],
     },
@@ -183,8 +183,8 @@ test("a library setting is taken by another agent; an interface setting is appli
             "const models = read.rows.find((each) => each.key === 'enabledModels');",
             "const theme = read.rows.find((each) => each.key === 'ui.theme');",
             "const set = await tools.settings_set({ changes: [",
-            "  { key: 'enabledModels', value: ['scenario/scripted'], ifRevision: models.revision },",
-            "  { key: 'ui.theme', value: 'light', ifRevision: theme.revision },",
+            "  { key: 'enabledModels', value: ['scenario/scripted'], if_revision: models.revision },",
+            "  { key: 'ui.theme', value: 'light', if_revision: theme.revision },",
             "] });",
             "text(set.outcomes.map((each) => `${each.key} ${each.outcome}${each.client !== undefined ? ` in client ${each.client}` : ''}`).join('\\n'));",
           ].join("\n"),

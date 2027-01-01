@@ -142,6 +142,8 @@ rollout are its part, never the operator's.
   decision, the checks with their logs, what was not verified,
   deviations, questions. The subagent's prompt is the file's path. The
   task file stays the one place of the task's decisions.
+- Every task file of the plan is written at the start of BUILD, before
+  the first subagent starts; the facts found on the way correct them.
 - A task's subagent starts in PLAN, always, in its worktree, and answers
   with its plan: how it implements each decision, the facts it verified,
   what depends on what it changes, its questions. The orchestrator
@@ -206,7 +208,7 @@ rollout are its part, never the operator's.
   hypotheses, the logs, the options; the orchestrator decides.
 - Debugging code (prints, temporary throws) never reaches a commit, and no
   output is hidden in a file outside the task's log.
-- Every subagent's task gets expect_s by its size. Its report is what the
+- Every subagent's task gets expected_seconds by its size. Its report is what the
   orchestrator acts on; its tasks and transcript are looked at only when
   the report leaves a question or the task runs longer than expected —
   then the orchestrator steers it, stops it or lets it go on, never
@@ -227,6 +229,14 @@ rollout are its part, never the operator's.
 - Then the long run before the push, the Linux gate, the push and the
   rollout are the orchestrator's; a red run goes back to the task it
   names.
+- After the push and before the rollout, the orchestrator looks back over
+  the whole run of the plan and writes its retrospective, a report of its
+  own in the session workspace: its own work, the subagents', harness's as
+  the tool they worked in, and how each used the others — every finding a
+  fact with its source (a transcript, a task, a commit, a log line), its
+  cause, and a proposal for harness, for this file or for the texts for
+  the model. It changes nothing itself: what is taken up is agreed with
+  the operator as a plan of its own.
 - With the push, every file the plan made — its plans and task files —
   goes into one new secret gist (`gh gist create`, gh's current login);
   its link goes into the final report only, never into the repository.
@@ -432,6 +442,34 @@ rollout are its part, never the operator's.
   schema against the 2020-12 meta-schema and the core; an agent declares no
   tool whose schema is invalid, and tells the operator of it and of one
   outside the core in the session's resources.
+- A tool's answer that carries data is its fields in YAML, by the tool's
+  declared output schema — the object codemode receives, but for the exact
+  streams a script gets beside it (bash's `stdout` and `stderr`). Every
+  field is a named word on a line of its own: block mappings and block
+  lists only, never flow collections (`{…}`, `[…]`), never a value that
+  packs several facts into one string (`failed (exit 1)` is `state: failed`
+  and `exit_code: 1`). A text — a command's output, a screen, a file's
+  content — is one field holding it as a block literal, never a list of
+  objects per line. Only a refusal, or an answer with no data, is a
+  sentence.
+- Every name the model reads — a tool's argument, a field of its answer or
+  of an event, a value of a closed set — says what it holds in whole
+  words, snake_case, with its unit when it has one (`timeout_seconds`,
+  `size_bytes`, `line_count`, `first_line`). One concept has one name
+  everywhere, in arguments and answers alike. A boolean reads as a
+  statement (`alternate_screen_shown`). A count is `<what>_count`, a range
+  is `first_<what>` and `last_<what>`. A value of a closed set is a word or
+  words of the same kind (`stopped-by-the-operator`). Abbreviations stand
+  only where they are the trade's own words a model knows by themselves:
+  `id`, `url`, `path`, `cwd`, `pid`, `stdout`, `stderr`, `exit_code`,
+  `regex`.
+
+  They hold for what the model reads only: the protocol's and the code's
+  own fields stay, and the model gets them through its own view (as
+  `taskForModel`, `packages/protocol/src/tasks.ts`). pi's tools (`read`
+  with `offset`/`limit`, `edit` with `oldText`), magic-context's (`drop`,
+  `tag`) and MCP servers' are their projects' and keep their names.
+  `docs/extending/tools.md` describes both for authors of tools.
 - There are several current instruction sets: `current-fable` (the default),
   `current-points` and `current-prose`. They are one set of meanings, and a
   session takes the one its configuration names, `current-fable` unless set.

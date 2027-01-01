@@ -88,10 +88,10 @@ describe("what the bundle sends to models", { skip }, () => {
     stand.script([
       { toolCalls: [{ name: "codemode", args: { code: 'const r = await tools.mcp__probe__echo({ text: "hi" }); text(r.content[0].text);' } }] },
       // in the foreground: its result comes back in the call
-      { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "builder", prompt: "Do it.", cwd: ".", mode: "build", model: "claude-code/opus:medium", foreground: true, expect_s: 3600 } } }] },
+      { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "builder", prompt: "Do it.", cwd: ".", mode: "build", model: "claude-code/opus:medium", in_foreground: true, expected_seconds: 3600 } } }] },
       { text: "done" },
     ]);
-    stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude", timeout: 600 } }] }, { text: "built" }]);
+    stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude", timeout_seconds: 600 } }] }, { text: "built" }]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });
