@@ -25,11 +25,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798822959,
-        "narHash": "sha256-tpjTkpqqz2Ycv+to7TDnCtRO4O4UtjpN5cqQ5/bnE6k=",
+        "lastModified": 1798866172,
+        "narHash": "sha256-YA3nXMeAvFSJS+EE3YsEqKlcpqaScnBhdDHcjNKgaKI=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "4b19d9a87173599cbc6fe1b58d6ca4515d93fdd5",
+        "rev": "ac63180fc2341417bb311f18ef021fe1ec2dcb9c",
         "type": "github"
       },
       "original": {
@@ -151,16 +151,16 @@
     "telegram-mcp": {
       "flake": false,
       "locked": {
-        "lastModified": 1798822999,
-        "narHash": "sha256-W9CxP+v7MRswbApx0CeklQ6kvLNwuu/+q8rlH86LXHw=",
+        "lastModified": 1798888981,
+        "narHash": "sha256-KUJnF+udrSgLU/dwcAKIZ/GsQqCm04po0Hve9UMt6Sc=",
         "owner": "chigwell",
         "repo": "telegram-mcp",
-        "rev": "3973fe5cfef868ba936a6c2401ac52b4dfb989b6",
+        "rev": "49064e0e01fe835820dfdcfe29093e9cc22d2c88",
         "type": "github"
       },
       "original": {
         "owner": "chigwell",
-        "ref": "v3.5.97",
+        "ref": "v3.6.1",
         "repo": "telegram-mcp",
         "type": "github"
       }
