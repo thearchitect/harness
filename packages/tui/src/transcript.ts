@@ -925,9 +925,9 @@ export class TranscriptView implements Component {
           break;
         }
         case "notice": {
-          // what a request cost or lost: one line, as pi shows it
+          // what a request cost or lost, a run refused: one line, as pi shows it
           const [, pad] = this.md();
-          out.push(new Spacer(1), new Text(this.theme().fg(item.level === "warning" ? "warning" : "dim", item.text), pad, 0));
+          out.push(new Spacer(1), new Text(this.theme().fg(item.level, item.text), pad, 0));
           break;
         }
         case "gap": {

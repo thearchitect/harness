@@ -11,7 +11,12 @@
 // - a change of model or thinking level (pi's `model_change` and `thinking_level_change`, state only)
 //   becomes `<session-event kind="model-changed">`, both changed by one action one event;
 // - a call its agent stopped in (no result on the branch) gets a result of its own: its command's log
-//   and the line of the agent's stop, which its caller reads (session-projection's orphans).
+//   and the line of the agent's stop, which its caller reads (session-projection's orphans);
+// - what the runs work with changed (`harness-inventory` whose problems changed: an instruction file,
+//   a tool, a server not loaded, or loaded again) becomes `<session-event kind="resources-changed">`;
+//   one recorded before the branch's first message stands before it;
+// - a run refused (`harness-run-refused`: harness's own instructions were not its system prompt)
+//   becomes `<session-event kind="run-refused">`, and the empty answer its stop left is shown to nobody.
 //
 // An event stands at its entry's place in the chronology and reads the same on every request, so the
 // request's prefix never changes. Events are records in the user's role; only those harness inserts
@@ -24,6 +29,7 @@ import { customData, ENTRY_TYPES, isCustom } from "#protocol/documents/entries.t
 import type { FinishedEntryData } from "../presentation/modes.ts";
 import { outputOfCall } from "../tasks/output-get.ts";
 import type { OutputStores } from "../tasks/output-stores.ts";
+import { inventoryRows, type InventoryEntryData } from "#protocol/inventory.ts";
 import { toYaml } from "./yaml.ts";
 import { promptText } from "./interrupts.ts";
 
@@ -59,9 +65,12 @@ export const MESSAGE_PROJECTION: Record<AgentMessage["role"], Projection> = {
 };
 
 /** harness's custom entries (never the model's: pi keeps them out of every request), each by name. */
-export const CUSTOM_PROJECTION: Record<string, Projection> = Object.fromEntries(
-  Object.values(ENTRY_TYPES).map((def): [string, Projection] => [def.type, "the interface's alone"]),
-);
+export const CUSTOM_PROJECTION: Record<string, Projection> = {
+  ...Object.fromEntries(Object.values(ENTRY_TYPES).map((def): [string, Projection] => [def.type, "the interface's alone"])),
+  // what the runs work with: its problems that changed
+  [ENTRY_TYPES.inventory.type]: "a session event",
+  [ENTRY_TYPES.refused.type]: "a session event",
+};
 
 /** Another extension's custom entry (magic-context's, codemode's store): its own state, never the model's. */
 export const OTHER_CUSTOM: Projection = "the interface's alone";
@@ -175,6 +184,27 @@ export function answerCutOffEvent(message: Answer, reason: CutReason): string {
   return inside.length > 0 ? `${open}>\n${inside.join("\n")}\n</session-event>` : `${open} />`;
 }
 
+/**
+ * `<session-event kind="resources-changed">` for an inventory entry: the problems it added (not
+ * loaded) and removed (loaded again); undefined when its problems are those of the entry before it.
+ */
+export function resourcesChangedEvent(entry: InventoryEntryData): string | undefined {
+  const problems = (rows: { what: string; name: string }[]): string[] => rows.filter((row) => row.what === "problem").map((row) => row.name);
+  const { added, removed } =
+    entry.shown === "changes" ? { added: problems(entry.added ?? []), removed: problems(entry.removed ?? []) } : { added: problems(inventoryRows(entry.inventory)), removed: [] };
+  if (added.length === 0 && removed.length === 0) {
+    return undefined; // the same problems, or none
+  } else {
+    const inside = [...added.map((problem) => `<not-loaded>${problem}</not-loaded>`), ...removed.map((problem) => `<loaded-again>${problem}</loaded-again>`)];
+    return `<session-event kind="resources-changed">\n${inside.join("\n")}\n</session-event>`;
+  }
+}
+
+/** `<session-event kind="run-refused">`: why the run did not start. */
+export function runRefusedEvent(reason: string): string {
+  return `<session-event kind="run-refused">\n<error>${reason}</error>\n</session-event>`;
+}
+
 /** `<session-event kind="model-changed">`: model references `provider/id:level`. */
 export function modelChangedEvent(previous: string, next: string): string {
   return `<session-event kind="model-changed" previous_model="${previous}" new_model="${next}" />`;
@@ -217,8 +247,11 @@ function anchorKey(message: { role?: unknown; timestamp?: unknown; toolCallId?: 
   }
 }
 
-/** The branch read once: its events from `from` on, and whether the answer at a place was cut by the agent's stop. */
-type BranchView = { events: Placed[]; byAgent: (at: number) => boolean };
+/**
+ * The branch read once: its events from `from` on, whether the answer at a place was cut by the
+ * agent's stop, and the places of the empty answers refused runs left (shown to nobody).
+ */
+type BranchView = { events: Placed[]; byAgent: (at: number) => boolean; refusedAnswers: ReadonlySet<number> };
 
 function readBranch(branch: readonly SessionEntry[], listed: ReadonlySet<number>, from: number): BranchView {
   const omitted = new Set<string>();
@@ -236,6 +269,12 @@ function readBranch(branch: readonly SessionEntry[], listed: ReadonlySet<number>
   const byAgent = (at: number): boolean => finished.find((end) => end.at > at)?.byAgent ?? false;
 
   const events: Placed[] = [];
+  const refusedAnswers = new Set<number>();
+  let refused = false;
+  let refusal: Placed | undefined;
+  // an event recorded before the branch's first message stands before it, when the request holds it
+  const firstMessage = branch.findIndex((entry) => entry.type === "message");
+  const shows = (at: number): boolean => at >= from || (firstMessage >= 0 && from === firstMessage);
   let model: string | undefined;
   let level: string | undefined;
   let shown: string | undefined;
@@ -261,10 +300,38 @@ function readBranch(branch: readonly SessionEntry[], listed: ReadonlySet<number>
     } else if (entry.type === "thinking_level_change") {
       level = entry.thinkingLevel;
       group = at;
+    } else if (isCustom(ENTRY_TYPES.inventory, entry)) {
+      const data = customData<InventoryEntryData>(ENTRY_TYPES.inventory, entry);
+      const text = data !== undefined ? resourcesChangedEvent(data) : undefined;
+      if (text !== undefined && shows(at)) {
+        events.push({ at, message: eventMessage(text, entryTime(entry)) });
+      } else {
+        // no problem changed, a format this harness does not read, or before what the request holds
+      }
+    } else if (isCustom(ENTRY_TYPES.refused, entry)) {
+      refused = true;
+      const data = customData<{ reason: string }>(ENTRY_TYPES.refused, entry);
+      if (data !== undefined && shows(at)) {
+        refusal = { at, message: eventMessage(runRefusedEvent(data.reason), entryTime(entry)) };
+      } else {
+        // a format this harness does not read, or before what the request holds
+      }
     } else if (entry.type === "message" || entry.type === "custom_message") {
       closeGroup();
       const message = entry.type === "message" ? (entry.message as Answer) : undefined;
-      if (message?.role === "assistant" && cutOff(message) && at >= from && !listed.has(at)) {
+      // a refusal is written as its run starts, before the message the run was to answer: told after it
+      if (refusal !== undefined) {
+        events.push(message?.role === "assistant" ? refusal : { at: at + 0.5, message: refusal.message });
+        refusal = undefined;
+      } else {
+        // no refusal waiting
+      }
+      // a refusal is written at the run's start, before its prompt's message: the answer after it is the run's
+      const refusedAnswer = refused && message?.role === "assistant" && cutOff(message) && !wroteAnything(message);
+      refused = refused && message?.role !== "assistant";
+      if (refusedAnswer) {
+        refusedAnswers.add(at); // the run-refused event tells it
+      } else if (message?.role === "assistant" && cutOff(message) && at >= from && !listed.has(at)) {
         // not in the request: pi retried it (omitted), or magic-context left it out
         if (omitted.has(entry.id) && !wroteAnything(message)) {
           // an attempt retried with nothing written: shown to nobody
@@ -279,7 +346,12 @@ function readBranch(branch: readonly SessionEntry[], listed: ReadonlySet<number>
     }
   });
   closeGroup();
-  return { events: events.sort((a, b) => a.at - b.at), byAgent };
+  if (refusal !== undefined) {
+    events.push(refusal); // its run's message not written yet
+  } else {
+    // every refusal placed
+  }
+  return { events: events.sort((a, b) => a.at - b.at), byAgent, refusedAnswers };
 }
 
 /** The place of each message of the request on the branch (undefined: none of its own). */
@@ -390,7 +462,9 @@ export function projectSession(messages: readonly AgentMessage[], branch: readon
           // no place of its own: it stays where magic-context put it
         }
         const answer = message as Answer;
-        if (answer.role === "assistant" && cutOff(answer)) {
+        if (place !== undefined && view.refusedAnswers.has(place)) {
+          // the empty answer of a run refused: its event tells it
+        } else if (answer.role === "assistant" && cutOff(answer)) {
           for (const block of blocksOf(answer)) {
             if (block.type === "toolCall") {
               cutCalls.add(String(block.id));

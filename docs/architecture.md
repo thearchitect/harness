@@ -302,6 +302,8 @@ the extension's `context` handler; a kind of entry without a row fails its test)
 | a message: the operator's, an answer, a result, a custom message, a summary | as it is |
 | an answer cut off (`aborted`, `error`) | a session event, `answer-cut-off` |
 | `model_change`, `thinking_level_change` | a session event, `model-changed` |
+| `harness-inventory` whose problems changed | a session event, `resources-changed` |
+| `harness-run-refused` | a session event, `run-refused` |
 | `context_edit`, `compaction`, `branch_summary` | as pi applies them |
 | `usage`, `label`, `session_info`, custom entries (harness's and other extensions') | the interface's alone |
 
@@ -322,6 +324,18 @@ refused with thinking on, a thinking block without its signature is refused, a `
 agent died in (no result on the branch) gets, instead of pi's "No result provided", its command's
 last lines from its log (`tasks/log-read.ts` `callLog`) under the line `prompt.agent_stopped`, or
 that line alone.
+
+`resources-changed` tells what the runs work with as it changes: each problem an inventory entry
+adds (an instruction file there but not read, a tool whose schema is invalid, an MCP server's file
+that does not decode) is a `<not-loaded>`, each it removes a `<loaded-again>`; an entry whose
+problems are the last one's is no event, so a problem that stays is told once. One recorded before
+the branch's first message stands before it. `run-refused` tells a run that did not start: the
+extension's `agent_start` handler (pi awaits it before the run's first request) finds the system
+prompt is not harness's own instructions (`systemPromptProblem`: its preamble missing, pi's
+built-in prompt in it), records `harness-run-refused` and aborts the run — the model is not called,
+the operator sees the reason red, the model's next run the event after the message that was not
+answered, and the empty answer the abort left is shown to nobody. An outside instruction file that
+is not read never refuses a run.
 
 The projection runs after magic-context's handler (pi calls extensions loaded from paths before
 inline ones), on the messages it left: an event carries no §N§ tag of its own, a quoted answer keeps

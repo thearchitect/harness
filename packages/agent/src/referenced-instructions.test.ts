@@ -2,14 +2,15 @@
 // link, backticks, a bare path; `~/` from home, relative from the naming file's directory), each
 // right after the file that names it, those they name in turn; a file once by its real path (a
 // CLAUDE.md linked to an AGENTS.md either way is one file, a cycle ends); a name without a file, a
-// URL, adds nothing; pi's files stay as they are.
+// URL, adds nothing; pi's files stay as they are. A file that is there but cannot be read is a
+// problem (a referenced one, and one pi looks for in its directories), never a name without a file.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { withReferenced, type InstructionFile } from "./referenced-instructions.ts";
+import { unreadInPiDirectories, withReferenced, type InstructionFile } from "./referenced-instructions.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "referenced-instructions-")));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -60,4 +61,27 @@ test("a CLAUDE.md linked to an AGENTS.md, either way, is one file", () => {
   const files = withReferenced([one, top], join(root, "home"));
   assert.deepEqual(relativePaths(files), ["linked/one/AGENTS.md", "linked/AGENTS.md", "linked/two/AGENTS.md"]);
   assert.equal(files[2]?.content, "Two's rules.");
+});
+
+test("a referenced file there but unreadable is a problem, once; a name without a file is none", () => {
+  const unread = file("unread/AGENTS.locked.md", "Locked.");
+  chmodSync(unread.path, 0o000);
+  const top = file("unread/AGENTS.md", "See `AGENTS.locked.md`, [again](AGENTS.locked.md) and `AGENTS.none.md`.");
+  const problems: string[] = [];
+  const files = withReferenced([top], join(root, "home"), problems);
+  chmodSync(unread.path, 0o644);
+  assert.deepEqual(relativePaths(files), ["unread/AGENTS.md"]);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0] ?? "", new RegExp(`^instruction file ${unread.path}: not read: EACCES`));
+});
+
+test("a file pi looks for in a directory, there but unreadable, is a problem; one pi read, or none there, is not", () => {
+  const locked = file("pi/locked/AGENTS.md", "Locked.");
+  const read = file("pi/read/AGENTS.md", "Read.");
+  mkdirSync(join(root, "pi", "empty"), { recursive: true });
+  chmodSync(locked.path, 0o000);
+  const problems = unreadInPiDirectories([dirname(locked.path), dirname(read.path), join(root, "pi", "empty")], [read]);
+  chmodSync(locked.path, 0o644);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0] ?? "", new RegExp(`^instruction file ${locked.path}: not read: EACCES`));
 });

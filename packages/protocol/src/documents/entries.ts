@@ -94,6 +94,8 @@ export const ENTRY_TYPES = {
   // v2: no SIMPLE; `stopped: "agent"` (optional, none before it): the agent or its hub stopped as the run ended
   finished: defineEntry({ type: "harness-finished", version: 2, schema: Obj({ mode: Str(), stopped: Opt(Type.Literal("agent")) }), migrations: { 1: ADOPT, 2: NO_SIMPLE_MODE } }),
   systemPrompt: defineEntry({ type: "harness-system-prompt", version: 1, schema: Obj({ text: Str(), model: Str() }), migrations: { 1: ADOPT } }),
+  // a run that did not start: harness's own instructions were not the system prompt it would start with
+  refused: defineEntry({ type: "harness-run-refused", version: 1, schema: Obj({ reason: Str() }), migrations: { 1: ADOPT } }),
   modelRef: defineEntry({ type: "harness-model-ref", version: 1, schema: Obj({ ref: Opt(Str()), resolved: Opt(Str()), previous: Opt(Str()) }), migrations: { 1: ADOPT } }),
   // v2: `resultMode` (the mode its end is handled in) in place of `notify`; v3: no SIMPLE; v4: a
   // timer is a kind (an earlier harness reads its records as no state, never as a kind it does not know);

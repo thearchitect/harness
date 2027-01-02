@@ -1,4 +1,4 @@
-// The skips' reporter on a real run of node's test runner: a file whose tests skip without a bundle
+// The skips as the run's reporter (progress.ts) tells them, on a real run of node's test runner: a file whose tests skip without a bundle
 // (a skipped suite, a test, a test's own skip), without the web build, for a platform, and one that
 // runs; the run's line for each variable, after the run's summary.
 
@@ -32,10 +32,11 @@ test("a run's skips for a missing bundle and web build are told by their variabl
     // (NODE_TEST_CONTEXT) would make it a child of this run, which runs no files
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
-    const reporter = join(import.meta.dirname, "skips.ts");
+    // the run's reporter tells them (progress.ts), after its lines of the files
+    const reporter = join(import.meta.dirname, "progress.ts");
     const result = spawnSync(process.execPath, ["--test", `--test-reporter=${reporter}`, "--test-reporter-destination=stdout", file], { cwd: dir, env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, "3 tests skipped: no bundle (HARNESS_BUNDLE)\n1 tests skipped: no web build (HARNESS_APP_WEB)\n");
+    assert.match(result.stdout, /\n3 tests skipped: no bundle \(HARNESS_BUNDLE\)\n1 tests skipped: no web build \(HARNESS_APP_WEB\)\n$/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

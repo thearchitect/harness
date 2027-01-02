@@ -379,6 +379,37 @@ rollout are its part, never the operator's.
   context: each entry of the journal is shown to the model as it is, as a
   session event, or not at all when it is the interface's alone — one
   projection, in one place.
+- What goes where — a session, a window or a log — is decided by one
+  question each:
+  - **The session** (its journal: the operator sees it in the transcript,
+    the model gets it as it is or as a session event) holds the work —
+    messages, tool calls and their results, tasks' ends, other sessions'
+    messages — and everything that happens in the agent's control flow:
+    - a run started, and by what: the operator, a task's end, an
+      extension's event, another session;
+    - a run refused, and why: harness's own instructions missing;
+    - the mode, the model or its thinking level changed;
+    - an answer cut off, and why: stopped by the operator, the provider's
+      error, the connection lost, the agent stopped;
+    - an attempt retried after an error, when it had content (an empty one
+      reaches nobody);
+    - a tool call stopped by the operator or by the agent's end, with what
+      it had given;
+    - the agent stopped, crashed or started again, and why;
+    - what the runs work with changed: an instruction file, a tool or a
+      server not loaded, or loaded again — told once, when it changes.
+  - **The window** (the client alone, never journaled) holds the client's
+    own state: the hub unreachable or reconnecting, the clipboard, a key,
+    the theme, a download's progress.
+  - **The logs** (the hub's and the agent's JSONL) hold how it runs
+    inside: requests and their times, stalls, the protocol's details, stack
+    traces, updates, lending, other sessions' problems — and every record
+    of the session and the window as well.
+- A run is refused when harness's own instructions (the preamble and the
+  instruction set's sections) are not the system prompt it would start
+  with: the model is not called, and the session tells why. An outside
+  instruction file that did not load never refuses a run: the session
+  tells it, and the work goes on.
 - pi is the library: its runtime, sessions, models, extension API, package
   manager and TUI components are used where they fit, as they are; harness is
   not pi — its own names (the library's `piConfig`), directories, settings,

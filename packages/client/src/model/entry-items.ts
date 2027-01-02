@@ -41,6 +41,10 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
     case "custom":
       if (entry.customType === LANE_ENTRY) {
         return undefined; // a lane's anchor says where the lane's messages go (protocol/lanes.ts): it is not drawn
+      } else if (isCustom(ENTRY_TYPES.refused, entry)) {
+        // a run that did not start: red, as the session's problems are
+        const data = customData<{ reason: string }>(ENTRY_TYPES.refused, entry);
+        return data !== undefined ? { kind: "notice", key: entry.id, level: "error", text: `Run refused: ${data.reason}`, ...lane } : undefined;
       } else if (entry.customType === STATUS_ENTRY) {
         // the operator's /task-list or /event-list: grey, whole, never the model's
         const data = customData<{ command: string; text: string }>(ENTRY_TYPES.status, entry);

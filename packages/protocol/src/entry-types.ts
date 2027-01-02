@@ -8,6 +8,7 @@ import type { Task } from "./tasks.ts";
 export const ENTRY = {
   subagent: ENTRY_TYPES.subagent.type,
   madness: ENTRY_TYPES.madness.type,
+  refused: ENTRY_TYPES.refused.type,
   instructions: ENTRY_TYPES.instructions.type,
   mode: ENTRY_TYPES.mode.type,
   finished: ENTRY_TYPES.finished.type,

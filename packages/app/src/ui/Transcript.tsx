@@ -491,9 +491,9 @@ function ItemView({ item }: { item: TranscriptItem }) {
     case "document":
       return <DocumentBlock item={item} />;
     case "notice":
-      // what a request cost or lost: one line, as pi shows it
+      // what a request cost or lost, a run refused: one line, as pi shows it
       return (
-        <T zone="chat" color={item.level === "warning" ? "warning" : "dim"}>
+        <T zone="chat" color={item.level}>
           {item.text}
         </T>
       );

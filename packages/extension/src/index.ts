@@ -892,7 +892,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     let cycleStart: number | undefined;
     let baselineCost = 0;
     let systemPromptShown = false;
-    let promptProblemReported = false;
     let compactionOffReported = false;
 
     // pi's compaction and its summaries of a branch left behind are never harness's, whatever
@@ -906,7 +905,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       cycleStart = undefined;
       baselineCost = 0;
       systemPromptShown = false;
-      promptProblemReported = false;
       compactionOffReported = false;
       gateComments.clear();
       interrupts.clear();
@@ -1097,7 +1095,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       {
         const active = pi.getActiveTools();
         const tools = pi.getAllTools();
-        const invalid = new Set(tools.filter((tool) => checkToolSchema(tool.parameters).invalid.length > 0).map((tool) => tool.name));
+        // only what may be declared is checked: a tool codemode alone reaches sends no schema to a model
+        const invalid = new Set(tools.filter((tool) => (active.includes(tool.name) || isLspTool(tool.name)) && checkToolSchema(tool.parameters).invalid.length > 0).map((tool) => tool.name));
         const lspTools = tools.map((tool) => tool.name).filter(isLspTool);
         const declared = [...active.filter((name) => !isLspTool(name)), ...(lsp ? lspTools : [])].filter((name) => !invalid.has(name));
         if (declared.length !== active.length || declared.some((name) => !active.includes(name))) {
@@ -1129,13 +1128,16 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     pi.on("agent_start", (_event, ctx) => {
       // the events waiting for a run of this mode join it
       journal.runStarted(store.current.mode);
+      // a run whose system prompt is not harness's own instructions is refused before its first
+      // request (pi awaits agent_start before it calls the model): the session tells why, the model
+      // is not called — checked here, apart from the prompt's making, which may be what failed
       const problem = systemPromptProblem(ctx.getSystemPrompt());
-      if (problem !== undefined && !promptProblemReported) {
-        promptProblemReported = true;
-        console.error(`[harness] ${problem}`);
-        ctx.ui.notify(`[harness] ${problem}`, "error");
+      if (problem !== undefined) {
+        console.error(`[harness] run refused: ${problem}`);
+        pi.appendEntry(ENTRY.refused, writeEntry(ENTRY_TYPES.refused, { reason: problem }));
+        ctx.abort();
       } else {
-        // the harness prompt, or already reported this session
+        // harness's own instructions
       }
       if (launch === undefined && !compactionOffReported && mcCompactionOff(mc().paths)) {
         compactionOffReported = true;

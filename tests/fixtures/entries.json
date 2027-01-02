@@ -5,6 +5,7 @@
   "harness-mode": { "0": { "mode": "build" }, "1": { "v": 1, "mode": "plan" }, "2": { "v": 2, "mode": "simple", "cause": { "task": "t5" } }, "3": { "v": 3, "mode": "build" }, "4": { "v": 4, "mode": "plan", "cause": { "event": "quake" }, "machine": "artem@laptop" } },
   "harness-finished": { "0": { "mode": "build", "model": "anthropic/claude-opus-5-5", "effort": "medium", "finishedAt": 1796391756335, "durationMs": 1200, "costUsd": 0.5 }, "1": { "v": 1, "mode": "simple", "interrupted": true }, "2": { "v": 2, "mode": "plan" } },
   "harness-system-prompt": { "0": { "text": "You are…", "model": "anthropic/claude-opus-5-5" }, "1": { "v": 1, "text": "x", "model": "m" } },
+  "harness-run-refused": { "0": { "reason": "the system prompt does not open with the harness preamble" }, "1": { "v": 1, "reason": "pi's built-in system prompt leaked into the harness prompt" } },
   "harness-model-ref": { "0": { "ref": "anthropic/opus:medium", "resolved": "anthropic/claude-opus-5-5", "previous": "anthropic/claude-opus-5" }, "1": { "v": 1 } },
   "harness-task": {
     "0": { "task": { "id": "t1", "kind": "command", "title": "echo a", "state": "done", "result": "done (exit 0)", "startedAt": 1, "endedAt": 2, "notify": "queue", "facts": { "command": "echo a", "cwd": "/p", "log": "/l", "outputBytes": 2, "outputLines": 1, "exitCode": 0 } } },

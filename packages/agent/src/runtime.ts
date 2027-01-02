@@ -15,9 +15,23 @@ import {
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
+import { dirname, resolve } from "node:path";
 import { cwdSessionsDir } from "#protocol/layout.ts";
-import { withReferenced } from "./referenced-instructions.ts";
+import { unreadInPiDirectories, withReferenced } from "./referenced-instructions.ts";
 import { piSettings } from "#store/pi-files.ts";
+
+/** The instruction files that are there but were not read, as the last load of resources found them: the session's inventory tells them. */
+let instructionProblems: string[] = [];
+
+export function unreadInstructions(): readonly string[] {
+  return instructionProblems;
+}
+
+/** A directory and those above it, up to the root, as pi walks them for instruction files. */
+function ancestors(directory: string): string[] {
+  const parent = dirname(directory);
+  return parent === directory ? [directory] : [directory, ...ancestors(parent)];
+}
 
 export type RuntimeOptions = {
   cwd: string;
@@ -65,7 +79,12 @@ export async function createHarnessRuntime(options: RuntimeOptions): Promise<Age
         additionalSkillPaths: options.skillPaths,
         extensionFactories,
         // the instruction files those pi reads reference, after them (referenced-instructions.ts)
-        agentsFilesOverride: (base) => ({ agentsFiles: withReferenced(base.agentsFiles, homedir()) }),
+        agentsFilesOverride: (base) => {
+          const problems: string[] = [];
+          const agentsFiles = withReferenced(base.agentsFiles, homedir(), problems);
+          instructionProblems = [...unreadInPiDirectories([agentDir, ...ancestors(resolve(cwd))], base.agentsFiles), ...problems];
+          return { agentsFiles };
+        },
       },
     });
     const diagnostics = [

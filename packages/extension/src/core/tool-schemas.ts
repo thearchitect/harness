@@ -10,8 +10,11 @@
 // A problem reads `<JSON pointer>: <what>`, the pointer `/` for the schema itself. A tuple is an
 // array with `minItems` and `maxItems`, never `Type.Tuple`: TypeBox writes it in draft-07's form
 // (`items` as an array), which the 2020-12 meta-schema refuses.
+// A schema is read as the model API reads it, by 2020-12, whatever dialect its own `$schema` names
+// (an MCP server's often names draft-07; pi passes it on as it is): `$schema` is a keyword outside
+// the core. The check never throws: what it cannot read is a problem of the schema.
 
-import Ajv2020Module from "ajv/dist/2020.js";
+import Ajv2020Module, { type ValidateFunction } from "ajv/dist/2020.js";
 
 /** The portable core: the only keywords a schema sent to a model uses. */
 export const CORE_KEYWORDS: ReadonlySet<string> = new Set([
@@ -45,8 +48,11 @@ export type ToolSchemaCheck = {
 /** The checks made, by the schema object: a tool's schema is checked once per process. */
 const CHECKED = new WeakMap<object, ToolSchemaCheck>();
 
-/** The meta-schema's validator, made at the first check (compiling it takes tens of milliseconds). */
-let validator: InstanceType<typeof Ajv2020Module.default> | undefined;
+/** The JSON Schema 2020-12 meta-schema's id, as ajv's 2020 build holds it. */
+const META_SCHEMA_2020 = "https://json-schema.org/draft/2020-12/schema";
+
+/** The 2020-12 meta-schema's validator, made at the first check (compiling it takes tens of milliseconds). */
+let metaSchema: ValidateFunction | undefined;
 
 /** A schema's problems against the JSON Schema 2020-12 meta-schema and the portable core. */
 export function checkToolSchema(schema: unknown): ToolSchemaCheck {
@@ -68,13 +74,31 @@ export function checkToolSchema(schema: unknown): ToolSchemaCheck {
   }
 }
 
-/** ajv's verdict on the schema, each message once (several paths of the meta-schema repeat one). */
+/**
+ * ajv's verdict on the schema against the 2020-12 meta-schema, each message once (several paths of
+ * the meta-schema repeat one) — never `validateSchema`, which picks the meta-schema by the schema's
+ * own `$schema` and throws on one it does not hold.
+ */
 function metaSchemaProblems(schema: unknown): string[] {
-  validator ??= new Ajv2020Module.default({ allErrors: true, strict: false });
-  if (validator.validateSchema(schema as object) === true) {
-    return [];
+  try {
+    metaSchema ??= compiledMetaSchema();
+    if (metaSchema(schema) === true) {
+      return [];
+    } else {
+      return [...new Set((metaSchema.errors ?? []).map((error) => `${error.instancePath === "" ? "/" : error.instancePath}: ${error.message ?? error.keyword}`))];
+    }
+  } catch (error) {
+    return [`/: not checked: ${error instanceof Error ? error.message : String(error)}`];
+  }
+}
+
+function compiledMetaSchema(): ValidateFunction {
+  const ajv = new Ajv2020Module.default({ allErrors: true, strict: false });
+  const validate = ajv.getSchema(META_SCHEMA_2020);
+  if (validate !== undefined) {
+    return validate;
   } else {
-    return [...new Set((validator.errors ?? []).map((error) => `${error.instancePath === "" ? "/" : error.instancePath}: ${error.message ?? error.keyword}`))];
+    throw new Error(`ajv holds no ${META_SCHEMA_2020}`);
   }
 }
 

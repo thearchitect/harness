@@ -1,5 +1,5 @@
-// The tests a run skipped for an environment it lacks: a reporter of node's test runner, beside the
-// runner's own (nix/check.sh, harness-test). Tests skip themselves without a bundle ("HARNESS_BUNDLE
+// The tests a run skipped for an environment it lacks, as the run's reporter (progress.ts) counts
+// and tells them, beside the runner's own report (nix/check.sh, harness-test). Tests skip themselves without a bundle ("HARNESS_BUNDLE
 // is not set", "needs a bundle: HARNESS_BUNDLE=…") or without the app's web build (drivers/web.ts),
 // and a run of only such tests ends green having checked nothing: at the run's end this says how
 // many there were, one line for each variable. It decides nothing: a skip is no failure, and the
@@ -30,33 +30,12 @@ export function skipLines(counts: ReadonlyMap<string, number>): string[] {
   });
 }
 
-/**
- * The reporter: every skipped test (a skipped suite is one) counted by the variable its reason
- * names; the lines at the run's summary, the last event (its own, without a file).
- */
-export default async function* skips(source: AsyncIterable<TestEvent>): AsyncGenerator<string> {
-  const counts = new Map<string, number>();
-  for await (const event of source) {
-    switch (event.type) {
-      case "test:pass":
-      case "test:fail": {
-        const missing = missingOf(event.data.skip);
-        if (missing !== undefined) {
-          counts.set(missing.variable, (counts.get(missing.variable) ?? 0) + 1);
-        } else {
-          // ran, or skipped for another reason (a platform's)
-        }
-        break;
-      }
-      case "test:summary":
-        if (event.data.file === undefined) {
-          yield* skipLines(counts);
-        } else {
-          // a file's summary: the run goes on
-        }
-        break;
-      default:
-        break; // nothing of a skip
-    }
+/** A test's end (`test:pass`, `test:fail`) counted by the variable its skip's reason names (a skipped suite is one test). */
+export function countSkip(counts: Map<string, number>, event: Extract<TestEvent, { type: "test:pass" | "test:fail" }>): void {
+  const missing = missingOf(event.data.skip);
+  if (missing !== undefined) {
+    counts.set(missing.variable, (counts.get(missing.variable) ?? 0) + 1);
+  } else {
+    // ran, or skipped for another reason (a platform's)
   }
 }

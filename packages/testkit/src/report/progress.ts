@@ -14,10 +14,15 @@
 //
 // A file's own events are those of nesting 0 without an entry file: its tests' events carry the file
 // they came from (entryFile). It needs process isolation, which every runner here uses.
+//
+// It is the run's one reporter beside the runner's own, and at the run's end it tells the tests
+// skipped for an environment the run lacks (skips.ts): node's runner adds listeners to its stream for
+// every reporter, and a third one passes its limit (MaxListenersExceededWarning on every run).
 
 import { relative } from "node:path";
 import type { TestEvent } from "node:test/reporters";
 import { formatDuration } from "#client/spinner.ts";
+import { countSkip, skipLines } from "./skips.ts";
 
 /** What a file's tests did so far: how many passed, and the names of those that failed. */
 export interface Tally {
@@ -65,13 +70,26 @@ export function endLines(file: string, tally: Tally, end: FileEnd): string[] {
 
 /**
  * The reporter: a file's line when the runner starts it and its lines when it ends; its tests counted
- * as each ends (a suite is not a test; a skipped or todo test is neither passed nor failed: the run's
- * end counts the skips, skips.ts).
+ * as each ends (a suite is not a test; a skipped or todo test is neither passed nor failed); at the
+ * run's summary, its last event (its own, without a file), the tests skipped for an environment the
+ * run lacks (skips.ts).
  */
 export default async function* progress(source: AsyncIterable<TestEvent>): AsyncGenerator<string> {
   const tallies = new Map<string, Tally>();
+  const skipped = new Map<string, number>();
   for await (const event of source) {
     switch (event.type) {
+      case "test:pass":
+      case "test:fail":
+        countSkip(skipped, event);
+        break;
+      case "test:summary":
+        if (event.data.file === undefined) {
+          yield* skipLines(skipped);
+        } else {
+          // a file's summary: the run goes on
+        }
+        break;
       case "test:dequeue": {
         const file = fileOf(event.data);
         if (file !== undefined) {

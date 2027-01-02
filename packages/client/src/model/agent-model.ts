@@ -35,7 +35,7 @@ export type TranscriptItem =
    * branch summary; or the session's own (a request that kept the cache warm: `warm`, back-to-back
    * ones summed into one line).
    */
-  | { kind: "notice"; key: string; level: "warning" | "dim"; text: string; warm?: { cost: number; note?: string; entry: { provider?: string; model?: string; timestamp?: string; usage?: unknown } }; lane?: Lane }
+  | { kind: "notice"; key: string; level: "error" | "warning" | "dim"; text: string; warm?: { cost: number; note?: string; entry: { provider?: string; model?: string; timestamp?: string; usage?: unknown } }; lane?: Lane }
   /**
    * A table, grey: what the session loaded (its `harness-inventory` entries, tables.ts), or this
    * client's own help, never the session's (workbench/help.ts).

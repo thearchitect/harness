@@ -73,3 +73,16 @@ test("a schema of another type than a schema is invalid", () => {
   assert.notDeepEqual(checkToolSchema({ type: "obj" }).invalid, []);
   assert.deepEqual(checkToolSchema({ type: "object", required: "x" }).invalid, ["/required: must be array"]);
 });
+
+test("a schema that names another dialect ($schema: draft-07, as MCP servers' do) is read by 2020-12: checked, never thrown; $schema outside the core", () => {
+  const draft07 = {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    type: "object",
+    properties: { query: { type: "string" } },
+    required: ["query"],
+    additionalProperties: false,
+  };
+  assert.deepEqual(checkToolSchema(draft07), { invalid: [], outsideCore: ["/: $schema"] });
+  assert.deepEqual(checkToolSchema({ $schema: "https://example.test/no-such-dialect", type: "object", properties: {} }), { invalid: [], outsideCore: ["/: $schema"] });
+  assert.deepEqual(checkToolSchema({ $schema: "http://json-schema.org/draft-07/schema#", type: "object", required: "x" }).invalid, ["/required: must be array"]);
+});

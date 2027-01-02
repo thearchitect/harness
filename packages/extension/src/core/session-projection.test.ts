@@ -67,8 +67,9 @@ function texts(messages: readonly AgentMessage[]): string[] {
 }
 
 test("every kind of entry pi and harness write has its row; a kind without one fails", () => {
+  const events: string[] = [ENTRY_TYPES.inventory.type, ENTRY_TYPES.refused.type];
   for (const def of Object.values(ENTRY_TYPES)) {
-    assert.equal(CUSTOM_PROJECTION[def.type], "the interface's alone", def.type);
+    assert.equal(CUSTOM_PROJECTION[def.type], events.includes(def.type) ? "a session event" : "the interface's alone", def.type);
   }
   const kinds = ["message", "custom_message", "compaction", "branch_summary", "context_edit", "model_change", "thinking_level_change", "usage", "label", "session_info", "custom"];
   for (const type of kinds) {
@@ -101,6 +102,39 @@ test("an answer cut off by esc is quoted in its event at its place, its calls' r
     "user: why?",
   ]);
   assert.equal(projected[1]?.timestamp, cut.timestamp, "the event keeps the answer's time");
+});
+
+test("what the runs work with: a problem told once as not loaded, once as loaded again; one before the first message stands before it", () => {
+  const branch = new Branch();
+  const problem = "instruction file /p/AGENTS.extra.md: not read: EACCES";
+  const empty = { resources: [], commands: [], problems: [], warnings: ["tool x (x.ts): outside the portable schema core at /: $schema"] };
+  const broken = { ...empty, problems: [problem] };
+  branch.custom(ENTRY_TYPES.inventory.type, { inventory: broken, shown: "full", v: 1 });
+  const first = branch.user("one");
+  const answered = branch.answer([{ type: "text", text: "ok" }]);
+  branch.custom(ENTRY_TYPES.inventory.type, { inventory: empty, shown: "changes", added: [], removed: [{ what: "problem", name: problem, from: "" }], v: 1 });
+  const second = branch.user("two");
+  assert.deepEqual(texts(projectSession([first, answered, second], branch.entries, new Map())), [
+    `user: <session-event kind="resources-changed">\n<not-loaded>${problem}</not-loaded>\n</session-event>`,
+    "user: one",
+    "assistant: ok",
+    `user: <session-event kind="resources-changed">\n<loaded-again>${problem}</loaded-again>\n</session-event>`,
+    "user: two",
+  ]);
+  assert.deepEqual(texts(projectSession([second], branch.entries, new Map())), ["user: two"], "before what the request holds: not shown");
+});
+
+test("a run refused is its event; the empty answer its stop left is shown to nobody", () => {
+  const branch = new Branch();
+  branch.custom(ENTRY_TYPES.refused.type, { reason: "the system prompt does not open with the harness preamble", v: 1 });
+  const asked = branch.user("do it");
+  const stopped = branch.answer([], "aborted");
+  const again = branch.user("again");
+  assert.deepEqual(texts(projectSession([asked, stopped, again], branch.entries, new Map())), [
+    "user: do it",
+    'user: <session-event kind="run-refused">\n<error>the system prompt does not open with the harness preamble</error>\n</session-event>',
+    "user: again",
+  ]);
 });
 
 test("an answer the agent's stop cut is agent-stopped; an empty one is an event with nothing inside", () => {

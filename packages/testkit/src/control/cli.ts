@@ -43,12 +43,11 @@ function runTests(suite: string, name: string | undefined, shots: string | undef
     return 1;
   } else {
     const env = { ...process.env, HARNESS_TEST_RUN: run, ...(shots !== undefined ? { HARNESS_TEST_SHOTS: shots } : {}) };
-    // no timeout: a hang is the watchdog's (watchdog.ts); the tests skipped for an environment the run lacks told at its end (skips.ts);
-    // a line as each file starts and ends, on stderr (progress.ts)
+    // no timeout: a hang is the watchdog's (watchdog.ts); on stderr, a line as each file starts and ends, and the
+    // tests skipped for an environment the run lacks at its end (progress.ts): two reporters, never three (node
+    // warns of its stream's listeners past two)
     const reporters = [
       "--test-reporter=dot",
-      "--test-reporter-destination=stdout",
-      "--test-reporter=./packages/testkit/src/report/skips.ts",
       "--test-reporter-destination=stdout",
       "--test-reporter=./packages/testkit/src/report/progress.ts",
       "--test-reporter-destination=stderr",

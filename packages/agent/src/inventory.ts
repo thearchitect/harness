@@ -14,6 +14,7 @@ import type { HarnessController } from "#extension/index.ts";
 import { checkToolSchema } from "#extension/core/tool-schemas.ts";
 import { mcpServersOf } from "#store/pi-files.ts";
 import { extensionName, pathName, sourceName, type NameRoots } from "./names.ts";
+import { unreadInstructions } from "./runtime.ts";
 
 type SourceInfo = { scope: string; origin: string; source: string } | undefined;
 
@@ -117,6 +118,8 @@ export function inventory(session: AgentSession, controller: HarnessController, 
   for (const name of mcpServersOf(join(cwd, CONFIG_DIR_NAME, "mcp.json"), problems)) {
     add("mcp", name, { kind: "project" });
   }
+  // an instruction file that is there but was not read: a problem, the session's to tell
+  problems.push(...unreadInstructions());
   for (const file of loader.getAgentsFiles().agentsFiles) {
     add("context", pathName(file.path, roots), file.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
   }

@@ -28,27 +28,79 @@ export function referencedPaths(file: InstructionFile, home: string): string[] {
   return paths;
 }
 
-/** A file's real path, its text; undefined when there is no readable file there. */
-function readInstruction(path: string): { real: string; content: string } | undefined {
+/** A file's real path and text; `missing` when there is no file there; why it was not read when there is one. */
+type Read = { real: string; content: string } | "missing" | { problem: string };
+
+function readInstruction(path: string): Read {
+  let stat: ReturnType<typeof statSync> | undefined;
   try {
-    return statSync(path).isFile() ? { real: realpathSync(path), content: readFileSync(path, "utf8") } : undefined;
+    stat = statSync(path);
   } catch {
-    return undefined; // no such file, or unreadable: a name in the text, nothing to load
+    stat = undefined; // no such file: a name in the text, nothing to load
+  }
+  if (stat === undefined || !stat.isFile()) {
+    return "missing";
+  } else {
+    try {
+      return { real: realpathSync(path), content: readFileSync(path, "utf8") };
+    } catch (error) {
+      return { problem: error instanceof Error ? error.message : String(error) };
+    }
   }
 }
 
-/** pi's instruction files, each followed by those it references (depth first), every file once. */
-export function withReferenced(files: readonly InstructionFile[], home: string): InstructionFile[] {
+/**
+ * The instruction files pi looks for in a directory (its resource loader's loadContextFileFromDir)
+ * that are there but were not read: pi warns on its stderr only, so harness tells the session.
+ */
+const PI_CANDIDATES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
+
+export function unreadInPiDirectories(directories: readonly string[], read: readonly InstructionFile[]): string[] {
+  const taken = new Set(read.map((file) => resolve(file.path)));
+  return directories.flatMap((directory): string[] => {
+    if (PI_CANDIDATES.some((name) => taken.has(join(directory, name)))) {
+      return []; // pi read this directory's file
+    } else {
+      for (const name of PI_CANDIDATES) {
+        const found = readInstruction(join(directory, name));
+        if (found === "missing") {
+          continue;
+        } else if ("problem" in found) {
+          return [`instruction file ${join(directory, name)}: not read: ${found.problem}`];
+        } else {
+          return []; // read now: pi read it too, or it came since
+        }
+      }
+      return [];
+    }
+  });
+}
+
+/**
+ * pi's instruction files, each followed by those it references (depth first), every file once; a
+ * referenced file that is there but could not be read goes into `problems`, the session's to tell.
+ */
+export function withReferenced(files: readonly InstructionFile[], home: string, problems: string[] = []): InstructionFile[] {
   const seen = new Set<string>();
   for (const file of files) {
-    seen.add(readInstruction(file.path)?.real ?? resolve(file.path));
+    const found = readInstruction(file.path);
+    seen.add(typeof found === "object" && "real" in found ? found.real : resolve(file.path));
   }
   const out: InstructionFile[] = [];
   const follow = (file: InstructionFile): void => {
     for (const path of referencedPaths(file, home)) {
       const found = readInstruction(path);
-      if (found === undefined || seen.has(found.real)) {
-        continue; // no such file, or taken already
+      if (found === "missing") {
+        continue; // no such file: a name in the text
+      } else if ("problem" in found) {
+        const problem = `instruction file ${resolve(path)}: not read: ${found.problem}`;
+        if (!problems.includes(problem)) {
+          problems.push(problem);
+        } else {
+          // named by another file too
+        }
+      } else if (seen.has(found.real)) {
+        continue; // taken already
       } else {
         seen.add(found.real);
         const referenced = { path: resolve(path), content: found.content };

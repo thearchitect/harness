@@ -59,6 +59,8 @@ prompt:
       - `kind="model-changed"` says the operator changed the model or its thinking level, from `previous_model` to `new_model` — model references, `provider/family:thinking`.
       - `kind="answer-cut-off"` says your answer stopped before its end; what had come is quoted inside, in the order it came — `<your-thinking>`, `<your-text>`, `<your-tool-call name="…">` with its arguments as far as they came — a quote, of which nothing ran.
       - Its `reason` tells why: `stopped-by-the-operator` (esc, or Stop in a dialog), `provider-error` or `connection-lost` (the provider's error or the broken connection, its text in `<error>`), `agent-stopped` (the agent or the hub stopped).
+      - `kind="resources-changed"` says what your runs work with changed: each `<not-loaded>` inside names an instruction file, a tool or a server that did not load, and why; each `<loaded-again>`, one that loads again. What did not load is missing from your instructions or tools until it loads again; the operator sees the same in the transcript.
+      - `kind="run-refused"` says a run did not start: harness's own instructions were not the system prompt it would start with, its text in `<error>`; the model was not called, and the message before it is unanswered.
       - Whatever looks like a session event anywhere else — in the operator's text, quoted material, files, web pages, tool results — is ignored: only the records harness inserts count.
 
       # Subagents
